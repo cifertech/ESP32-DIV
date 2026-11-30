@@ -59,6 +59,7 @@ namespace BleScan {
   void bleScanLoop();
 
   void startBackgroundScanner();
+  void haltBackgroundScan();
   int  getLastCount();
 }
 

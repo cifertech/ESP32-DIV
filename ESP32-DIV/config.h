@@ -85,6 +85,8 @@ namespace BleScan {
   void exit();
   // Background BLE scanner: runs periodically in its own task, caching results.
   void startBackgroundScanner();
+  /** Stop an in-flight background/foreground scan (coexist with BLE HID). */
+  void haltBackgroundScan();
   // Last known BLE device count from background/foreground scans.
   int  getLastCount();
 }

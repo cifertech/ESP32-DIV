@@ -3572,7 +3572,12 @@ void displayScanning() {
   isScanning = false;
 }
 
+static void bleLiveRssiStop();
+static bool s_bleListDirty = false;
+
 void startBLEScan() {
+  bleLiveRssiStop();
+  s_bleListDirty = false;
   pauseBackgroundRadioTasks();
   if (bgBleScanRunning) {
     stopBgBleScanIfRunning();
@@ -3737,6 +3742,226 @@ void updateBLEList() {
   }
 }
 
+/* Live RSSI history on the BLE device detail screen. Short scans sample the
+ * selected address and plot it the same way as the Wi-Fi network graph. */
+static const int      kBleRssiHistLen = 198;
+static int8_t         s_bleRssiHist[kBleRssiHistLen];
+static int            s_bleRssiCount = 0;
+static int            s_bleRssiHead  = 0;
+static String         s_liveAddr;
+static bool           s_bleLiveActive = false;
+static uint32_t       s_bleLiveLastMs = 0;
+static const uint32_t kBleLiveSampleMs = 1200;
+static const int      kBleRssiLost = -100;
+static const int      kBleLostAfterMisses = 3;
+static int            s_bleConsecMiss = 0;
+static int            s_bleLastGood = kBleRssiLost;
+
+static const int kBlePlotX0 = 34;
+static const int kBlePlotX1 = 232;
+static const int kBlePlotY0 = 146;
+static const int kBlePlotY1 = 284;
+static const int kBleRssiStrong = -35;
+static const int kBleRssiWeak = -100;
+
+static TFT_eSprite s_bleRssiPlot(&tft);
+static bool        s_bleRssiPlotOk = false;
+static char        s_bleReadout[16] = "";
+
+static int bleRssiToY(int rssi) {
+  if (rssi > kBleRssiStrong) rssi = kBleRssiStrong;
+  if (rssi < kBleRssiWeak) rssi = kBleRssiWeak;
+  const long span = (long)(kBleRssiStrong - kBleRssiWeak);
+  const long frac = (long)(kBleRssiStrong - rssi);
+  return kBlePlotY0 + (int)((frac * (kBlePlotY1 - kBlePlotY0)) / span);
+}
+
+static uint16_t bleRssiColor(int rssi) {
+  if (rssi <= kBleRssiLost) return TFT_RED;
+  if (rssi >= -55) return GREEN;
+  if (rssi >= -75) return ORANGE;
+  return TFT_RED;
+}
+
+static uint16_t bleRssiFill(int rssi) {
+  if (rssi <= kBleRssiLost) return 0x4000;
+  if (rssi >= -55) return 0x0320;
+  if (rssi >= -75) return 0x4100;
+  return 0x4000;
+}
+
+static void bleRssiPush(int rssi) {
+  s_bleRssiHist[s_bleRssiHead] = (int8_t)constrain(rssi, -120, 0);
+  s_bleRssiHead = (s_bleRssiHead + 1) % kBleRssiHistLen;
+  if (s_bleRssiCount < kBleRssiHistLen) s_bleRssiCount++;
+}
+
+static void bleRssiPlotFree() {
+  if (s_bleRssiPlotOk) {
+    s_bleRssiPlot.deleteSprite();
+    s_bleRssiPlotOk = false;
+  }
+}
+
+static void drawBleRssiGraph(bool fullFrame) {
+  const int plotW = kBlePlotX1 - kBlePlotX0;
+  const int plotH = kBlePlotY1 - kBlePlotY0;
+  const uint16_t panel = 0x1082;
+  if (!s_bleRssiPlotOk) {
+    for (uint8_t bpp : {16, 8}) {
+      s_bleRssiPlot.setColorDepth(bpp);
+      if (s_bleRssiPlot.createSprite(plotW, plotH)) {
+        s_bleRssiPlotOk = true;
+        break;
+      }
+    }
+  }
+  const bool useSprite = s_bleRssiPlotOk;
+  TFT_eSPI* g = useSprite ? static_cast<TFT_eSPI*>(&s_bleRssiPlot) : &tft;
+  const int ox = useSprite ? 0 : kBlePlotX0;
+  const int oy = useSprite ? 0 : kBlePlotY0;
+  auto toY = [&](int rssi) -> int {
+    return bleRssiToY(rssi) - kBlePlotY0 + oy;
+  };
+
+  if (fullFrame || !useSprite) {
+    tft.fillRect(0, kBlePlotY0 - 18, SCREEN_WIDTH, 16, TFT_BLACK);
+    tft.setTextSize(1);
+    tft.setTextColor(ORANGE, TFT_BLACK);
+    tft.setCursor(8, kBlePlotY0 - 15);
+    tft.print("RSSI");
+    tft.setTextColor(TFT_GRAY, TFT_BLACK);
+    for (int gr = -50; gr >= -90; gr -= 20) {
+      char lb[6];
+      snprintf(lb, sizeof(lb), "%d", gr);
+      tft.setTextDatum(TR_DATUM);
+      tft.drawString(lb, kBlePlotX0 - 4, bleRssiToY(gr) - 3, 1);
+    }
+    tft.setTextDatum(TL_DATUM);
+    s_bleReadout[0] = '\0';
+  }
+
+  g->fillRect(ox, oy, plotW, plotH, panel);
+  for (int gr = -50; gr >= -90; gr -= 20) {
+    g->drawFastHLine(ox, toY(gr), plotW, 0x2945);
+  }
+
+  const int xRight = ox + plotW - 1;
+  const int yTop = oy + 1;
+  const int yBot = oy + plotH - 2;
+  int prevX = -1, prevY = -1, prevRssi = 0;
+  for (int k = 0; k < s_bleRssiCount; k++) {
+    const int idx = (s_bleRssiHead - s_bleRssiCount + k + kBleRssiHistLen) % kBleRssiHistLen;
+    const int rssi = s_bleRssiHist[idx];
+    int x = xRight - (s_bleRssiCount - 1) + k;
+    int y = toY(rssi);
+    if (y < yTop) y = yTop;
+    if (y > yBot) y = yBot;
+    if (x < ox || x > xRight) {
+      prevX = -1;
+      continue;
+    }
+    if (y < yBot) g->drawFastVLine(x, y + 1, yBot - y, bleRssiFill(rssi));
+    if (prevX >= 0) g->drawLine(prevX, prevY, x, y, bleRssiColor(prevRssi));
+    else            g->drawPixel(x, y, bleRssiColor(rssi));
+    prevX = x;
+    prevY = y;
+    prevRssi = rssi;
+  }
+  if (useSprite) s_bleRssiPlot.pushSprite(kBlePlotX0, kBlePlotY0);
+  tft.drawRoundRect(kBlePlotX0 - 2, kBlePlotY0 - 2, plotW + 4, plotH + 4, 3, UI_LINE);
+
+  const int latest = (s_bleRssiCount > 0)
+      ? s_bleRssiHist[(s_bleRssiHead - 1 + kBleRssiHistLen) % kBleRssiHistLen] : 0;
+  char buf[16];
+  const bool lost = !(s_bleRssiCount > 0 && latest > kBleRssiLost);
+  if (!lost) snprintf(buf, sizeof(buf), "%d dBm", latest);
+  else       snprintf(buf, sizeof(buf), "lost");
+  if (strcmp(buf, s_bleReadout) != 0) {
+    strncpy(s_bleReadout, buf, sizeof(s_bleReadout) - 1);
+    s_bleReadout[sizeof(s_bleReadout) - 1] = '\0';
+    tft.setTextSize(1);
+    tft.setTextDatum(TR_DATUM);
+    tft.setTextColor(lost ? TFT_RED : bleRssiColor(latest), TFT_BLACK);
+    tft.fillRect(150, kBlePlotY0 - 17, 82, 12, TFT_BLACK);
+    tft.drawString(buf, kBlePlotX1, kBlePlotY0 - 15, 1);
+    tft.setTextDatum(TL_DATUM);
+  }
+}
+
+static bool bleLiveSample(int* out) {
+  if (!bleScan) return false;
+  bleScan->setActiveScan(false);
+  bleScan->clearResults();
+  s_bleListDirty = true;
+  BLEScanResults fresh = bleScan->start(1, false);
+  bool found = false;
+  for (int i = 0; i < fresh.getCount(); i++) {
+    BLEAdvertisedDevice d = fresh.getDevice(i);
+    if (String(d.getAddress().toString().c_str()) == s_liveAddr) {
+      *out = d.getRSSI();
+      found = true;
+      break;
+    }
+  }
+  return found;
+}
+
+static void bleLiveRssiStop() {
+  s_bleLiveActive = false;
+  bleRssiPlotFree();
+  s_bleReadout[0] = '\0';
+}
+
+static void bleLiveRssiStart(const String& addr, int seedRssi) {
+  s_liveAddr = addr;
+  s_bleRssiCount = 0;
+  s_bleRssiHead = 0;
+  s_bleConsecMiss = 0;
+  s_bleLastGood = seedRssi;
+  bleRssiPush(seedRssi);
+  s_bleLiveActive = true;
+  s_bleLiveLastMs = millis();
+  drawBleRssiGraph(true);
+}
+
+static void bleReselectByAddr(const String& addr) {
+  const int n = bleResults.getCount();
+  int sel = 0;
+  for (int i = 0; i < n; i++) {
+    if (String(bleResults.getDevice(i).getAddress().toString().c_str()) == addr) {
+      sel = i;
+      break;
+    }
+  }
+  currentIndex = sel;
+  current_page = currentIndex / max(1, bleDevicesPerPage());
+  listStartIndex = current_page * bleDevicesPerPage();
+  screenNeedsUpdate = true;
+  fullScreenUpdate = true;
+}
+
+static void bleLiveRssiTick() {
+  if (!s_bleLiveActive) return;
+  const uint32_t now = millis();
+  if (now - s_bleLiveLastMs < kBleLiveSampleMs) return;
+  s_bleLiveLastMs = now;
+  int r = 0;
+  bool lost = false;
+  if (bleLiveSample(&r)) {
+    s_bleConsecMiss = 0;
+    s_bleLastGood = r;
+    bleRssiPush(r);
+  } else if (++s_bleConsecMiss >= kBleLostAfterMisses) {
+    lost = true;
+    bleRssiPush(kBleRssiLost);
+  } else {
+    bleRssiPush(s_bleLastGood);
+  }
+  (void)lost;
+  drawBleRssiGraph(false);
+}
+
 void displayBLEDetails() {
 
   bleScanClearBody();
@@ -3754,6 +3979,7 @@ void displayBLEDetails() {
 
   BLEAdvertisedDevice device = bleResults.getDevice(currentIndex);
   String deviceName = device.getName().length() > 0 ? device.getName().c_str() : "Unknown Device";
+  if (deviceName.length() > 22) deviceName = deviceName.substring(0, 22) + "...";
   String address = device.getAddress().toString().c_str();
   int rssi = device.getRSSI();
   int txPower = device.getTXPower();
@@ -3764,46 +3990,23 @@ void displayBLEDetails() {
   int y = 50;
   tft.setCursor(10, y);
   tft.print("Device: " + deviceName);
-  y += 20;
+  y += 18;
   tft.setCursor(10, y);
   tft.print("MAC: " + address);
-  y += 20;
-  tft.setCursor(10, y);
-  tft.print("RSSI: " + String(rssi) + " dBm");
-  y += 20;
+  y += 18;
   tft.setCursor(10, y);
   tft.print("Tx Power: " + String(txPower) + " dBm");
-
+  y += 18;
+  tft.setCursor(10, y);
   if (device.haveServiceUUID()) {
-    y += 20;
-    tft.setCursor(10, y);
-    tft.print("Service UUID: " + String(device.getServiceUUID().toString().c_str()));
+    String uuid = device.getServiceUUID().toString().c_str();
+    if (uuid.length() > 18) uuid = uuid.substring(0, 18) + "...";
+    tft.print("UUID: " + uuid);
   } else {
-    y += 20;
-    tft.setCursor(10, y);
     tft.print("No Service UUID");
   }
-  if (device.haveManufacturerData()) {
-    String manufacturerData = String((char*)device.getManufacturerData().c_str());
-    y += 20;
-    tft.setCursor(10, y);
-    tft.print("Manufacturer: " + manufacturerData);
-  } else {
-    y += 20;
-    tft.setCursor(10, y);
-    tft.print("No Manufacturer Data");
-  }
-  if (device.haveServiceData()) {
-    String serviceData = String((char*)device.getServiceData().c_str());
-    y += 30;
-    tft.setCursor(10, y);
-    tft.print("Service Data: " + serviceData);
-  } else {
-    y += 30;
-    tft.setCursor(10, y);
-    tft.print("No Service Data");
-  }
 
+  bleLiveRssiStart(address, rssi);
   drawTabBar("Rescan", false, "", true, "Back", false);
 }
 
@@ -3976,7 +4179,8 @@ void bleScanSetup() {
 
 void bleScanLoop() {
 
-  if (feature_active && isButtonPressed(BTN_SELECT)) {
+  if (feature_exit_requested || (feature_active && isButtonPressed(BTN_SELECT))) {
+    bleLiveRssiStop();
     feature_exit_requested = true;
     return;
   }
@@ -3986,6 +4190,18 @@ void bleScanLoop() {
 
   runUI();
   updateStatusBar();
+
+  static bool lastDetailView = false;
+  if (!isDetailView && lastDetailView) {
+    const String addr = s_liveAddr;
+    const bool rebuild = s_bleListDirty;
+    bleLiveRssiStop();
+    lastDetailView = false;
+    if (rebuild) {
+      startBLEScan();
+      bleReselectByAddr(addr);
+    }
+  }
 
   if (screenNeedsUpdate) {
     screenNeedsUpdate = false;
@@ -3997,6 +4213,23 @@ void bleScanLoop() {
       displayBLEDetails();
     }
     if (fullScreenUpdate) fullScreenUpdate = false;
+  }
+
+  if (isDetailView && !isScanning) {
+    bleLiveRssiTick();
+    lastDetailView = true;
+  }
+}
+
+void haltBackgroundScan() {
+  fgBleScanInProgress = false;
+  if (bgBleScanRunning || isScanning) {
+    stopBgBleScanIfRunning();
+    if (bleInitDone && bleScan) {
+      bleScan->stop();
+    }
+    isScanning = false;
+    bgBleScanRunning = false;
   }
 }
 
@@ -4020,6 +4253,7 @@ int getLastCount() {
 }
 
 void exit() {
+  bleLiveRssiStop();
   fgBleScanInProgress = false;
   if (bgBleScanRunning) {
     stopBgBleScanIfRunning();

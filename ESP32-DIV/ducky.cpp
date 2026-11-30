@@ -11,6 +11,7 @@
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
+#include "config.h"
 
 extern PCF8574 pcf;
 
@@ -170,6 +171,8 @@ static NimBLEHIDDevice*      hid = nullptr;
 static NimBLECharacteristic* inputChr = nullptr;
 static NimBLECharacteristic* outputChr = nullptr;
 static volatile bool         bleConnected = false;
+static bool                  advRestartPending = false;
+static uint32_t              advRestartDueMs = 0;
 
 struct ScriptItem { String path, name, desc; uint32_t size = 0; };
 static std::vector<ScriptItem> items;
@@ -434,13 +437,30 @@ enum : uint8_t {
 enum : uint8_t { MOD_CTRL=0x01, MOD_SHIFT=0x02, MOD_ALT=0x04, MOD_GUI=0x08, MOD_ALTGR=0x40 };
 struct __attribute__((packed)) KbdReport { uint8_t modifiers; uint8_t reserved; uint8_t keys[6]; };
 
+static void setDuckyAdvertising(const char* name);
+static void refreshBleLinkState();
+static void scheduleAdvRestart();
+
+static void refreshBleLinkState() {
+  NimBLEServer* s = NimBLEDevice::getServer();
+  bleConnected = s && (s->getConnectedCount() > 0);
+}
+
+static void scheduleAdvRestart() {
+  advRestartDueMs = millis() + 500;
+  advRestartPending = true;
+}
+
 class ServerCB : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer*) override { bleConnected = true; }
+  void onConnect(NimBLEServer*) override {
+    refreshBleLinkState();
+    advRestartPending = false;
+    NimBLEDevice::stopAdvertising();
+  }
   void onDisconnect(NimBLEServer*) override {
     bleConnected = false;
-
     if (ducky_active) {
-      NimBLEDevice::startAdvertising();
+      scheduleAdvRestart();
     }
   }
 };
@@ -846,6 +866,7 @@ static void refreshHeaderStatusIfNeeded(bool force = false) {
   const uint32_t now = millis();
   if (force || (now - lastStatusPollMs) > 500) {
     lastStatusPollMs = now;
+    refreshBleLinkState();
 #ifdef SD_CD
     pinMode(SD_CD, INPUT_PULLUP);
     bool cardPresent = !digitalRead(SD_CD);
@@ -1299,11 +1320,8 @@ static void drawConfirmDelete() {
   FeatureUI::drawButton(confirmBtns[1]);
 }
 
-// (Re)program the advertisement + scan response with the given name. Used both
-// on first keyboard start and when the user cycles the device name at runtime.
-// HID service (0x1812) + keyboard appearance (0x03C1) go in the advertisement so
-// iOS/macOS/Windows pairing UIs list it; the name goes in the scan response to
-// keep the 31-byte advertisement within budget.
+// Advertisement + scan response for the current preset name. Main packet matches
+// stable pre-#282 layout; 0x1812 is in the scan response for iOS discovery.
 static void setDuckyAdvertising(const char* name) {
   // The global BLEDevice::init() set the GAP device name (0x2A00) to
   // "ESP32-DIV". Hosts show the advertised name while scanning but switch to
@@ -1311,11 +1329,26 @@ static void setDuckyAdvertising(const char* name) {
   // or the chosen name only shows up until pairing completes.
   NimBLEDevice::setDeviceName(name);
 
+  refreshBleLinkState();
+  if (bleConnected) {
+    return;
+  }
+
   NimBLEAdvertisementData advData;
   advData.setFlags(0x06);
   advData.setAppearance(0x03C1);
-  advData.setCompleteServices(NimBLEUUID((uint16_t)0x1812));
-  NimBLEAdvertisementData scanRsp; scanRsp.setName(name);
+  advData.setName(name);
+  std::string msd;
+  msd.push_back(0x06);
+  msd.push_back(0x00);
+  msd.push_back(0x00);
+  msd.push_back(0x00);
+  msd.push_back((char)0x80);
+  advData.setManufacturerData(msd);
+
+  NimBLEAdvertisementData scanRsp;
+  scanRsp.setName(name);
+  scanRsp.setCompleteServices(NimBLEUUID((uint16_t)0x1812));
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   if (!adv) return;
@@ -1341,6 +1374,7 @@ static void cycleDuckyName() {
 
 static void startBleKeyboard(const char* devName) {
 
+  BleScan::haltBackgroundScan();
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
 
   NimBLEServer* server = NimBLEDevice::createServer();
@@ -1370,7 +1404,7 @@ static void startBleKeyboard(const char* devName) {
   hid->setBatteryLevel(100);
 
   auto* sec = new NimBLESecurity();
-  sec->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_BOND);
+  sec->setAuthenticationMode(ESP_LE_AUTH_BOND);
   sec->setCapability(BLE_HS_IO_NO_INPUT_OUTPUT);
 
   setDuckyAdvertising(devName);
@@ -1402,9 +1436,17 @@ void enter() {
   dialog = Dialog::None;
   ui_inited = false;
 
+  ensureBleStackReady();
+  BleScan::haltBackgroundScan();
+  pauseBackgroundRadioTasks();
+
   loadDevName();
-  if (!hid) startBleKeyboard(currentDevName());
-  else setDuckyAdvertising(currentDevName());
+  refreshBleLinkState();
+  if (!hid) {
+    startBleKeyboard(currentDevName());
+  } else if (!bleConnected) {
+    setDuckyAdvertising(currentDevName());
+  }
 
   if (hid && inputChr && bleConnected) {
     KbdReport idle{}; inputChr->setValue((uint8_t*)&idle, sizeof(idle)); inputChr->notify();
@@ -1462,6 +1504,15 @@ void setup() {
 }
 
 void loop() {
+
+  if (advRestartPending && (int32_t)(millis() - advRestartDueMs) >= 0) {
+    advRestartPending = false;
+    refreshBleLinkState();
+    if (ducky_active && !bleConnected) {
+      BleScan::haltBackgroundScan();
+      setDuckyAdvertising(currentDevName());
+    }
+  }
 
   if (!ui_inited) {
 
