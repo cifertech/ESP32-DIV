@@ -1436,7 +1436,12 @@ void ReplayAttackSetup() {
 
   ELECHOUSE_cc1101.setSpiPin(CC1101_SCK, CC1101_MISO, CC1101_MOSI, CC1101_CS);
   ELECHOUSE_cc1101.setGDO(CC1101_GDO0, CC1101_GDO2);
-
+  
+  /* Bring radio up after UI/SPI activity so first entry RX matches re-entry. */
+  if (!cc1101InitIfPresent("Replay Attack")) return;
+  ELECHOUSE_cc1101.setCCMode(0);
+  ELECHOUSE_cc1101.setModulation(2);
+  ELECHOUSE_cc1101.setRxBW(500.0);
   EEPROM.begin(EEPROM_SIZE);
   readProfileCount();
 
@@ -1495,12 +1500,6 @@ void ReplayAttackSetup() {
   updateDisplay();
   uiDrawn = false;
   subghzRedrawNavChrome();
-
-  /* Bring radio up after UI/SPI activity so first entry RX matches re-entry. */
-  if (!cc1101InitIfPresent("Replay Attack")) return;
-  ELECHOUSE_cc1101.setCCMode(0);
-  ELECHOUSE_cc1101.setModulation(2);
-  ELECHOUSE_cc1101.setRxBW(500.0);
 
   pinMode(REPLAY_RX_PIN, INPUT);
   pinMode(REPLAY_TX_PIN, INPUT);
@@ -2316,8 +2315,29 @@ void saveSetup() {
     setTouchButtonInputEnabled(true);
     subghzSetProfileNavLabels();
 
+    holdSdInactiveOnSharedSpi();
+    reclaimSharedSpiBus();
+#if defined(SD_CS)
+    pinMode(SD_CS, OUTPUT);
+    digitalWrite(SD_CS, HIGH);
+#endif
+#if defined(CC1101_CS)
+    pinMode(CC1101_CS, OUTPUT);
+    digitalWrite(CC1101_CS, HIGH);
+#endif
+
     ELECHOUSE_cc1101.setSpiPin(CC1101_SCK, CC1101_MISO, CC1101_MOSI, CC1101_CS);
     ELECHOUSE_cc1101.setGDO(CC1101_GDO0, CC1101_GDO2);
+
+    if (!cc1101InitIfPresent("Saved Profile")) return;
+    ELECHOUSE_cc1101.setCCMode(0);
+    ELECHOUSE_cc1101.setModulation(2);
+    pinMode(SUBGHZ_RX_PIN, INPUT);
+    pinMode(SUBGHZ_TX_PIN, INPUT);
+    ELECHOUSE_cc1101.SetRx();
+
+    mySwitch.enableReceive(SUBGHZ_RX_PIN);
+    mySwitch.setRepeatTransmit(8);
 
     EEPROM.begin(EEPROM_SIZE);
     loadProfileCount();
@@ -2340,16 +2360,6 @@ void saveSetup() {
     drawStatusBar(currentBatteryVoltage, true);
     subghzRedrawNavChrome();
     uiDrawn = false;
-
-    if (!cc1101InitIfPresent("Saved Profile")) return;
-    ELECHOUSE_cc1101.setCCMode(0);
-    ELECHOUSE_cc1101.setModulation(2);
-    pinMode(SUBGHZ_RX_PIN, INPUT);
-    pinMode(SUBGHZ_TX_PIN, INPUT);
-    ELECHOUSE_cc1101.SetRx();
-
-    mySwitch.enableReceive(SUBGHZ_RX_PIN);
-    mySwitch.setRepeatTransmit(8);
 
     refreshSdIndex(false);
     cacheDirty = true;
