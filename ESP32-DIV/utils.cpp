@@ -473,28 +473,34 @@ void requestStatusBarRedraw() {
 const float R1 = 100000.0;
 const float R2 = 100000.0;
 
+#define IP5306_ADDR 0x75
+
 float readBatteryVoltage()
 {
-  static bool adcInitialized = false;
+  // Read charge level straight from the IP5306 PMIC over I2C (reg 0x78).
+  // Wire is already initialised elsewhere (PCF8574 buttons use the same bus).
+  Wire.beginTransmission(IP5306_ADDR);
+  Wire.write(0x78);
+  if (Wire.endTransmission() != 0) {   // stop (not repeated-start) - IP5306 needs this
+    return 0.0f;                 // IP5306 not answering (non-I2C variant)
+  }
+  Wire.requestFrom((int)IP5306_ADDR, 1);
+  if (!Wire.available()) return 0.0f;
+  uint8_t data = Wire.read();
 
-  if (!adcInitialized)
-  {
-    analogSetPinAttenuation(BATTERY_ADC_PIN, ADC_11db);
-    adcInitialized = true;
+  uint8_t percent;
+  switch (data & 0xF0) {
+    case 0x00: percent = 100; break;
+    case 0x80: percent = 75;  break;
+    case 0xC0: percent = 50;  break;
+    case 0xE0: percent = 25;  break;
+    case 0xF0: percent = 5;   break;
+    default:   percent = 0;   break;
   }
 
-  const int sampleCount = 16;
-  uint32_t sum = 0;
-
-  for (int i = 0; i < sampleCount; i++)
-  {
-    sum += analogReadMilliVolts(BATTERY_ADC_PIN);
-    delayMicroseconds(500);
-  }
-
-  float avgMv = sum / (float)sampleCount;
-
-  return (avgMv / 1000.0f) * 2.0f;
+  // Convert to a pseudo-voltage matching the status bar's map(V*100,300,420,0,100)
+  // so the displayed percentage equals the IP5306 level. V = 3.00 .. 4.20
+  return 3.0f + (percent / 100.0f) * 1.2f;
 }
 
 float readInternalTemperature() {
