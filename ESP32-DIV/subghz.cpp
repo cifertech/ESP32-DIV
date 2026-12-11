@@ -1432,7 +1432,7 @@ void ReplayAttackSetup() {
 #if defined(CC1101_CS)
   pinMode(CC1101_CS, OUTPUT);
   digitalWrite(CC1101_CS, HIGH);
-#endif //added to match "Jammer Detector"
+#endif 
 
   ELECHOUSE_cc1101.setSpiPin(CC1101_SCK, CC1101_MISO, CC1101_MOSI, CC1101_CS);
   ELECHOUSE_cc1101.setGDO(CC1101_GDO0, CC1101_GDO2);
@@ -2324,7 +2324,7 @@ void saveSetup() {
 #if defined(CC1101_CS)
     pinMode(CC1101_CS, OUTPUT);
     digitalWrite(CC1101_CS, HIGH);
-#endif
+#endif //added to match "Jammer Detector"
 
     ELECHOUSE_cc1101.setSpiPin(CC1101_SCK, CC1101_MISO, CC1101_MOSI, CC1101_CS);
     ELECHOUSE_cc1101.setGDO(CC1101_GDO0, CC1101_GDO2);
