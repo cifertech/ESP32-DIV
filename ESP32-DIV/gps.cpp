@@ -2723,7 +2723,11 @@ static int wardWifiChannelToMHz(int ch) {
   if (ch == 14) {
     return 2484;
   }
-  if (ch >= 32) {
+  // 5 GHz is 32..177. The upper bound is load-bearing: this value goes into
+  // the Frequency column of an uploaded WiGLE CSV, so an out-of-range channel
+  // from a malformed row would otherwise upload an invented frequency. WiGLE
+  // and ESP32Marauder both report 0 for unknown channels.
+  if (ch >= 32 && ch <= 177) {
     return 5000 + ch * 5;
   }
   return 0;

@@ -335,6 +335,14 @@ catches a pin which exists but cannot compile, such as `IRremote` 3.x, which
 does not ship `IRrecv.h`. It runs in CI. Add `--online` to also resolve each pin
 against the upstream tag list.
 
+### Relationship to ESP32Marauder
+
+[ESP32Marauder](https://github.com/justcallmekoko/ESP32Marauder) overlaps this
+project heavily. [`docs/MARAUDER-PORTING.md`](docs/MARAUDER-PORTING.md) records
+what was evaluated, the one convention that was taken (the WiGLE 5 GHz channel
+bound, which fixed a real bug here), and why the rest was not ported. Marauder
+is MIT-licensed despite GitHub reporting no licence.
+
 ### Before flashing anything
 
 Read [`docs/V2-VALIDATION.md`](docs/V2-VALIDATION.md). Back up firmware,

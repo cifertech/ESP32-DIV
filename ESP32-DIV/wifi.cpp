@@ -331,7 +331,11 @@ static uint16_t pcapChannelToFreqMHz(uint8_t channel) {
   if (channel == 14) return 2484;
   if (channel >= 1 && channel <= 13) return (uint16_t)(2407 + channel * 5);
 
-  if (channel >= 32) return (uint16_t)(5000 + channel * 5);
+  // 5 GHz channels run 32..177 (5180..5885 MHz). Upper bound matters: a
+  // corrupt or hostile packet with channel 200 would otherwise be written into
+  // the PCAP as 6000 MHz, which is not a Wi-Fi channel. Matches the WiGLE and
+  // ESP32Marauder convention, which returns 0 (unknown) outside the band.
+  if (channel >= 32 && channel <= 177) return (uint16_t)(5000 + channel * 5);
   return 0;
 }
 
