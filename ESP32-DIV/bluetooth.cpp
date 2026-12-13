@@ -3143,13 +3143,19 @@ OperationMode currentMode = BLE_MODULE;
 
 bool jammerActive = false;
 
-int bluetooth_channels[] = {32, 34, 46, 48, 50, 52, 0, 1, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
+// RF_CH values (2400 + n MHz). RF_CH 0/1 are 2400/2401 MHz, below the
+// Bluetooth band start of 2402 MHz; see JammerChannels.h (#259).
+int bluetooth_channels[] = {32, 34, 46, 48, 50, 52, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
 int ble_channels[] = {2, 26, 80};
 
 const byte BLE_channels[] = {2, 26, 80};
+// Advertising channels 37/38/39 are 2402/2426/2480 MHz -> RF_CH 2/26/80.
+// Groups swept by the three radios, one advertising channel each. The old
+// group3 {80, 83, 86, 89} put three of four channels above 2480 MHz, past the
+// top of the ISM band, so the third radio jammed nothing usable (#259).
 byte channelGroup1[] = {2, 5, 8, 11};
 byte channelGroup2[] = {26, 29, 32, 35};
-byte channelGroup3[] = {80, 83, 86, 89};
+byte channelGroup3[] = {80, 77, 74, 71};
 
 #define SCREEN_HEIGHT 320
 #define LINE_HEIGHT 12
@@ -5050,19 +5056,26 @@ OperationMode currentMode = WiFi_MODULE;
 
 bool jammerActive = false;
 
-const byte bluetooth_channels[] =        {32, 34, 46, 48, 50, 52, 0, 1, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
+// All tables below hold nRF24 RF_CH values (centre = 2400 + n MHz), not the
+// protocol's own channel numbers. See JammerChannels.h and issue #259: the
+// WiFi and Zigbee tables previously held 1..12 and 11/15/20/25, which cover
+// only the bottom ~12 MHz of the band, and the Bluetooth table included RF_CH
+// 0 and 1 (2400/2401 MHz), below the 2402 MHz Bluetooth band start.
+const byte bluetooth_channels[] =        {32, 34, 46, 48, 50, 52, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
 const byte ble_channels[] =              {2, 26, 80};
-const byte WiFi_channels[] =             {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+const byte WiFi_channels[] =             {12, 17, 22, 27, 32, 37, 42, 47, 52, 57, 62, 67, 72};
 const byte usbWireless_channels[] =      {40, 50, 60};
 const byte videoTransmitter_channels[] = {70, 75, 80};
 const byte rc_channels[] =               {1, 3, 5, 7};
-const byte zigbee_channels[] =           {11, 15, 20, 25};
+const byte zigbee_channels[] =           {5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80};
 const byte nrf24_channels[] =            {76, 78, 79};
 
 const byte BLE_channels[] = {2, 26, 80};
+// Advertising channels 37/38/39 = 2402/2426/2480 MHz = RF_CH 2/26/80. The old
+// group3 {80, 83, 86, 89} drove three of four radios past 2480 MHz (#259).
 byte channelGroup1[] = {2, 5, 8, 11};
 byte channelGroup2[] = {26, 29, 32, 35};
-byte channelGroup3[] = {80, 83, 86, 89};
+byte channelGroup3[] = {80, 77, 74, 71};
 
 #define SCREEN_HEIGHT 320
 #define LINE_HEIGHT 12
@@ -5561,8 +5574,10 @@ static int esbVisibleLogLines() {
   return n > kEsbMaxLogLines ? kEsbMaxLogLines : n;
 }
 
+// RF_CH 83 = 2483 MHz sits above the 2480 MHz top of the ISM band, so the
+// radio hopped outside the band on every sweep. Stay at or below RF_CH 80 (#259).
 static const uint8_t kHopChannels[] = {
-  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 83
+  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 80
 };
 static constexpr int kHopCount = sizeof(kHopChannels) / sizeof(kHopChannels[0]);
 
@@ -6380,8 +6395,9 @@ static constexpr uint32_t kRpHopIntervalMs = 80;
 static constexpr uint8_t kRpReplayBursts = 4;
 static constexpr uint16_t kRpReplayGapMs = 8;
 
+// RF_CH 83 = 2483 MHz is above the 2480 MHz band edge; clamp to RF_CH 80 (#259).
 static const uint8_t kRpHopChannels[] = {
-  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 83
+  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 80
 };
 static constexpr int kRpHopCount = sizeof(kRpHopChannels) / sizeof(kRpHopChannels[0]);
 static const uint8_t kRpPromiscAddr[5] = {0xAA, 0xAA, 0xAA, 0xAA, 0xAA};
@@ -8937,7 +8953,10 @@ static const unsigned char* icons[ICON_NUM] = {
 #define STATUS_DOT_SIZE 8
 #define LINE_HEIGHT 16
 #define MAX_LINES 16
-#define MAX_DEVICES 32
+// Issue #234: 32 entries overflowed on any site with more than a couple of
+// BLE advertisers; the device table is a fixed array, so raise it to 64 and
+// keep the existing bounds checks in place.
+#define MAX_DEVICES 64
 #define SCAN_INTERVAL 5000
 #define MAX_LINE_LENGTH 38
 #define BEACON_PREFIX "4c000215"
@@ -9546,7 +9565,12 @@ public:
         }
         return;
       }
+      // pBLEScan->start() returns once the chunk ends, but NimBLE's host task
+      // runs at high priority: without an explicit yield the IDLE task on the
+      // same core is starved and the task watchdog reboots the device after
+      // ~30-60 s (#234). One tick is enough to let IDLE run.
       pBLEScan->start(kScanChunkSec, false);
+      vTaskDelay(1);
     }
     addLine("BLE Scan Started T:" + String(millis()), DARK_GRAY, true, MessageType::STATUS);
     updateHeader();

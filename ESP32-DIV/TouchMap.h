@@ -47,3 +47,64 @@ static inline bool touchCalibrationValid(int xMin, int xMax, int yMin, int yMax)
   }
   return true;
 }
+
+// Compute the saved calibration range from the four calibration touches.
+//
+// Sample order is top-left, top-right, bottom-right, bottom-left, so:
+//   X direction  is only visible between xs[0] and xs[1] (same row)
+//   Y direction  is only visible between ys[1] and ys[2] (same column)
+//
+// Taking min/max across mixed targets normalises the span and silently throws
+// the direction away, which made an inverted panel calibrate "successfully"
+// into a wrong mapping (issue #198). This derives the direction instead.
+//
+// yInvertedOut selects how the Y direction is encoded for the board:
+//   false (CYD):      touchYMin < touchYMax when raw Y grows with screen Y
+//   true  (non-CYD):  touchYMin > touchYMax encodes the normal direction,
+//                     because mapTouchToScreen() passes (YMax, YMin)
+struct TouchCalibration {
+  int xMin, xMax, yMin, yMax;
+  bool valid;
+};
+
+static inline TouchCalibration touchCalibrateFromSamples(
+    const uint16_t xs[4], const uint16_t ys[4], bool yInvertedOut) {
+  TouchCalibration c{0, 0, 0, 0, false};
+
+  const int xLow = xs[0] < xs[1] ? xs[0] : xs[1];
+  const int xHigh = xs[0] < xs[1] ? xs[1] : xs[0];
+  const int yLow = ys[1] < ys[2] ? ys[1] : ys[2];
+  const int yHigh = ys[1] < ys[2] ? ys[2] : ys[1];
+
+  // A degenerate span means the two targets read the same value: the panel is
+  // not reporting position and the calibration must be rejected rather than
+  // saved as a range that maps everything to one pixel.
+  constexpr int kMinSpan = 40;  // raw counts; below this the panel is broken
+  if ((xHigh - xLow) < kMinSpan || (yHigh - yLow) < kMinSpan) {
+    return c;
+  }
+  if (!touchCalibrationValid(xLow, xHigh, yLow, yHigh)) {
+    return c;
+  }
+
+  c.xMin = xLow;
+  c.xMax = xHigh;
+
+  // `rawYDownward` is true when screen-down increases the raw Y reading.
+  const bool rawYDownward = ys[2] > ys[1];
+  if (!yInvertedOut) {
+    c.yMin = yLow;
+    c.yMax = yHigh;
+  } else if (rawYDownward) {
+    // Normal panel, but the board's map call swaps Y: store min > max.
+    c.yMin = yHigh;
+    c.yMax = yLow;
+  } else {
+    // Inverted panel: store min < max so the swapped map call inverts it back.
+    c.yMin = yLow;
+    c.yMax = yHigh;
+  }
+
+  c.valid = true;
+  return c;
+}

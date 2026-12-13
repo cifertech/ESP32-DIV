@@ -25,6 +25,34 @@ run "Touch mapping + deauth guard (extracted shapes)" \
   g++ -std=c++17 -O1 -Wall -Wextra -Werror -IESP32-DIV \
   tests/firmware_logic/touch_deauth.cpp -o /tmp/spectra_touch_deauth
 run "Touch mapping + deauth guard (run)" /tmp/spectra_touch_deauth
+run "Upstream issue fixes (fuel gauge, RF_CH tables, deauth layout)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror -IESP32-DIV \
+  tests/firmware_logic/issue_fixes.cpp -o /tmp/spectra_issue_fixes
+run "Upstream issue fixes (run)" /tmp/spectra_issue_fixes
+run "Jammer channel tables in band (issue #259)" python3 tools/check_jammer_tables.py
+run "Deauth frame geometry (issue #253)" python3 tools/check_deauth_frames.py
+run "Teardown paths + capture pool (issues #217, #255, #274, #275)" \
+  python3 tools/check_packet_monitor.py
+run "BleCompat 1.x callbacks (issue #97)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/blemock_v1/nimble -IESP32-DIV \
+  tests/firmware_logic/ble_v1.cpp -o /tmp/spectra_ble_v1
+run "BleCompat 1.x callbacks (run)" /tmp/spectra_ble_v1
+run "BleCompat 2.x callbacks (issue #97)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/blemock_v2/nimble -IESP32-DIV \
+  tests/firmware_logic/ble_v2.cpp -o /tmp/spectra_ble_v2
+run "BleCompat 2.x callbacks (run)" /tmp/spectra_ble_v2
+run "FftCompat 1.x (issue #22)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/fftmock_v1 -IESP32-DIV \
+  tests/firmware_logic/fft_v1.cpp -o /tmp/spectra_fft_v1
+run "FftCompat 1.x (run)" /tmp/spectra_fft_v1
+run "FftCompat 2.x (issue #22)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/fftmock_v2 -IESP32-DIV \
+  tests/firmware_logic/fft_v2.cpp -o /tmp/spectra_fft_v2
+run "FftCompat 2.x (run)" /tmp/spectra_fft_v2
 run "Battery sentinel (extracted from utils.cpp)" \
   python3 tests/firmware_logic/extract_test.py
 run "EEPROM layout (extracted from wifi.cpp)" \

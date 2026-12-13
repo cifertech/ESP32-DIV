@@ -392,9 +392,11 @@ enum : uint8_t {
 enum : uint8_t { MOD_CTRL=0x01, MOD_SHIFT=0x02, MOD_ALT=0x04, MOD_GUI=0x08 };
 struct __attribute__((packed)) KbdReport { uint8_t modifiers; uint8_t reserved; uint8_t keys[6]; };
 
-class ServerCB : public NimBLEServerCallbacks {
-  void onConnect(NimBLEServer*) override { bleConnected = true; }
-  void onDisconnect(NimBLEServer*) override {
+// BleServerCallbacks emits the 1.x or 2.x override signatures as appropriate;
+// see BleCompat.h and issue #97.
+class ServerCB : public BleServerCallbacks {
+  void onBleConnected(NimBLEServer*) override { bleConnected = true; }
+  void onBleDisconnected(NimBLEServer*, int) override {
     bleConnected = false;
 
     if (ducky_active) {

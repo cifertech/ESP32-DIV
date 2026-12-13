@@ -19,7 +19,7 @@
 #include <stdio.h>
 #include <string>
 #include "WiFi.h"
-#include "arduinoFFT.h"
+#include "FftCompat.h"
 #include "esp_event.h"
 #include "esp_event_loop.h"
 #include "esp_system.h"
@@ -37,6 +37,7 @@ using namespace std;
 namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
+  void ptmTeardown();
 }
 
 namespace BeaconSpammer {
@@ -63,6 +64,7 @@ namespace CaptivePortal {
 namespace Deauther {
   void deautherSetup();
   void deautherLoop();
+  void deautherTeardown();
 }
 namespace ProbeRequestFlood {
   void probeRequestFloodSetup();

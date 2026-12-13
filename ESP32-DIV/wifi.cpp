@@ -146,6 +146,10 @@ static uint32_t pcapDropped = 0;
 static uint32_t pcapLastFlushMs = 0;
 
 static constexpr uint8_t PCAP_POOL_SIZE = ESP32DIV_PCAP_POOL_SIZE;
+// Slots written per UI pass. Must be >= the pool so one pass can always empty
+// the queue; when it was a fixed 12 against a pool of 3 on classic ESP32 the
+// queue filled faster than it drained during a handshake burst (#275).
+static constexpr uint16_t PCAP_DRAIN_BUDGET = PCAP_POOL_SIZE;
 struct PcapSlot {
   PcapRecordHeader hdr;
   uint16_t caplen;
@@ -341,7 +345,7 @@ static uint16_t pcapChannelFlags(uint16_t freqMHz) {
 #define MAX_X ESP32DIV_PKT_GRAPH_WIDTH
 #define MAX_Y 320
 
-arduinoFFT FFT = arduinoFFT();
+// FFT object is created inside spectraFftMagnitude(); see FftCompat.h.
 
 bool btnLeftPressed = false;
 bool btnRightPressed = false;
@@ -398,9 +402,8 @@ void do_sampling_FFT() {
 
   microseconds = micros();
 
-  FFT.Windowing(vReal, samples, FFT_WIN_TYP_HAMMING, FFT_FORWARD);
-  FFT.Compute(vReal, vImag, samples, FFT_FORWARD);
-  FFT.ComplexToMagnitude(vReal, vImag, samples);
+  // Version-agnostic call: works with arduinoFFT 1.x and 2.x (#22).
+  spectra_fft::spectraFftMagnitude(vReal, vImag, samples);
 
   // Original layout: mirrored waterfall centered at x=120 (full ~240px width with 256-pt FFT).
   unsigned int left_x = 120;
@@ -812,6 +815,28 @@ void ptmSetup() {
   redrawTouchButtonBar();
 }
 
+// Tear down everything ptmLoop() may have enabled.
+//
+// ptmLoop() has two exit branches that call pcapStop(), but neither is reached
+// on a *touch* exit (#274): featureExitButtonPressed() only becomes true after
+// runUI() has processed the tap, and the branch after runUI() tests
+// feature_exit_requested, which the touch path never sets. The dispatcher in
+// ESP32-DIV.ino then breaks out of the feature loop, leaving promiscuous mode
+// enabled and the pcap file open until the next capture starts.
+//
+// The dispatch calls this after its while loop instead, so cleanup no longer
+// depends on which branch wins. pcapStop() is idempotent, so the existing
+// branches in ptmLoop() can stay.
+void ptmTeardown() {
+  esp_wifi_set_promiscuous(false);
+  if (pcapPacketsWritten || pcapDropped) {
+    Serial.printf("[PCAP] PacketMonitor stopped. written=%lu dropped=%lu\n",
+                  (unsigned long)pcapPacketsWritten, (unsigned long)pcapDropped);
+  }
+  pcapStop();
+  s_ptmHwReady = false;
+}
+
 void ptmLoop() {
 
   if (!s_ptmHwReady) {
@@ -857,7 +882,7 @@ void ptmLoop() {
     uint8_t slotIdx;
 
     uint16_t drained = 0;
-    while (drained < 12 && xQueueReceive(pcapWriteQ, &slotIdx, 0) == pdTRUE) {
+    while (drained < PCAP_DRAIN_BUDGET && xQueueReceive(pcapWriteQ, &slotIdx, 0) == pdTRUE) {
       if (slotIdx < PCAP_POOL_SIZE) {
         PcapSlot& s = pcapPool[slotIdx];
         const size_t wroteHdr = pcapFile.write((const uint8_t*)&s.hdr, sizeof(s.hdr));
@@ -2790,6 +2815,15 @@ static uint32_t cp_deauth_packet_count = 0;
 static uint32_t cp_deauth_success_count = 0;
 static unsigned long cp_last_deauth_time = 0;
 
+// Deauthentication frame layout (IEEE 802.11-2020, 9.3.3.13):
+//   0-1 frame control | 2-3 duration | 4-9 addr1 (DA) | 10-15 addr2 (SA)
+//   16-21 addr3 (BSSID) | 22-23 sequence control | 24-25 reason code
+// The 26-byte template already ends with the reason-code field (0x0001
+// unspecified-reason). Writing frame[26] wrote one byte past the array and
+// never touched the reason code (#253); write the field explicitly instead.
+static constexpr size_t DEAUTH_REASON_OFFSET = 24;
+static constexpr size_t DEAUTH_FRAME_LEN = 26;
+
 static uint8_t cp_deauth_frame_default[26] = {
     0xC0, 0x00,
     0x00, 0x00,
@@ -3100,19 +3134,21 @@ static void cpSendDeauthFrame() {
 
   esp_wifi_set_channel(cp_target_channel, WIFI_SECOND_CHAN_NONE);
 
-  memcpy(cp_deauth_frame, cp_deauth_frame_default, 26);
+  memcpy(cp_deauth_frame, cp_deauth_frame_default, DEAUTH_FRAME_LEN);
   memcpy(&cp_deauth_frame[10], cp_target_ap.bssid, 6);
   memcpy(&cp_deauth_frame[16], cp_target_ap.bssid, 6);
-  cp_deauth_frame[26] = 7;
-  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, 26);
+  cp_deauth_frame[DEAUTH_REASON_OFFSET] = 7;      // reason: class-3 frame from nonassociated STA
+  cp_deauth_frame[DEAUTH_REASON_OFFSET + 1] = 0;
+  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, DEAUTH_FRAME_LEN);
 
-  memcpy(cp_deauth_frame, cp_deauth_frame_default, 26);
+  memcpy(cp_deauth_frame, cp_deauth_frame_default, DEAUTH_FRAME_LEN);
   memcpy(&cp_deauth_frame[10], cp_target_ap.bssid, 6);
   memcpy(&cp_deauth_frame[16], cp_target_ap.bssid, 6);
 
   memset(&cp_deauth_frame[4], 0xFF, 6);
-  cp_deauth_frame[26] = 7;
-  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, 26);
+  cp_deauth_frame[DEAUTH_REASON_OFFSET] = 7;
+  cp_deauth_frame[DEAUTH_REASON_OFFSET + 1] = 0;
+  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, DEAUTH_FRAME_LEN);
 
   cp_deauth_packet_count += 2;
 }
@@ -4307,9 +4343,22 @@ static void deautherOpenTarget(int index) {
   drawAttackScreen();
 }
 
+// This override lets hand-built 802.11 frames through on cores that do not
+// export ieee80211_raw_frame_sanity_check. ESP32 core 2.0.17 exports it from
+// libnet80211.a, so defining it unconditionally is a duplicate-symbol link
+// failure there (#253). Only emit the stub on cores older than that.
+//   -DESP32DIV_NO_SANITY_STUB=1     force the stub off
+//   -DESP32DIV_FORCE_SANITY_STUB=1  force the stub on (if a core regresses)
+#if !defined(ESP32DIV_NO_SANITY_STUB) && \
+    (defined(ESP32DIV_FORCE_SANITY_STUB) || \
+     !defined(ESP_ARDUINO_VERSION_MAJOR) || \
+     (ESP_ARDUINO_VERSION_MAJOR == 2 && ESP_ARDUINO_VERSION_MINOR == 0 && \
+      defined(ESP_ARDUINO_VERSION_PATCH) && ESP_ARDUINO_VERSION_PATCH < 17) || \
+     (ESP_ARDUINO_VERSION_MAJOR == 2 && ESP_ARDUINO_VERSION_MINOR < 0))
 extern "C" int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3) {
     return 0;
 }
+#endif
 
 void wsl_bypasser_send_raw_frame(const uint8_t *frame_buffer, int size) {
     esp_err_t res = esp_wifi_80211_tx(WIFI_IF_AP, frame_buffer, size, false);
@@ -4328,7 +4377,8 @@ void wsl_bypasser_send_deauth_frame(const wifi_ap_record_t *ap_record, uint8_t c
     memcpy(deauth_frame, deauth_frame_default, sizeof(deauth_frame_default));
     memcpy(&deauth_frame[10], ap_record->bssid, 6);
     memcpy(&deauth_frame[16], ap_record->bssid, 6);
-    deauth_frame[26] = 7;
+    deauth_frame[DEAUTH_REASON_OFFSET] = 7;
+    deauth_frame[DEAUTH_REASON_OFFSET + 1] = 0;
 
     wsl_bypasser_send_raw_frame(deauth_frame, sizeof(deauth_frame));
 }
@@ -4763,6 +4813,27 @@ void runUI() {
       }
     }
     lastTouchCheck = millis();
+  }
+}
+
+// Teardown the dispatcher calls after deautherLoop()'s while loop.
+//
+// deautherLoop() returns as soon as it sees an exit and leaves attack_running
+// set and the radio in its current mode. Re-entering the feature then finds a
+// stale attack flag, which is the "Deauther stops immediately / will not
+// restart" symptom in #217, #190 and #164.
+void deautherTeardown() {
+  const bool wasRunning = attack_running;
+  attack_running = false;
+  last_packet_time = 0;
+  selected_ap_index = -1;
+  consecutive_failures = 0;
+  if (wasRunning) {
+    // Leave promiscuous mode off so the next feature starts from a clean
+    // radio. The Wi-Fi driver itself is left started on purpose: other
+    // features rely on the shared esp_wifi_start() from their own setup path,
+    // and stopping it here caused more harm than it fixed.
+    esp_wifi_set_promiscuous(false);
   }
 }
 

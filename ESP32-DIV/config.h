@@ -34,7 +34,7 @@
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
 
-#include "arduinoFFT.h"
+#include "FftCompat.h"
 #include "ELECHOUSE_CC1101_SRC_DRV.h"
 #include "utils.h"
 #include "shared.h"
@@ -153,6 +153,7 @@ namespace jammingdetector {
 namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
+  void ptmTeardown();
 }
 namespace BeaconSpammer {
   void beaconSpamSetup();
@@ -181,6 +182,7 @@ namespace CaptivePortal {
 namespace Deauther {
   void deautherSetup();
   void deautherLoop();
+  void deautherTeardown();
 }
 namespace ProbeRequestFlood {
   void probeRequestFloodSetup();

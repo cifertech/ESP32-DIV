@@ -1229,6 +1229,9 @@ void handleWiFiSubmenuButtons() {
                     break;
                 }
             }
+            // Cleanup must not depend on which exit branch won: a touch exit
+            // leaves promiscuous mode on and the pcap open otherwise (#274).
+            PacketMonitor::ptmTeardown();
             if (feature_exit_requested) {
                 in_sub_menu = true;
                 is_main_menu = false;
@@ -1297,6 +1300,8 @@ void handleWiFiSubmenuButtons() {
                     break;
                 }
             }
+            // Clear the stale attack flag so re-entry actually restarts (#217).
+            Deauther::deautherTeardown();
             if (feature_exit_requested) {
                 in_sub_menu = true;
                 is_main_menu = false;
@@ -1650,6 +1655,8 @@ void handleWiFiSubmenuButtons() {
                             break;
                         }
                     }
+                    // See the note at the first dispatch site (#274).
+                    PacketMonitor::ptmTeardown();
                     if (feature_exit_requested) {
                         in_sub_menu = true;
                         is_main_menu = false;
@@ -1714,6 +1721,8 @@ void handleWiFiSubmenuButtons() {
                             break;
                         }
                     }
+                    // See the note at the first deauther dispatch site (#217).
+                    Deauther::deautherTeardown();
                     if (feature_exit_requested) {
                         in_sub_menu = true;
                         is_main_menu = false;
@@ -3197,6 +3206,8 @@ void handleSubGHzSubmenuButtons() {
                     break;
                 }
             }
+            // The jammer leaves the CC1101 in TX; park it on the way out (#255).
+            subjammer::subjammerTeardown();
             if (feature_exit_requested) {
                 in_sub_menu = true;
                 is_main_menu = false;
@@ -3265,6 +3276,9 @@ void handleSubGHzSubmenuButtons() {
                     break;
                 }
             }
+            // A touch exit breaks the loop above without Loop() ever observing
+            // it, so the CC1101 was left transmitting (#255).
+            jammingdetector::Teardown();
             if (feature_exit_requested) {
                 in_sub_menu = true;
                 is_main_menu = false;
@@ -3391,6 +3405,8 @@ void handleSubGHzSubmenuButtons() {
                             break;
                         }
                     }
+                    // See the note at the first jammer dispatch site (#255).
+                    subjammer::subjammerTeardown();
                     if (feature_exit_requested) {
                         in_sub_menu = true;
                         is_main_menu = false;
@@ -3455,6 +3471,8 @@ void handleSubGHzSubmenuButtons() {
                             break;
                         }
                     }
+                    // See the note at the first dispatch site (#255).
+                    jammingdetector::Teardown();
                     if (feature_exit_requested) {
                         in_sub_menu = true;
                         is_main_menu = false;

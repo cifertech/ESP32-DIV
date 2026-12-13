@@ -1,0 +1,61 @@
+{
+  "_comment": "Pinned third-party dependencies for the ESP32-DIV firmware. Run tools/install_deps.py to fetch them into Libraries/. The repo does not vendor these libraries; the versions below are the ones the sketch is known to compile against.",
+  "esp32_core": {
+    "name": "ESP32 Arduino core",
+    "version": "2.0.17",
+    "note": "3.x is not supported yet: ieee80211_raw_frame_sanity_check and the Wi-Fi API changed. See docs/BUILD.md."
+  },
+  "libraries": [
+    {
+      "name": "TFT_eSPI",
+      "source": "Bodmer/TFT_eSPI",
+      "version": "2.5.43",
+      "note": "Requires the User_Setup from this repo; the bundled copy carries the pin map."
+    },
+    {
+      "name": "PCF8574",
+      "source": "mischianti/PCF8574",
+      "version": "2.3.5",
+      "note": "Renzo Mischianti's library is the one the sketch is written against (constructor PCF8574(addr), pinMode()); Rob Tillaart's library of the same header name has a different API and will not compile (#253)."
+    },
+    {
+      "name": "XPT2046_Touchscreen",
+      "source": "PaulStoffregen/XPT2046_Touchscreen",
+      "version": "1.4",
+      "note": "The bundled TFT_eSPI touch path is disabled; this drives the SPI touch controller."
+    },
+    {
+      "name": "NimBLE-Arduino",
+      "source": "h2zero/NimBLE-Arduino",
+      "version": ">=1.4.3,<3",
+      "note": "Both 1.x and 2.x compile; BleCompat.h adapts the callback signatures (#97)."
+    },
+    {
+      "name": "RCSwitch",
+      "source": "sui77/rc-switch",
+      "version": "2.6.4"
+    },
+    {
+      "name": "ELECHOUSE_CC1101_SRC_DRV",
+      "source": "LSatan/SmartRC-CC1101-Driver-Lib",
+      "version": "2.5.7",
+      "note": "Declares a global `bool spi` that clashes with TFT_eSPI's S3 SPI object on core 2.0.17 (#253); see docs/BUILD.md for the one-line patch."
+    },
+    {
+      "name": "arduinoFFT",
+      "source": "kosme/arduinoFFT",
+      "version": ">=1.6.2,<3",
+      "note": "1.x and 2.x both compile via FftCompat.h (#22)."
+    },
+    {
+      "name": "IRremote",
+      "source": "Arduino-IRremote/Arduino-IRremote",
+      "version": "3.9.0"
+    },
+    {
+      "name": "RF24",
+      "source": "nRF24/RF24",
+      "version": "1.4.11"
+    }
+  ]
+}

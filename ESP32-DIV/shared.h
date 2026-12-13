@@ -167,7 +167,12 @@ static const uint8_t OBF_WB[]   = {75, 97, 110, 109, 122, 92, 109, 107, 96, 38, 
 #define ESP32DIV_ESB_RP_SEL_LINES  4
 #define ESP32DIV_ESB_RP_LOG_LINES  6
 #define ESP32DIV_MAX_WIFI_NETWORKS 28
-#define ESP32DIV_PCAP_POOL_SIZE    3
+// Issue #275: with a pool of 3 and a UI loop that drains at most 12 slots per
+// pass, a handshake burst longer than the pool drained faster than the loop
+// could refill it, so EAPOL frames were dropped before reaching the card.
+// 8 slots (~4.3 KB, heap-allocated only while logging) covers a full four-way
+// handshake plus beacons without growing .bss.
+#define ESP32DIV_PCAP_POOL_SIZE    8
 #define ESP32DIV_PCAP_SNAP_LEN     512
 #define ESP32DIV_RFID_SRC_PAGES    128
 #endif
@@ -716,6 +721,20 @@ static const uint8_t OBF_WB[]   = {75, 97, 110, 109, 122, 92, 109, 107, 96, 38, 
 #define BATTERY_ADC_PIN -1
 #else
 #define BATTERY_ADC_PIN -1
+#endif
+#endif
+// Boards whose battery state comes from an IP5306-I2C fuel gauge rather than
+// an ADC divider (V2). See FuelGauge.h and issues #215/#147/#69/#58/#197.
+// Issue #102 documents the battery circuit for BOTH the V1 and V2 boards: the
+// fuel gauge is an IP5306-I2C at 0x75, and the ADC pin the firmware used to
+// read (GPIO34 on V1, GPIO2 on V2) is not connected to the divider. So V1 needs
+// the gauge too. Only the CYD, which has no IP5306, keeps the ADC path.
+//   -DESP32DIV_HAS_FUEL_GAUGE=0/1 overrides this for a bench build.
+#ifndef ESP32DIV_HAS_FUEL_GAUGE
+#if defined(BOARD_ESP32_DIV_V2) || defined(BOARD_ESP32_DIV_V1)
+#define ESP32DIV_HAS_FUEL_GAUGE 1
+#else
+#define ESP32DIV_HAS_FUEL_GAUGE 0
 #endif
 #endif
 #ifndef BATTERY_VDIV_R1
