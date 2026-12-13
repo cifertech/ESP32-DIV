@@ -121,6 +121,156 @@ bool spi = 0;   // ->   bool spiBusActive = 0;
 …and update its references in the same file. Otherwise comment out the CC1101
 module in `subconfig.h` to get a build.
 
+## Flashing it onto a board
+
+The steps below are the complete path from a fresh machine to a running
+device. **They have not been executed end-to-end**, because this environment
+cannot download the ESP32 toolchain (see the note at the top of this file).
+They are assembled from the sketch's own requirements and are the intended
+recipe, not a tested one.
+
+### 1. Install the core and the libraries
+
+```bash
+arduino-cli config init
+arduino-cli config add board_manager.additional_urls \
+  https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+arduino-cli core update-index
+arduino-cli core install esp32:esp32@2.0.17
+```
+
+Then install the libraries at the versions in
+[`libraries.json`](../ESP32-DIV/libraries.json):
+
+```bash
+arduino-cli lib install "TFT_eSPI@2.5.43" "PCF8574@2.4.0" \
+  XPT2046_Touchscreen@1.4 RCSwitch@2.6.4 RF24@1.4.11 \
+  "NimBLE-Arduino" "arduinoFFT" "IRremote@2.8.1"
+```
+
+`ELECHOUSE_CC1101_SRC_DRV` is **not** in the Arduino library index at the
+version you need — see step 2.
+
+### 2. The CC1101 driver: do not use the bundled zip
+
+`Libraries/SmartRC-CC1101-Driver-Lib-master.zip` in this repository contains
+driver **2.5.7**, which declares a global `bool spi` at
+`ELECHOUSE_CC1101_SRC_DRV.cpp:45`. That symbol collides with TFT_eSPI and
+produces the linker error reported in #253. The zip is kept for reference
+only.
+
+Install 3.0.2 or newer from `LSatan/SmartRC-CC1101-Driver-Lib` (git clone into
+your `libraries/` folder). 3.0.x removes the collision, keeps the
+`ELECHOUSE_CC1101_SRC_DRV.h` wrapper and the `ELECHOUSE_cc1101` global, and
+provides all 14 methods the sketch calls.
+
+If you are stuck on 2.5.x, patch that one line to `bool spi_ = 0;` and rename
+its uses — but upgrading is the supported path.
+
+### 3. TFT_eSPI must be configured, and the sketch cannot do it for you
+
+This is the step that blocks most builds. TFT_eSPI reads its pin assignment
+from a `User_Setup.h` inside the library, **not** from the sketch. A stock
+TFT_eSPI install targets a different display and will either show nothing or
+fail to compile.
+
+This repository ships the correct configuration for each board:
+
+| Board | File to copy |
+|---|---|
+| ESP32-DIV V2 | `Libraries/User_Setup v2.h` |
+| ESP32-DIV V1 | `Libraries/User_Setup v1.h` |
+| CYD | `Libraries/User_Setup cyd.h` |
+
+Copy the one matching your board over
+`libraries/TFT_eSPI/User_Setup.h`, replacing the existing file. Do this after
+every TFT_eSPI reinstall or update, since reinstalling overwrites it.
+
+To confirm it took effect, `libraries/TFT_eSPI/User_Setup_Select.h` must not
+include a stock setup instead — the sketch relies on the `ILI9341_DRIVER`
+selection and the SPI pins defined in those files.
+
+### 4. Select the board in the sketch
+
+`ESP32-DIV/BoardConfig.h` selects the target. Exactly one line must be
+uncommented:
+
+```c
+// #define BOARD_CYD
+// #define BOARD_ESP32_DIV_V1
+#define BOARD_ESP32_DIV_V2
+```
+
+The sketch has a compile-time guard (`shared.h`) that errors if you select
+zero boards or more than one, so a mistake here fails the build rather than
+misbehaving at runtime.
+
+### 5. Compile
+
+The sketch folder must be named `ESP32-DIV` to match `ESP32-DIV.ino`. If you
+cloned this repository, it already is.
+
+```bash
+# ESP32-DIV V2 is an ESP32-S3 board
+arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi \
+  ESP32-DIV
+
+# V1 and CYD are classic ESP32
+arduino-cli compile --fqbn esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs \
+  ESP32-DIV
+```
+
+| Setting | Value |
+|---|---|
+| Flash size | 16 MB |
+| Partition scheme | Minimal SPIFFS |
+| PSRAM (V2 only) | OPI PSRAM |
+
+### 6. Flash
+
+```bash
+# find the port
+arduino-cli board list
+
+# upload
+arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi \
+  ESP32-DIV
+```
+
+On Windows the port is `COM3` or similar. If the board does not appear, it
+usually needs a USB-serial driver (CP210x or CH340) and a data-capable USB
+cable — a charge-only cable is a common and confusing failure.
+
+If upload fails with "Failed to connect to ESP32", hold the **BOOT** button
+while the upload starts, then release. Some boards need this every time.
+
+### 7. First boot
+
+The first boot shows a splash and then the menu. If the screen stays blank:
+
+1. **Blank but the board is alive** (USB enumerates): the TFT_eSPI setup is
+   wrong — redo step 3.
+2. **Blank and the board is not enumerating**: the flash did not complete —
+   redo step 6.
+3. **Garbled or offset image**: wrong driver in the `User_Setup` file. The V2
+   and V1 configs use `ILI9341_DRIVER`; if your panel is ST7789, you need a
+   different setup file, and the pin numbers in `shared.h` still apply.
+
+Touch will be uncalibrated on first boot. Run **Settings → Touch Calibrate**
+and follow the prompts; the calibration is stored in EEPROM and survives a
+reflash of the firmware (but not an EEPROM erase).
+
+### 8. If it does not build
+
+Run `python3 tools/audit_dependencies.py` first — it catches the library
+problems that account for most reports, including the CC1101 and IRremote
+traps above. If that passes, open an issue with all of:
+
+1. the full compile output (not just the last line),
+2. `arduino-cli core list` and `arduino-cli lib list`,
+3. which `User_Setup` file you copied and from where,
+4. the board you selected in `BoardConfig.h`.
+
 ## Battery reporting on V2
 
 V2 has no battery ADC divider. Battery state comes from an **IP5306-I2C** fuel

@@ -199,6 +199,84 @@ def check_cc1101_supersede(text: str, manifest: dict) -> list[str]:
     return errors
 
 
+def check_bundled_zips(manifest: dict) -> list[str]:
+    """Bundled zips must not contradict the pins.
+
+    Libraries/*.zip are shipped in-tree, so a user can install an old version
+    straight from the repository. A zip whose library.properties disagrees with
+    libraries.json is a trap: the CC1101 zip was 2.5.7, the exact version with
+    the `bool spi` clash, while the manifest required 3.0.2+.
+    """
+    import zipfile
+
+    errors = []
+    libs_dir = ROOT / "Libraries"
+    if not libs_dir.is_dir():
+        return errors
+    pinned = {lib["name"]: lib["version"] for lib in manifest.get("libraries", [])}
+
+    for zpath in sorted(libs_dir.glob("*.zip")):
+        try:
+            with zipfile.ZipFile(zpath) as zf:
+                props = next(
+                    (n for n in zf.namelist() if n.endswith("library.properties")),
+                    None,
+                )
+                if not props:
+                    continue
+                text = zf.read(props).decode("utf-8", "replace")
+        except (zipfile.BadZipFile, OSError, KeyError):
+            errors.append(f"{zpath.name}: unreadable zip")
+            continue
+
+        name = version = None
+        for line in text.splitlines():
+            if line.startswith("name="):
+                name = line.split("=", 1)[1].strip()
+            elif line.startswith("version="):
+                version = line.split("=", 1)[1].strip()
+        if not name or not version:
+            continue
+
+        # Allow "<name> - REFERENCE ONLY, NOT FOR USE" in the README to excuse
+        # a stale zip, but only if the README actually says so.
+        readme = (libs_dir / "README.txt").read_text(encoding="utf-8")
+        excused = "NOT FOR USE" in readme and zpath.name in readme
+        if excused:
+            continue
+
+        # Match on the library.properties name first, then on the upstream repo
+        # name. They differ: the CC1101 driver's library.properties says
+        # "SmartRC-CC1101-Driver-Lib" while libraries.json keys it by its
+        # header, "ELECHOUSE_CC1101_SRC_DRV". Matching only the former made
+        # this check pass silently, which is the bug it exists to prevent.
+        want = pinned.get(name)
+        if want is None:
+            for lib in manifest.get("libraries", []):
+                repo = lib["source"].split("/")[-1]
+                if repo and repo.lower() in zpath.name.lower():
+                    want = lib["version"]
+                    break
+        if want is None:
+            want = pinned.get(name.upper())
+        if want is None:
+            errors.append(
+                f"{zpath.name}: bundles '{name}', which no libraries.json entry "
+                f"matches. Either pin it or document it as reference-only in "
+                f"Libraries/README.txt."
+            )
+            continue
+        want_v = parse_version(want)
+        got_v = parse_version(version)
+        if want_v and got_v and got_v < want_v:
+            errors.append(
+                f"{zpath.name}: bundles {name} {version}, but libraries.json "
+                f"requires {want}. A user installing this zip gets a build "
+                f"that contradicts the documented pins."
+            )
+    return errors
+
+
 def gh_json(args: list[str]) -> object | None:
     try:
         out = subprocess.run(
@@ -257,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     errors += check_manifest_shape(manifest)
     errors += check_api_usage(text, manifest)
     errors += check_cc1101_supersede(text, manifest)
+    errors += check_bundled_zips(manifest)
 
     if args.online:
         errors += check_online(manifest)
