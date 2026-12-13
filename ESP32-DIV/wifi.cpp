@@ -11,6 +11,7 @@
 #include "WifiHelpers.h"
 #include "OuiLookup.h"
 #include "Eapol.h"
+#include "RemoteId.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
@@ -400,6 +401,13 @@ eapol::Table eapolHandshakes;
 // the table's per-network mask: this answers "is anything arriving at all",
 // which is the first thing to check when a capture looks empty.
 uint32_t eapolKeyFrames = 0;
+static constexpr size_t kPmkidCapacity = 8;
+static eapol::Pmkid pmkids[kPmkidCapacity]{};
+static size_t pmkidCount = 0;
+static uint32_t pmkidFrames = 0;
+// Latest matching Wi-Fi beacon, copied in the callback; decoded after stopping.
+static remote_id::Capture remoteIdLatest{};
+static uint32_t remoteIdBeacons = 0;
 unsigned int ch = 1;
 int rssiSum;
 
@@ -563,6 +571,14 @@ void wifi_promiscuous(void* buf, wifi_promiscuous_pkt_type_t type) {
     if (deauths < 0xFFFFFFFFu) deauths++;
   }
 
+  if (type == WIFI_PKT_MGMT) {
+    remote_id::Capture capture;
+    if (remote_id::parseBeacon(pkt->payload, (size_t)ctrl.sig_len, capture)) {
+      remoteIdLatest = capture;
+      if (remoteIdBeacons < 0xffffffffu) ++remoteIdBeacons;
+    }
+  }
+
   // Handshake tracking runs on every captured data frame, not only when PCAP
   // logging is on: the screen that shows "M1 M2 -- --" has to work without an
   // SD card, which is the state the device is in most of the time.
@@ -571,6 +587,19 @@ void wifi_promiscuous(void* buf, wifi_promiscuous_pkt_type_t type) {
     if (eapol::parseKeyFrame(pkt->payload, (size_t)ctrl.sig_len, keyFrame)) {
       eapolHandshakes.observe(keyFrame);
       if (eapolKeyFrames < 0xFFFFFFFFu) eapolKeyFrames++;
+      if (keyFrame.message == 1) {
+        eapol::Pmkid found{};
+        if (eapol::extractPmkid(pkt->payload, (size_t)ctrl.sig_len, found)) {
+          if (pmkidFrames < 0xffffffffu) ++pmkidFrames;
+          bool known = false;
+          for (size_t i = 0; i < pmkidCount; ++i) {
+            if (!memcmp(pmkids[i].bssid, found.bssid, 6) &&
+                !memcmp(pmkids[i].station, found.station, 6) &&
+                !memcmp(pmkids[i].value, found.value, 16)) { known = true; break; }
+          }
+          if (!known && pmkidCount < kPmkidCapacity) pmkids[pmkidCount++] = found;
+        }
+      }
     }
   }
 
@@ -799,6 +828,11 @@ void ptmSetup() {
   // A capture is a session: clear handshake state here, not on every redraw.
   eapolHandshakes.reset();
   eapolKeyFrames = 0;
+  pmkidCount = 0;
+  pmkidFrames = 0;
+  memset(pmkids, 0, sizeof(pmkids));
+  remoteIdBeacons = 0;
+  memset(&remoteIdLatest, 0, sizeof(remoteIdLatest));
 
 #if HAS_PCF8574_BUTTONS
   pcf.pinMode(BTN_UP, INPUT_PULLUP);
@@ -869,12 +903,12 @@ void ptmSetup() {
 // The dispatch calls this after its while loop instead, so cleanup no longer
 // depends on which branch wins. pcapStop() is idempotent, so the existing
 // branches in ptmLoop() can stay.
-/* Logs which networks produced a usable handshake.
+/* Logs which networks produced recognizable handshake messages.
  *
  * On teardown rather than live because Serial is the only output guaranteed to
  * exist: the screen is busy drawing the waterfall, and a line per handshake
  * would stutter it. This is the line to read after a capture to know whether
- * the SD card holds anything worth cracking. */
+ * whether candidate messages were observed. A mask alone does not verify a pair. */
 static void logEapolSummary() {
   if (eapolKeyFrames == 0) {
     Serial.println("[EAPOL] no EAPOL-Key frames seen");
@@ -894,13 +928,43 @@ static void logEapolSummary() {
                   e->bssid[3], e->bssid[4], e->bssid[5],
                   has1 ? "M1 " : "-- ", has2 ? "M2 " : "-- ",
                   has3 ? "M3 " : "-- ", has4 ? "M4" : "--",
-                  (has2 && (has1 || has3)) ? "(crackable)" : "");
+                  (has2 && (has1 || has3)) ? "(messages observed; pair unverified)" : "");
   }
 }
 
+static void logPmkidSummary() {
+  Serial.printf("[PMKID] %lu frame(s), %u unique stored (max %u)\n",
+                (unsigned long)pmkidFrames, (unsigned)pmkidCount, (unsigned)kPmkidCapacity);
+  for (size_t i = 0; i < pmkidCount; ++i) {
+    const eapol::Pmkid& p = pmkids[i];
+    Serial.printf("[PMKID] AP %02X:%02X:%02X:%02X:%02X:%02X STA %02X:%02X:%02X:%02X:%02X:%02X ",
+                  p.bssid[0], p.bssid[1], p.bssid[2], p.bssid[3], p.bssid[4], p.bssid[5],
+                  p.station[0], p.station[1], p.station[2], p.station[3], p.station[4], p.station[5]);
+    for (size_t j = 0; j < sizeof(p.value); ++j) Serial.printf("%02x", p.value[j]);
+    Serial.println();
+  }
+}
+
+static void logRemoteIdSummary() {
+  if (!remoteIdBeacons) return;
+  ODID_UAS_Data data;
+  odid_initUasData(&data);
+  if (decodeMessagePack(&data, &remoteIdLatest.pack) != ODID_SUCCESS) {
+    Serial.printf("[Remote ID] %lu beacon(s), latest pack invalid\n", (unsigned long)remoteIdBeacons);
+    return;
+  }
+  const uint8_t* m = remoteIdLatest.transmitter;
+  Serial.printf("[Remote ID] %lu Wi-Fi beacon(s); latest %02X:%02X:%02X:%02X:%02X:%02X (unverified)\n",
+                (unsigned long)remoteIdBeacons, m[0], m[1], m[2], m[3], m[4], m[5]);
+  if (data.BasicIDValid[0]) Serial.printf("[Remote ID] ID: %.*s\n", ODID_ID_SIZE, data.BasicID[0].UASID);
+  if (data.LocationValid) Serial.printf("[Remote ID] reported position: %.7f, %.7f\n", data.Location.Latitude, data.Location.Longitude);
+}
+
 void ptmTeardown() {
-  logEapolSummary();
   esp_wifi_set_promiscuous(false);
+  logEapolSummary();
+  logPmkidSummary();
+  logRemoteIdSummary();
   if (pcapPacketsWritten || pcapDropped) {
     Serial.printf("[PCAP] PacketMonitor stopped. written=%lu dropped=%lu\n",
                   (unsigned long)pcapPacketsWritten, (unsigned long)pcapDropped);
@@ -10900,3 +10964,103 @@ void updateLoop() {
   }
 }
 }
+
+// Manual, session-only station connection. Other radio tools may replace it.
+namespace WifiSetup {
+static uint32_t started;
+static bool connecting, exitArmed;
+static int lastState;
+
+static bool prompt(const char* title, const char* hint, uint8_t maxLen,
+                   bool required, String& result) {
+  OnScreenKeyboardConfig cfg{};
+  cfg.titleLine1 = title;
+  cfg.titleLine2 = hint;
+  osKeyboardUseStandardLayout(cfg);
+  cfg.maxLen = maxLen;
+  cfg.buttonsY = 195;
+  cfg.backLabel = "Back";
+  cfg.middleLabel = "Del";
+  cfg.okLabel = "OK";
+  cfg.requireNonEmpty = required;
+  cfg.emptyErrorMsg = "SSID required";
+  OnScreenKeyboardResult entered = showOnScreenKeyboard(cfg, "");
+  if (!entered.accepted) return false;
+  result = entered.text;
+  return true;
+}
+
+static void draw(const char* state, bool connected) {
+  tft.fillScreen(UI_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextSize(1);
+  tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, UI_BG);
+  tft.setCursor(12, 35); tft.print("WiFi Setup (session)");
+  tft.setCursor(12, 65); tft.print(state);
+  if (connected) {
+    tft.setCursor(12, 95); tft.print("IP: "); tft.print(WiFi.localIP().toString());
+    tft.setCursor(12, 125); tft.print("Other tools may disconnect.");
+  }
+  tft.setCursor(12, 200); tft.print("Left or Select: exit");
+  if (featureHasTouchNavBar()) {
+    setTouchNavLabels("Exit", nullptr, nullptr, nullptr, nullptr);
+    redrawTouchButtonBar();
+  }
+}
+
+void setup() {
+  connecting = false;
+  exitArmed = false;
+  lastState = -1;
+  String ssid, password;
+  if (!prompt("WiFi SSID", "Enter exact network name", 32, true, ssid) ||
+      !prompt("WiFi password", "Visible on screen; blank for open", 63, false, password)) {
+    feature_exit_requested = true;
+    return;
+  }
+  if (password.length() != 0 && password.length() < 8) {
+    password = "";
+    draw("Password must be 8-63 chars", false);
+    return;
+  }
+  pauseBackgroundRadioTasks();
+  WiFi.persistent(false);  // Do not save these credentials to flash.
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false, false);
+  WiFi.begin(ssid.c_str(), password.length() ? password.c_str() : nullptr);
+  password = "";
+  ssid = "";
+  started = millis();
+  connecting = true;
+  draw("Connecting...", false);
+  resetTouchNavHeldState();
+}
+
+void loop() {
+  updateStatusBar();
+  if (featureHasTouchNavBar()) maintainTouchNavBar();
+  if (!isButtonPressed(BTN_LEFT) && !isButtonPressed(BTN_SELECT)) exitArmed = true;
+  if (exitArmed && (isButtonPressed(BTN_LEFT) || isButtonPressed(BTN_SELECT))) {
+    if (connecting) WiFi.disconnect(false, false);
+    feature_exit_requested = true;
+    return;
+  }
+  const int state = WiFi.status();
+  if (connecting && state == WL_CONNECTED) {
+    connecting = false;
+    lastState = state;
+    draw("Connected", true);
+  } else if (connecting && (uint32_t)(millis() - started) >= 20000) {
+    connecting = false;
+    WiFi.disconnect(false, false);
+    lastState = -1;
+    draw("Connection timed out", false);
+  } else if (!connecting && lastState == WL_CONNECTED && state != WL_CONNECTED) {
+    lastState = state;
+    draw("Disconnected", false);
+  }
+  delay(20);
+}
+} // namespace WifiSetup

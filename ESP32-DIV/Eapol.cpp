@@ -5,10 +5,7 @@
 namespace eapol {
 namespace {
 
-/* Reads a big-endian 16-bit value. The ESP32 is little-endian, so a
- * reinterpret_cast of the frame bytes would silently byte-swap the frame
- * control and Key Information fields -- the bug that makes a working parser
- * look broken on target while passing on a big-endian host. */
+/* EAPOL fields use network byte order; 802.11 frame control is little-endian. */
 inline uint16_t be16(const uint8_t* p) {
   return (uint16_t)((uint16_t)p[0] << 8 | p[1]);
 }
@@ -52,14 +49,16 @@ bool parseKeyFrame(const uint8_t* data, size_t len, KeyFrame& out) {
    * per-field guards. */
   if (len < kDataHeaderLen + kSnapLen) return false;
 
-  const uint16_t fc = be16(data);
+  const uint16_t fc = (uint16_t)(data[0] | ((uint16_t)data[1] << 8));
   const size_t hdrLen = dataHeaderLength(fc);
   if (hdrLen == 0) return false;
 
   /* A "more fragments" or "retry" bit does not change offsets, but a
    * fragmented payload cannot be parsed as a whole EAPOL frame. */
   const bool moreFragments = (fc & 0x0400) != 0;
-  if (moreFragments) return false;
+  if (moreFragments || (data[22] & 0x0f) != 0 || (fc & 0x4000)) return false;
+  // Four-address WDS frames have no BSSID in the usual address fields.
+  if ((fc & 0x0300) == 0x0300) return false;
 
   if (len < hdrLen + kSnapLen) return false;
   const uint8_t* payload = data + hdrLen;
@@ -76,14 +75,9 @@ bool parseKeyFrame(const uint8_t* data, size_t len, KeyFrame& out) {
   const uint16_t bodyLen = be16(eapolFrame + 2);
   if (type != 3) return false;
 
-  /* Trust the captured bytes over the declared length: a monitor-mode capture
-   * routinely truncates, so requiring the full declared body would reject
-   * frames that are complete enough to identify. The declared length is still
-   * used, but only to reject the opposite error -- a header claiming far more
-   * data than the frame can hold, which means the capture is corrupt or the
-   * offsets are misaligned. 96 is the largest legitimate EAPOL-Key body
-   * (95 + key data); anything above that is not this protocol. */
-  if (bodyLen > 256) return false;
+  // A truncated capture may still have enough bytes to classify the flags.
+  // But a declared body smaller than those flags is not an EAPOL-Key frame.
+  if (bodyLen < 3) return false;
 
   /* EAPOL-Key body layout:
    *   0     descriptor type
@@ -156,8 +150,46 @@ bool parseKeyFrame(const uint8_t* data, size_t len, KeyFrame& out) {
   }
   memcpy(out.transmitter, data + 10, 6);
   memcpy(out.receiver, data + 4, 6);
-  memcpy(out.bssid, data + 16, 6);
+  const uint8_t* bssid = (fc & 0x0100) ? data + 4 :
+                         (fc & 0x0200) ? data + 10 : data + 16;
+  memcpy(out.bssid, bssid, 6);
   return true;
+}
+
+bool extractPmkid(const uint8_t* data, size_t len, Pmkid& out) {
+  KeyFrame frame{};
+  if (!parseKeyFrame(data, len, frame) || frame.message != 1) return false;
+  // Only an AP-to-station M1, not a broadcast/group or WDS frame.
+  if (memcmp(frame.transmitter, frame.bssid, 6) || (frame.receiver[0] & 1)) return false;
+  const uint16_t fc = (uint16_t)(data[0] | ((uint16_t)data[1] << 8));
+  const size_t hdr = dataHeaderLength(fc);
+  const size_t prefix = hdr + kSnapLen;
+  if (len - prefix < 99) return false;
+  const uint8_t* eapol = data + prefix;
+  if (eapol[4] != 2) return false; // RSN key descriptor
+  const size_t bodyLen = be16(eapol + 2);
+  const size_t keyLen = be16(eapol + 97);
+  if (bodyLen < 95 || keyLen != bodyLen - 95 || keyLen > len - prefix - 99) return false;
+  const uint8_t* fields = eapol + 99;
+  // Adapted from GotchiFlip WifiScanner::findPmkid (MIT); see
+  // docs/third-party/gotchiflip for the copyright notice and license.
+  size_t i = 0;
+  const uint8_t oui[] = {0x00, 0x0f, 0xac};
+  while (i + 2 <= keyLen) {
+    const uint8_t id = fields[i], elen = fields[i + 1];
+    if ((size_t)elen > keyLen - i - 2) return false;
+    if (id == 0xdd && elen >= 20 && !memcmp(fields + i + 2, oui, 3) && fields[i + 5] == 4) {
+      bool nonzero = false;
+      for (size_t j = 0; j < 16; ++j) nonzero |= fields[i + 6 + j] != 0;
+      if (!nonzero) return false;
+      memcpy(out.value, fields + i + 6, 16);
+      memcpy(out.bssid, frame.bssid, 6);
+      memcpy(out.station, frame.receiver, 6);
+      return true;
+    }
+    i += 2 + elen;
+  }
+  return false;
 }
 
 const char* messageLabel(uint8_t message) {

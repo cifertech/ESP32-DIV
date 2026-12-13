@@ -14,3 +14,7 @@ namespace IRUniversalController {
   void setup();
   void loop();
 }
+
+namespace IRFlipperImport { void setup(); void loop(); }
+
+namespace IRMacroSequencer { void setup(); void loop(); }

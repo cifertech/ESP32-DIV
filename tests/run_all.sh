@@ -21,6 +21,11 @@ run() {
 }
 
 run "C++ firmware helpers" ./tests/run_tests.sh
+run "Device Info screen (host stubs)" python3 tests/firmware_logic/device_info_test.py
+run "Tools section screens (host stubs)" python3 tests/firmware_logic/tools_section_test.py
+run "Flipper IR importer (mock SD)" python3 tests/firmware_logic/flipper_import_test.py
+run "IR macro sequencer (mock SD)" python3 tests/firmware_logic/ir_macro_test.py
+run "Open Drone ID beacon decoder" ./tests/run_remoteid.sh
 run "Test build sites agree (sanitizer drift)" python3 tools/check_test_build_sites.py
 run "Fox Hunt screen type-checks (compile gate)" ./tests/run_foxhunt_screen.sh
 run "Touch mapping + deauth guard (extracted shapes)" \
