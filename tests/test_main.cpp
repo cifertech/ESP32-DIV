@@ -15,6 +15,7 @@
 #include "FoxHunt.h"
 #include "FlipperIR.h"
 #include "IrTiming.h"
+#include "StationTracker.h"
 #include "shared.h"   // board selection: BOARD_ESP32_DIV_V2 etc.
 #include "I2cBus.h"
 #include "Eapol.h"
@@ -342,6 +343,32 @@ static void buildKeyFrame(uint8_t* buf, size_t& len, uint16_t keyInfo,
   for (int i = 0; i < 8; i++) e[9 + i] = (uint8_t)(0x11 + i);  // replay counter
   for (int i = 17; i < 17 + 32; i++) e[i] = 0x5A;              // nonce
   len = hdr + eapol::kSnapLen + 4 + 95;
+}
+
+static void testStationTracker() {
+  uint8_t frame[40]{};
+  const uint8_t ap[6]={0x10,1,2,3,4,5};
+  const uint8_t sta[6]={0x20,6,7,8,9,10};
+  memcpy(frame+4,ap,6); memcpy(frame+10,sta,6); memcpy(frame+16,ap,6);
+  station_tracker::Event event{};
+  for (size_t i=0; i<28; ++i) CHECK(!station_tracker::parse(frame,i,event));
+  CHECK(station_tracker::parse(frame,28,event)); CHECK(!event.response);
+  CHECK_EQ(event.station[0],0x20); CHECK_EQ(event.bssid[0],0x10);
+  station_tracker::Table table; table.reset();
+  table.observe(event, 6, 1234);
+  CHECK(table.at(0)); CHECK_EQ(table.at(0)->requests,1); CHECK_EQ(table.at(0)->lastSeenMs,1234);
+  frame[0]=0x10; memcpy(frame+4,sta,6); memcpy(frame+10,ap,6);
+  CHECK(station_tracker::parse(frame,30,event)); CHECK(event.response && event.accepted);
+  table.observe(event, 6, 1300); CHECK_EQ(table.at(0)->accepted,1);
+  frame[26]=1; CHECK(station_tracker::parse(frame,30,event)); CHECK(!event.accepted);
+  table.observe(event, 6, 1400); CHECK_EQ(table.at(0)->rejected,1);
+  frame[1]=0x40; CHECK(!station_tracker::parse(frame,30,event)); frame[1]=0;
+  frame[22]=1; CHECK(!station_tracker::parse(frame,30,event)); frame[22]=0;
+  frame[0]=0x20; memcpy(frame+4,ap,6); memcpy(frame+10,sta,6);
+  CHECK(!station_tracker::parse(frame,33,event)); CHECK(station_tracker::parse(frame,34,event)); CHECK(event.reassociation);
+  frame[0]=0x80; CHECK(!station_tracker::parse(frame,40,event));
+  frame[0]=0; frame[4]|=1; CHECK(!station_tracker::parse(frame,40,event));
+  CHECK(!station_tracker::parse(nullptr,40,event));
 }
 
 static void testPmkidExtraction() {
@@ -740,6 +767,7 @@ int main() {
   testOuiLookup();
   testEapol();
   testPmkidExtraction();
+  testStationTracker();
   testFlipperIr();
   testIrTiming();
 

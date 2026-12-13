@@ -12,6 +12,7 @@
 #include "OuiLookup.h"
 #include "Eapol.h"
 #include "RemoteId.h"
+#include "StationTracker.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
@@ -405,6 +406,7 @@ static constexpr size_t kPmkidCapacity = 8;
 static eapol::Pmkid pmkids[kPmkidCapacity]{};
 static size_t pmkidCount = 0;
 static uint32_t pmkidFrames = 0;
+static station_tracker::Table stationObservations;
 // Latest matching Wi-Fi beacon, copied in the callback; decoded after stopping.
 static remote_id::Capture remoteIdLatest{};
 static uint32_t remoteIdBeacons = 0;
@@ -572,6 +574,10 @@ void wifi_promiscuous(void* buf, wifi_promiscuous_pkt_type_t type) {
   }
 
   if (type == WIFI_PKT_MGMT) {
+    station_tracker::Event event{};
+    if (station_tracker::parse(pkt->payload, (size_t)ctrl.sig_len, event)) {
+      stationObservations.observe(event, (uint8_t)ctrl.channel, millis());
+    }
     remote_id::Capture capture;
     if (remote_id::parseBeacon(pkt->payload, (size_t)ctrl.sig_len, capture)) {
       remoteIdLatest = capture;
@@ -830,6 +836,7 @@ void ptmSetup() {
   eapolKeyFrames = 0;
   pmkidCount = 0;
   pmkidFrames = 0;
+  stationObservations.reset();
   memset(pmkids, 0, sizeof(pmkids));
   remoteIdBeacons = 0;
   memset(&remoteIdLatest, 0, sizeof(remoteIdLatest));
@@ -932,6 +939,18 @@ static void logEapolSummary() {
   }
 }
 
+static void logStationSummary() {
+  for (size_t i = 0; i < station_tracker::Table::capacity; ++i) {
+    const station_tracker::Table::Entry* e = stationObservations.at(i);
+    if (!e) continue;
+    Serial.printf("[Station] %02X:%02X:%02X:%02X:%02X:%02X AP %02X:%02X:%02X:%02X:%02X:%02X ch %u requests %u accepted %u rejected %u last %lu ms (observations only)\n",
+      e->station[0],e->station[1],e->station[2],e->station[3],e->station[4],e->station[5],
+      e->bssid[0],e->bssid[1],e->bssid[2],e->bssid[3],e->bssid[4],e->bssid[5],
+      (unsigned)e->channel,(unsigned)e->requests,(unsigned)e->accepted,(unsigned)e->rejected,
+      (unsigned long)e->lastSeenMs);
+  }
+}
+
 static void logPmkidSummary() {
   Serial.printf("[PMKID] %lu frame(s), %u unique stored (max %u)\n",
                 (unsigned long)pmkidFrames, (unsigned)pmkidCount, (unsigned)kPmkidCapacity);
@@ -964,6 +983,7 @@ void ptmTeardown() {
   esp_wifi_set_promiscuous(false);
   logEapolSummary();
   logPmkidSummary();
+  logStationSummary();
   logRemoteIdSummary();
   if (pcapPacketsWritten || pcapDropped) {
     Serial.printf("[PCAP] PacketMonitor stopped. written=%lu dropped=%lu\n",

@@ -141,7 +141,7 @@ SubGHz support.
 
 | Feature | Assessment |
 |---|---|
-| Station Tracker | Partly covered: ARP Scanner lists hosts and MACs. A persistent per-station association history is new, and useful, but narrow. |
+| Station Tracker | Packet Monitor now records bounded association request/response observations per station and AP, reporting them on Serial at teardown. It is channel-dependent, tracks only twelve pairs, does not persist across sessions, and cannot prove a client remains associated. |
 | Rogue AP Scanner | Needs a user-maintained whitelist to be meaningful; a scan plus a stored list is a small addition. |
 | Pwnagotchi Detect | A beacon-fingerprint matcher. Novelty; low competition value. |
 | Camera Finder / WiFi Cam Detect | Pattern lists. The BLE side matches advertised names, so it reports what a device calls itself. Note this is a caution about the *method*, not a claim that nothing detects cameras: Wi-Fi cameras do emit traffic with recognisable characteristics, which is why KILAZ lists a separate traffic-pattern tool. |
