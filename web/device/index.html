@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32-DIV device preview (approximation)</title>
+<link rel="stylesheet" href="device.css">
+</head>
+<body>
+<header>
+  <h1>ESP32-DIV device preview</h1>
+  <p class="sub">A browser-only visual approximation of the V2 boot animation and menu.
+    Built from the firmware's own menu arrays.</p>
+  <p class="warn"><strong>Not an emulator.</strong> This page does not run ESP32 code,
+    use any hardware, or transmit radio signals. Menu screens, enclosure, colours and
+    timing may differ from a real device. No firmware has been validated on hardware.</p>
+</header>
+
+<main class="stage">
+  <div class="device">
+    <div class="brand">ESP32-DIV &middot; preview</div>
+    <div class="screen-frame">
+      <div class="screen" id="screen" role="img"
+           aria-label="Simulated ESP32-DIV screen">
+        <div class="screen-layer" id="screen-layer"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="controls" aria-label="Preview controls">
+    <h2>Controls</h2>
+    <div class="btn-row">
+      <button id="btn-reboot" type="button">Replay boot</button>
+      <button id="btn-menu" type="button">Main menu</button>
+      <button id="btn-back" type="button">Back</button>
+      <button id="btn-next" type="button">Next page</button>
+    </div>
+
+    <div class="keypad" aria-label="Navigation pad">
+      <span class="blank"></span>
+      <button id="key-up" type="button" aria-label="Up">&#9650;</button>
+      <span class="blank"></span>
+      <span class="blank"></span>
+      <button id="key-select" type="button" aria-label="Select">OK</button>
+      <span class="blank"></span>
+      <span class="blank"></span>
+      <button id="key-down" type="button" aria-label="Down">&#9660;</button>
+      <span class="blank"></span>
+    </div>
+
+    <label class="toggle-row">
+      <input type="checkbox" id="chk-status" checked>
+      Show status bar
+    </label>
+
+    <p class="hint">
+      Or use the keyboard: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move,
+      <kbd>Enter</kbd> to select, <kbd>Esc</kbd> to go back,
+      <kbd>Tab</kbd> for the next Wi-Fi/Bluetooth page.
+    </p>
+    <p class="hint">The status bar shows <em>N/A</em> for battery because the
+      default V2 board profile has no battery ADC pin configured.</p>
+  </section>
+</main>
+
+<div id="live-region" aria-live="polite" class="visually-hidden"
+     style="position:absolute;left:-9999px;top:-9999px;"></div>
+
+<script type="module" src="device.js"></script>
+</body>
+</html>

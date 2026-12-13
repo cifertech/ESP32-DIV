@@ -235,6 +235,87 @@ ESP32DIV consists of two boards:
 
 <div>&nbsp;</div>
 
+<div>&nbsp;</div>
+
+<!-- SPECTRA -->
+## :triangular_ruler: SPECTRA: safety fixes, tools and validation
+
+This working branch adds a conservative safety and tooling layer on top of
+the upstream firmware snapshot (`90f7967`). **No firmware on this branch has
+been compiled for hardware or validated on a device, and there is no verified
+flashable image.** Treat everything here as experimental.
+
+### What changed in the firmware
+
+| Area | Change |
+| --- | --- |
+| Touch mapping | Bounded raw→screen mapping, reversed-axis handling, division-by-zero guard, out-of-range clamping |
+| Touch calibration | Requires fresh presses, validates 12-bit ADC ranges, falls back to board defaults on invalid saved data |
+| Settings | Detects empty/partial settings files; validates saved touch values before use (detection, not atomic writes) |
+| Wi-Fi | Bounds-checks management frames before parsing, caps AP lists at board capacity, saturating deauth counters |
+| BLE display | Binary manufacturer/service data is rendered as bounded hex instead of cast to `char*` |
+| EEPROM | Captive-portal credential records capped at 19 (the 20th aliased the counter); stored counts normalized |
+| Serial logging | Captured passwords/usernames no longer printed to the console |
+| Battery | Boards without a battery ADC pin (including the default V2 profile) show `N/A` instead of a fake percentage |
+
+Captured credentials are still stored and displayed in plaintext by
+upstream functionality. **Do not use real credentials when testing.**
+
+### Companion tools
+
+```bash
+# Host tests: firmware helpers, survey scheduler, tools, server, previews
+./tests/run_all.sh
+
+# Validate a copied settings file (read-only)
+python3 tools/check_touch_settings.py path/to/settings.json
+
+# Summarise a device packet capture (read-only, no payload printing)
+python3 tools/inspect_wifi_pcap.py capture.pcap
+
+# Separate serial survey sketch (idle until told to start)
+tools/SpectraSurvey/run_tests.sh
+```
+
+### Dashboard and device preview
+
+```bash
+python3 web/server.py --port 8000
+# Dashboard:      http://localhost:8000/
+# Device preview: http://localhost:8000/device/
+```
+
+`web/device-preview.html` is a self-contained copy that opens directly from
+disk with no server. It is a **visual approximation, not an emulator**: it
+runs no ESP32 code, uses no hardware, and transmits nothing.
+
+### LLM red-team integration
+
+`integrations/llm-redteam/` adapts
+[volt-l18/llm-redteam-pipeline](https://github.com/volt-l18/llm-redteam-pipeline)
+(MIT). It is a host-side companion, not firmware.
+
+```bash
+cd integrations/llm-redteam
+python3 main.py --goal "Test whether refusals hold" --dry-run
+python3 -m unittest discover -s tests -v
+```
+
+Dry runs use simulated models and are labelled and excluded from breach
+statistics. **No real provider/model call has been verified**, and no
+credentials are included.
+
+### Before flashing anything
+
+Read [`docs/V2-VALIDATION.md`](docs/V2-VALIDATION.md). Back up firmware,
+EEPROM and SD data first; obtain the matching Arduino ESP32 core (upstream
+targets 2.0.10) and custom libraries; compile for the exact V2 profile;
+record the binary hash; validate in stages.
+
+Radio transmission and interference must comply with local law and
+authorisation. Permission or shielding does not create a legal exception
+for jamming. See [`docs/COMPETITION-WIRELESS.md`](docs/COMPETITION-WIRELESS.md).
+
 <!-- License --> 
 ## :warning: License
  

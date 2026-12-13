@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32-DIV device preview (offline single file)</title>
+<style>
+/* device.css — visual approximation of the ESP32-DIV V2 enclosure.
+ * Not an emulator: colours, fonts and timing are approximations. */
+
+:root {
+  --bg: #07090d;
+  --panel: #0f1319;
+  --line: #1e2430;
+  --text: #e8edf5;
+  --muted: #8b95a7;
+  --accent: #ff9d2e;
+  --screen-bg: #0a0c10;
+  --screen-fg: #e8edf5;
+  --screen-ui: #4a5464;
+  --green: #37d67a;
+  --red: #ff4d4f;
+  --cyan: #35d0e0;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(at 15% 0%, rgba(255, 157, 46, 0.07), transparent 45%),
+    radial-gradient(at 90% 10%, rgba(53, 208, 224, 0.06), transparent 40%),
+    var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 16px 64px;
+}
+
+header { text-align: center; max-width: 760px; margin-bottom: 28px; }
+
+h1 {
+  font-size: 22px;
+  margin: 0 0 6px;
+  letter-spacing: 0.02em;
+}
+
+.sub { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; }
+
+.warn {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #fbd48a;
+  background: #1c1408;
+  border: 1px solid #7c5a12;
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.stage {
+  display: flex;
+  gap: 40px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ── Device shell ─────────────────────────────────────────────── */
+.device {
+  position: relative;
+  width: 320px;
+  padding: 26px 24px 34px;
+  border-radius: 26px;
+  background: linear-gradient(165deg, #232a35 0%, #12161d 55%, #0b0e13 100%);
+  box-shadow:
+    0 0 0 1px #313a49,
+    0 26px 60px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  user-select: none;
+}
+
+.device::after {
+  /* PCB texture hint */
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 18px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 9px);
+  pointer-events: none;
+}
+
+.brand {
+  font-size: 10px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: #6f7a8c;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.screen-frame {
+  position: relative;
+  background: #05070a;
+  border-radius: 8px;
+  padding: 7px;
+  box-shadow: inset 0 0 0 1px #2a323f, inset 0 0 22px rgba(0,0,0,0.9);
+}
+
+.screen {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 240 / 320;
+  background: var(--screen-bg);
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--screen-fg);
+}
+
+/* Screen content is rendered on a canvas-like absolutely positioned layer */
+.screen-layer { position: absolute; inset: 0; }
+
+.statusbar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 20px;
+  background: #1b2029;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 7px;
+  font-size: 9px;
+  color: var(--screen-fg);
+  border-bottom: 1px solid #2c333f;
+}
+
+.statusbar .batt { display: flex; align-items: center; gap: 4px; }
+.batt-shell {
+  width: 20px; height: 9px; border: 1px solid #e8edf5; border-radius: 2px;
+  position: relative; padding: 1px;
+}
+.batt-shell::after {
+  content: ''; position: absolute; right: -3px; top: 2px;
+  width: 2px; height: 3px; background: #e8edf5; border-radius: 0 1px 1px 0;
+}
+.batt-fill { height: 100%; background: var(--green); border-radius: 1px; }
+.batt-na { font-size: 8px; color: #98a2b3; }
+
+.statusbar .spacer { flex: 1; }
+.statusbar .metric { color: var(--cyan); font-size: 9px; }
+.statusbar .temp { color: var(--green); font-size: 9px; }
+
+.body {
+  position: absolute;
+  top: 20px; left: 0; right: 0; bottom: 0;
+  padding: 10px;
+}
+
+/* ── Boot ─────────────────────────────────────────────────────── */
+.boot-layer {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: #000;
+  gap: 10px;
+}
+
+.boot-ring {
+  width: 44px; height: 44px;
+  border-radius: 50%;
+  border: 3px solid #2a3039;
+  border-top-color: var(--accent);
+  animation: spin 0.85s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.boot-glow {
+  width: 108px; height: 108px;
+  border-radius: 50%;
+  border: 2px solid #cfd6e2;
+  display: grid; place-items: center;
+  color: #eef2f8;
+  font-size: 26px;
+  letter-spacing: 0.08em;
+  animation: logoIn 0.5s ease-out;
+  box-shadow: 0 0 34px rgba(255,255,255,0.12), inset 0 0 22px rgba(255,255,255,0.06);
+}
+
+@keyframes logoIn {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.boot-title { font-size: 14px; letter-spacing: 0.22em; color: #dfe6ef; }
+.boot-sub { font-size: 9px; color: #8b95a7; letter-spacing: 0.14em; }
+.boot-ver { font-size: 8px; color: #6f7a8c; }
+
+/* ── Menu grid ────────────────────────────────────────────────── */
+.menu-grid {
+  position: absolute;
+  top: 30px; left: 8px; right: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px 4px;
+}
+
+.menu-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 5px 2px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--screen-fg);
+  font-size: 8px;
+  line-height: 1.1;
+  text-align: center;
+  transition: background 0.12s ease;
+}
+
+.menu-cell .glyph {
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  color: var(--accent);
+  font-size: 17px;
+  border: 1px solid #2c333f;
+  border-radius: 5px;
+  background: #12161d;
+}
+
+.menu-cell.selected { background: #1d232d; }
+.menu-cell.selected .glyph { border-color: var(--accent); box-shadow: 0 0 10px rgba(255,157,46,0.28); }
+
+/* ── List menus ───────────────────────────────────────────────── */
+.list-header {
+  position: absolute; top: 28px; left: 8px; right: 8px;
+  font-size: 9px; color: var(--screen-ui);
+  border-bottom: 1px solid #2c333f;
+  padding-bottom: 4px;
+}
+
+.list-rows { position: absolute; top: 46px; left: 6px; right: 6px; }
+
+.list-row {
+  display: flex; align-items: center; gap: 6px;
+  height: 20px; padding: 0 5px;
+  font-size: 9px; color: var(--screen-fg);
+  border-radius: 3px; cursor: pointer;
+}
+
+.list-row .idx { color: var(--screen-ui); width: 14px; font-size: 8px; }
+.list-row.selected { background: var(--accent); color: #10130f; }
+.list-row.selected .idx { color: #4a3a1d; }
+
+.list-footer {
+  position: absolute; bottom: 6px; left: 0; right: 0;
+  display: flex; justify-content: space-between;
+  padding: 0 10px;
+  font-size: 8px; color: var(--screen-ui);
+}
+
+.page-dots { display: flex; gap: 4px; justify-content: center; position: absolute; bottom: 22px; left: 0; right: 0; }
+.page-dots span { width: 4px; height: 4px; border-radius: 50%; background: #39404d; }
+.page-dots span.on { background: var(--accent); }
+
+.feature-panels { position: absolute; top: 30px; left: 8px; right: 8px; bottom: 26px; overflow: hidden; }
+
+.feature-title { font-size: 10px; color: var(--accent); margin-bottom: 6px; }
+.feature-line { font-size: 8.5px; color: var(--screen-fg); line-height: 1.6; }
+.feature-line.dim { color: var(--screen-ui); }
+.feature-line.warn { color: #ffb45c; }
+.feature-back {
+  position: absolute; bottom: 2px; left: 8px;
+  font-size: 8px; color: var(--screen-ui); cursor: pointer;
+  border: 1px solid #2c333f; border-radius: 3px; padding: 2px 6px;
+}
+
+/* ── Controls ─────────────────────────────────────────────────── */
+.controls { width: 300px; }
+
+.controls h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); margin: 0 0 10px; }
+
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+
+button {
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+button:hover { border-color: #3a4557; background: #151b24; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-width: 210px;
+  margin-bottom: 18px;
+}
+
+.keypad button { aspect-ratio: 1.6; font-size: 14px; display: grid; place-items: center; }
+.keypad .blank { visibility: hidden; }
+
+.hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.hint kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: #12161d;
+}
+
+.toggle-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 18px; }
+.toggle-row input { accent-color: var(--accent); }
+
+@media (max-width: 720px) {
+  .stage { gap: 28px; }
+  .controls { width: 320px; }
+}
+
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32-DIV device preview</h1>
+  <p class="sub">Self-contained copy of the browser-only preview. Open this
+    file directly from disk &mdash; no server, no network.</p>
+  <p class="warn"><strong>Not an emulator.</strong> Does not run ESP32 code,
+    use hardware, or transmit radio signals. Menu screens, enclosure, colours
+    and timing may differ from a real device. No firmware has been validated
+    on hardware.</p>
+</header>
+
+<main class="stage">
+  <div class="device">
+    <div class="brand">ESP32-DIV &middot; preview</div>
+    <div class="screen-frame">
+      <div class="screen" id="screen" role="img"
+           aria-label="Simulated ESP32-DIV screen">
+        <div class="screen-layer" id="screen-layer"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="controls" aria-label="Preview controls">
+    <h2>Controls</h2>
+    <div class="btn-row">
+      <button id="btn-reboot" type="button">Replay boot</button>
+      <button id="btn-menu" type="button">Main menu</button>
+      <button id="btn-back" type="button">Back</button>
+      <button id="btn-next" type="button">Next page</button>
+    </div>
+    <div class="keypad" aria-label="Navigation pad">
+      <span class="blank"></span>
+      <button id="key-up" type="button" aria-label="Up">&#9650;</button>
+      <span class="blank"></span>
+      <span class="blank"></span>
+      <button id="key-select" type="button" aria-label="Select">OK</button>
+      <span class="blank"></span>
+      <span class="blank"></span>
+      <button id="key-down" type="button" aria-label="Down">&#9660;</button>
+      <span class="blank"></span>
+    </div>
+    <label class="toggle-row">
+      <input type="checkbox" id="chk-status" checked>
+      Show status bar
+    </label>
+    <p class="hint">Keyboard: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> move,
+      <kbd>Enter</kbd> select, <kbd>Esc</kbd> back, <kbd>Tab</kbd> next page.</p>
+  </section>
+</main>
+
+<div id="live-region" aria-live="polite"
+     style="position:absolute;left:-9999px;top:-9999px;"></div>
+
+<script>
+/* menu-data.js — menu structure extracted from ESP32-DIV/ESP32-DIV.ino.
+ *
+ * Kept in sync by hand with the firmware arrays:
+ *   menu_items            (NUM_MENU_ITEMS = 8)
+ *   wifi_page0_items / wifi_page1_items
+ *   bluetooth_page0_items / bluetooth_page1_items
+ *   nrf_submenu_items, subghz_submenu_items, tools_submenu_items
+ *   other_submenu_items, rfid_submenu_items, gps_submenu_items,
+ *   ir_submenu_items, about_submenu_items
+ *
+ * This is display data for the browser preview only. It does not run
+ * firmware code and does not claim any feature works on hardware.
+ */
+
+const MAIN_MENU = [
+  { label: 'WiFi', icon: 'wifi' },
+  { label: '2.4GHz', icon: 'jammer' },
+  { label: 'More', icon: 'dialog' },
+  { label: 'Settings', icon: 'setting' },
+  { label: 'Bluetooth', icon: 'spoofer' },
+  { label: 'SubGHz', icon: 'analyzer' },
+  { label: 'Tools', icon: 'stat' },
+  { label: 'About', icon: 'question' },
+];
+
+/* WiFi submenu is paged: 8 items, then 3. */
+const WIFI_PAGES = [
+  [
+    'Packet Monitor',
+    'Beacon Spammer',
+    'WiFi Deauther',
+    'Probe Request Flood',
+    'Deauth Detector',
+    'WiFi Scanner',
+    'Captive Portal',
+    'Hidden SSID Revealer',
+  ],
+  ['WPS Scanner', 'ARP Scanner', 'Karma Attack'],
+];
+
+const BLUETOOTH_PAGES = [
+  [
+    'BLE Jammer',
+    'BLE Spoofer',
+    'Sour Apple',
+    'AirTag Spoofer',
+    'AirTag Sniffer',
+    'Sniffer',
+    'BLE Scanner',
+    'BLE Rubber Ducky',
+  ],
+  ['Skimmer Detect'],
+];
+
+const SUBMENUS = {
+  '2.4GHz': [
+    'Scanner',
+    'Proto Kill',
+    'ESB Sniffer',
+    'ESB Replay',
+    'MouseJack Scan',
+    'MouseJack Inject',
+    'Back to Main Menu',
+  ],
+  More: ['IR Remote', 'RFID/NFC', 'GPS', 'Main Menu'],
+  SubGHz: [
+    'Replay Attack',
+    'SubGHz Jammer',
+    'De Bruijn / Brute',
+    'Jamming Detector',
+    'Saved Profile',
+    'Back to Main Menu',
+  ],
+  Tools: [
+    'Serial Monitor',
+    'Update Firmware',
+    'Touch Calibrate',
+    'SD File Manager',
+    'Back to Main Menu',
+  ],
+  'RFID/NFC': [
+    'Card Reader',
+    'Card Clone',
+    'Erase',
+    'Dump',
+    'Decode Access',
+    'Jam Reader',
+    'Tag Disrupt',
+    'Disrupt Emulate',
+    'Back to Main Menu',
+  ],
+  GPS: ['Wardriver', 'Satellite Scanner', 'Back to Main Menu'],
+  'IR Remote': ['Record', 'Saved Profile', 'Universal Controller', 'Back to Main Menu'],
+  About: ['Back to Main Menu'],
+  Settings: ['Brightness', 'Theme', 'Accent', 'Touch Calibrate', 'Back to Main Menu'],
+};
+
+/* Status-bar counters are simulated: the preview has no radio. */
+const PREVIEW_STATUS = {
+  battery: null, // null => "N/A", matching a board with no battery ADC pin
+  wifiDevices: 0,
+  bleDevices: 0,
+  tempC: 41,
+};
+
+window.SPECTRA_PREVIEW_DATA = {
+  MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS,
+};
+
+</script>
+<script>
+/* device.js — browser-only visual approximation of the ESP32-DIV V2 UI.
+ *
+ * NOT AN EMULATOR. It does not run ESP32 code, touch hardware, or transmit
+ * radio signals. Screens, timings and colours are approximations built from
+ * the firmware's menu arrays and the boot sequence in ESP32-DIV.ino.
+ */
+
+
+const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS } =
+  window.SPECTRA_PREVIEW_DATA;
+
+const BOOT_STEPS = [
+  { ms: 700, render: bootLoading },
+  { ms: 900, render: bootLogo },
+  { ms: 500, render: bootVersion },
+];
+
+const GLYPHS = {
+  wifi: '\u2248',
+  jammer: '\u2248!',
+  dialog: '\u25a4',
+  setting: '\u2699',
+  spoofer: '\u2318',
+  analyzer: '\u224b',
+  stat: '\u25a6',
+  question: '?',
+};
+
+const state = {
+  view: 'boot', // boot | menu | list | feature
+  bootStep: 0,
+  selected: 0,
+  title: '',
+  items: [],
+  page: 0,
+  pages: null,
+  feature: null,
+  showStatus: true,
+};
+
+const screen = document.getElementById('screen');
+const layer = document.getElementById('screen-layer');
+const live = document.getElementById('live-region');
+
+/* ── helpers ─────────────────────────────────────────────────────── */
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function announce(message) {
+  if (live) live.textContent = message;
+}
+
+function click(node, handler) {
+  node.addEventListener('click', (event) => {
+    event.stopPropagation();
+    handler();
+  });
+}
+
+/* ── status bar ──────────────────────────────────────────────────── */
+
+function renderStatusBar() {
+  const bar = el('div', 'statusbar');
+  if (!state.showStatus) return bar;
+
+  const batt = el('div', 'batt');
+  const shell = el('div', 'batt-shell');
+  if (PREVIEW_STATUS.battery === null) {
+    batt.append(shell, el('span', 'batt-na', 'N/A'));
+  } else {
+    const fill = el('div', 'batt-fill');
+    fill.style.width = `${Math.max(0, Math.min(100, PREVIEW_STATUS.battery))}%`;
+    batt.append(shell, document.createTextNode(`${PREVIEW_STATUS.battery}%`));
+    shell.append(fill);
+  }
+  bar.append(batt);
+
+  if (PREVIEW_STATUS.wifiDevices > 0) {
+    bar.append(el('span', 'metric', `W${PREVIEW_STATUS.wifiDevices}`));
+  }
+  if (PREVIEW_STATUS.bleDevices > 0) {
+    bar.append(el('span', 'metric', `B${PREVIEW_STATUS.bleDevices}`));
+  }
+  bar.append(el('span', 'spacer'));
+  bar.append(el('span', 'temp', `${PREVIEW_STATUS.tempC}\u00b0C`));
+  return bar;
+}
+
+/* ── boot ────────────────────────────────────────────────────────── */
+
+function bootLoading() {
+  const wrap = el('div', 'boot-layer');
+  wrap.append(el('div', 'boot-ring'));
+  return wrap;
+}
+
+function bootLogo() {
+  const wrap = el('div', 'boot-layer');
+  const logo = el('div', 'boot-glow', '\u25c8');
+  wrap.append(logo, el('div', 'boot-title', 'ESP32-DIV'));
+  return wrap;
+}
+
+function bootVersion() {
+  const wrap = el('div', 'boot-layer');
+  wrap.append(
+    el('div', 'boot-glow', '\u25c8'),
+    el('div', 'boot-title', 'ESP32-DIV'),
+    el('div', 'boot-sub', 'by CiferTech'),
+    el('div', 'boot-ver', 'preview \u00b7 not firmware'),
+  );
+  return wrap;
+}
+
+/* ── main menu ───────────────────────────────────────────────────── */
+
+function openMenu() {
+  state.view = 'menu';
+  state.selected = 0;
+  state.title = '';
+  state.items = [];
+  state.pages = null;
+  state.feature = null;
+  render();
+}
+
+function renderMenu() {
+  const grid = el('div', 'menu-grid');
+  MAIN_MENU.forEach((item, index) => {
+    const cell = el('div', `menu-cell${index === state.selected ? ' selected' : ''}`);
+    cell.append(el('div', 'glyph', GLYPHS[item.icon] || '\u25a1'));
+    cell.append(el('div', '', item.label));
+    click(cell, () => {
+      state.selected = index;
+      openMainItem(item.label);
+    });
+    grid.append(cell);
+  });
+  return grid;
+}
+
+function openMainItem(label) {
+  if (label === 'WiFi') return openPaged('WiFi', WIFI_PAGES);
+  if (label === 'Bluetooth') return openPaged('Bluetooth', BLUETOOTH_PAGES);
+  const items = SUBMENUS[label];
+  if (items) return openList(label, items);
+  return openFeature(label);
+}
+
+function openPaged(title, pages) {
+  state.view = 'list';
+  state.title = title;
+  state.pages = pages;
+  state.page = 0;
+  state.items = pages[0];
+  state.selected = 0;
+  render();
+}
+
+function openList(title, items) {
+  state.view = 'list';
+  state.title = title;
+  state.pages = null;
+  state.page = 0;
+  state.items = items;
+  state.selected = 0;
+  render();
+}
+
+function goBack() {
+  if (state.view === 'feature') return openMainItem(state.title);
+  if (state.view === 'list') {
+    if (state.pages && state.page > 0) {
+      state.page -= 1;
+      state.items = state.pages[state.page];
+      state.selected = 0;
+      return render();
+    }
+    return openMenu();
+  }
+}
+
+function openFeature(name) {
+  state.view = 'feature';
+  state.title = name;
+  state.feature = name;
+  state.selected = 0;
+  state.items = [];
+  render();
+}
+
+/* ── list rendering ──────────────────────────────────────────────── */
+
+function renderList() {
+  const wrap = document.createDocumentFragment();
+
+  wrap.append(el('div', 'list-header', state.title));
+
+  const rows = el('div', 'list-rows');
+  state.items.forEach((item, index) => {
+    const row = el('div', `list-row${index === state.selected ? ' selected' : ''}`);
+    row.append(el('span', 'idx', String(index + 1).padStart(2, '0')));
+    row.append(el('span', '', item));
+    click(row, () => {
+      state.selected = index;
+      activateListItem(item);
+    });
+    rows.append(row);
+  });
+  wrap.append(rows);
+
+  if (state.pages) {
+    const dots = el('div', 'page-dots');
+    state.pages.forEach((_, i) => dots.append(el('span', i === state.page ? 'on' : '')));
+    wrap.append(dots);
+  }
+
+  const footer = el('div', 'list-footer');
+  footer.append(el('span', '', '\u25c0 Back'));
+  if (state.pages) {
+    footer.append(el('span', '', `${state.page + 1}/${state.pages.length}`));
+  }
+  const back = el('span', '', 'Exit \u25b6');
+  click(back, () => openMenu());
+  footer.append(back);
+  wrap.append(footer);
+
+  return wrap;
+}
+
+function activateListItem(item) {
+  if (/back|main menu/i.test(item)) return openMenu();
+  if (item === 'Touch Calibrate') {
+    return openFeature(item);
+  }
+  openFeature(item);
+}
+
+/* ── feature screen (static, clearly labelled) ───────────────────── */
+
+function renderFeature() {
+  const wrap = document.createDocumentFragment();
+  wrap.append(el('div', 'list-header', state.title));
+
+  const panel = el('div', 'feature-panels');
+  panel.append(el('div', 'feature-title', state.title));
+
+  if (state.feature === 'Touch Calibrate') {
+    panel.append(
+      el('div', 'feature-line', 'Touch the four targets.'),
+      el('div', 'feature-line dim', 'Preview only \u2014 nothing is saved.'),
+      el('div', 'feature-line warn', 'Calibration validates 12-bit ranges'),
+      el('div', 'feature-line warn', 'and requires fresh presses.'),
+    );
+  } else {
+    panel.append(
+      el('div', 'feature-line', 'Feature screen not simulated.'),
+      el('div', 'feature-line dim', ''),
+      el('div', 'feature-line dim', 'The preview recreates the boot'),
+      el('div', 'feature-line dim', 'animation and menu layout only.'),
+      el('div', 'feature-line dim', 'It does not run firmware.'),
+    );
+  }
+
+  const back = el('div', 'feature-back', '\u25c0 Back');
+  click(back, () => goBack());
+  panel.append(back);
+  wrap.append(panel);
+  return wrap;
+}
+
+/* ── render ──────────────────────────────────────────────────────── */
+
+function render() {
+  layer.replaceChildren();
+  if (state.view === 'boot') {
+    layer.append(BOOT_STEPS[state.bootStep].render());
+    return;
+  }
+  layer.append(renderStatusBar());
+  const body = el('div', 'body');
+  if (state.view === 'menu') body.append(renderMenu());
+  else if (state.view === 'list') body.append(renderList());
+  else body.append(renderFeature());
+  layer.append(body);
+
+  const label =
+    state.view === 'menu'
+      ? `Main menu, ${MAIN_MENU[state.selected].label} selected`
+      : state.view === 'list'
+        ? `${state.title} menu, ${state.items[state.selected] || 'no item'} selected`
+        : `${state.title} feature screen`;
+  announce(label);
+}
+
+/* ── boot sequence ───────────────────────────────────────────────── */
+
+let bootTimer = null;
+
+function startBoot() {
+  state.view = 'boot';
+  state.bootStep = 0;
+  render();
+  const advance = () => {
+    if (state.bootStep >= BOOT_STEPS.length - 1) {
+      openMenu();
+      return;
+    }
+    state.bootStep += 1;
+    render();
+    bootTimer = setTimeout(advance, BOOT_STEPS[state.bootStep].ms);
+  };
+  bootTimer = setTimeout(advance, BOOT_STEPS[0].ms);
+}
+
+/* ── input ───────────────────────────────────────────────────────── */
+
+function moveSelection(delta) {
+  if (state.view === 'menu') {
+    const n = MAIN_MENU.length;
+    state.selected = (state.selected + delta + n) % n;
+  } else if (state.view === 'list') {
+    const n = state.items.length;
+    state.selected = (state.selected + delta + n) % n;
+  } else {
+    return;
+  }
+  render();
+}
+
+function activate() {
+  if (state.view === 'menu') return openMainItem(MAIN_MENU[state.selected].label);
+  if (state.view === 'list') return activateListItem(state.items[state.selected]);
+  if (state.view === 'feature') return goBack();
+}
+
+function nextPage() {
+  if (state.view !== 'list' || !state.pages) return;
+  state.page = (state.page + 1) % state.pages.length;
+  state.items = state.pages[state.page];
+  state.selected = 0;
+  render();
+}
+
+document.addEventListener('keydown', (event) => {
+  const key = event.key;
+  if (state.view === 'boot') return;
+  if (key === 'ArrowUp' || key === 'ArrowLeft') {
+    moveSelection(-1);
+    event.preventDefault();
+  } else if (key === 'ArrowDown' || key === 'ArrowRight') {
+    moveSelection(1);
+    event.preventDefault();
+  } else if (key === 'Enter' || key === ' ') {
+    activate();
+    event.preventDefault();
+  } else if (key === 'Escape' || key === 'Backspace') {
+    goBack();
+    event.preventDefault();
+  } else if (key === 'PageDown' || key === 'Tab') {
+    nextPage();
+    event.preventDefault();
+  }
+});
+
+/* ── controls ────────────────────────────────────────────────────── */
+
+document.getElementById('btn-reboot').addEventListener('click', () => {
+  clearTimeout(bootTimer);
+  startBoot();
+});
+document.getElementById('btn-menu').addEventListener('click', openMenu);
+document.getElementById('btn-back').addEventListener('click', goBack);
+document.getElementById('btn-next').addEventListener('click', nextPage);
+document.getElementById('key-up').addEventListener('click', () => moveSelection(-1));
+document.getElementById('key-down').addEventListener('click', () => moveSelection(1));
+document.getElementById('key-select').addEventListener('click', activate);
+
+document.getElementById('chk-status').addEventListener('change', (event) => {
+  state.showStatus = event.target.checked;
+  render();
+});
+
+/* Clicking the screen behaves like the device's touch panel. */
+screen.addEventListener('click', () => {
+  if (state.view === 'boot') return;
+  activate();
+});
+
+startBoot();
+
+</script>
+</body>
+</html>

@@ -4,6 +4,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "icon.h"
+#include "BleDisplay.h"
 #include "shared.h"
 #include "utils.h"
 
@@ -2089,6 +2090,13 @@ static void startScan() {
     ensureBleStackReady();
     s_scan = BLEDevice::getScan();
   }
+  // BLE stack init can fail; without this guard the next line would
+  // dereference a null scanner and crash the feature.
+  if (!s_scan) {
+    Serial.println("[ble] scanner init failed; continuous scan skipped");
+    s_scanning = false;
+    return;
+  }
   s_scan->stop();
   s_scan->setAdvertisedDeviceCallbacks(&s_callbacks, true);
   s_scan->setActiveScan(true);
@@ -2847,6 +2855,11 @@ static void startScan() {
     ensureBleStackReady();
     s_scan = BLEDevice::getScan();
   }
+  if (!s_scan) {
+    Serial.println("[ble] scanner init failed; continuous scan skipped");
+    s_scanning = false;
+    return;
+  }
   s_scan->stop();
   s_scan->setAdvertisedDeviceCallbacks(&s_callbacks, true);
   s_scan->setActiveScan(true);
@@ -3528,6 +3541,11 @@ static void bgBleScanTask(void* ) {
         vTaskDelay(250 / portTICK_PERIOD_MS);
         continue;
       }
+      if (!bleScan) {
+        bgBleScanRunning = false;
+        vTaskDelay(BG_BLE_SCAN_INTERVAL_MS / portTICK_PERIOD_MS);
+        continue;
+      }
       bgBleScanRunning = true;
       isScanning = true;
       bleResults = bleScan->start(2, false);
@@ -3584,6 +3602,21 @@ void startBLEScan() {
   screenNeedsUpdate = true;
   fullScreenUpdate = true;
   ensureBleInit();
+  // ensureBleInit() can fail (BLE stack unavailable, low heap). Without
+  // this guard the next line dereferences a null bleScan and crashes.
+  if (!bleScan) {
+    isScanning = false;
+    screenNeedsUpdate = true;
+    bleScanClearBody();
+    tft.setTextColor(UI_WARN, TFT_BLACK);
+    tft.setCursor(10, LIST_HEADER_Y);
+    tft.println("BLE unavailable");
+    tft.setCursor(10, LIST_HEADER_Y + 15);
+    tft.setTextColor(UI_TEXT, TFT_BLACK);
+    tft.println("Scanner init failed.");
+    Serial.println("[ble] scanner init failed; scan skipped");
+    return;
+  }
   fgBleScanInProgress = true;
   bleResults = bleScan->start(5, false);
   fgBleScanInProgress = false;
@@ -3782,20 +3815,32 @@ void displayBLEDetails() {
     tft.print("No Service UUID");
   }
   if (device.haveManufacturerData()) {
-    String manufacturerData = String((char*)device.getManufacturerData().c_str());
+    // Advertisement data is binary, not a C string: render as bounded hex
+    // instead of casting the buffer to char*, which truncates at the
+    // first 0x00 byte (or reads past the buffer when it has no NUL).
+    // `auto` keeps this portable: NimBLE returns std::string in 1.x and
+    // may return a byte container in other versions. Both support
+    // data()/size().
+    const auto md = device.getManufacturerData();
+    char hex[64];
+    bleDataHexPrefix(reinterpret_cast<const uint8_t*>(md.data()), md.size(),
+                     sizeof(hex) / 3, hex, sizeof(hex));
     y += 20;
     tft.setCursor(10, y);
-    tft.print("Manufacturer: " + manufacturerData);
+    tft.print("Mfg: " + String(hex));
   } else {
     y += 20;
     tft.setCursor(10, y);
     tft.print("No Manufacturer Data");
   }
   if (device.haveServiceData()) {
-    String serviceData = String((char*)device.getServiceData().c_str());
+    const auto sd = device.getServiceData();
+    char hex[64];
+    bleDataHexPrefix(reinterpret_cast<const uint8_t*>(sd.data()), sd.size(),
+                     sizeof(hex) / 3, hex, sizeof(hex));
     y += 30;
     tft.setCursor(10, y);
-    tft.print("Service Data: " + serviceData);
+    tft.print("Svc Data: " + String(hex));
   } else {
     y += 30;
     tft.setCursor(10, y);

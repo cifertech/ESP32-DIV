@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# LLM red-team generated artifacts (session logs and reports)
+integrations/llm-redteam/data/
+
+# Host test binaries
+/tmp/spectra_tests
+/tmp/spectra_survey_tests
+
+# Editor / OS
+.DS_Store
+.vscode/
+*.swp

@@ -8,6 +8,7 @@
 #include "nvs_flash.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "WifiHelpers.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
@@ -522,10 +523,15 @@ void wifi_promiscuous(void* buf, wifi_promiscuous_pkt_type_t type) {
   wifi_promiscuous_pkt_t* pkt = (wifi_promiscuous_pkt_t*)buf;
   wifi_pkt_rx_ctrl_t ctrl = (wifi_pkt_rx_ctrl_t)pkt->rx_ctrl;
 
-  if (type == WIFI_PKT_MGMT && (pkt->payload[0] == 0xA0 || pkt->payload[0] == 0xC0 )) deauths++;
-
   if (type == WIFI_PKT_MISC) return;
   if (ctrl.sig_len > SNAP_LEN) return;
+  // Check the payload length *before* reading payload[0]: a zero-length or
+  // truncated management frame would otherwise be read out of bounds.
+  if (type == WIFI_PKT_MGMT && ctrl.sig_len >= 1 &&
+      (pkt->payload[0] == 0xA0 || pkt->payload[0] == 0xC0)) {
+    // Saturating: a sustained flood must not wrap the counter to zero.
+    if (deauths < 0xFFFFFFFFu) deauths++;
+  }
 
   const uint16_t packetLength = (uint16_t)ctrl.sig_len;
   tmpPacketCounter++;
@@ -1627,7 +1633,7 @@ void snifferCallback(void* buf, wifi_promiscuous_pkt_type_t type) {
   }
   uint8_t* payload = packet->payload;
 
-  if (type == WIFI_PKT_MGMT) {
+  if (type == WIFI_PKT_MGMT && deauthFrameInspectable((uint16_t)packet->rx_ctrl.sig_len)) {
     uint8_t frameType = payload[0];
 
     if (frameType == 0xC0) {
@@ -1636,7 +1642,7 @@ void snifferCallback(void* buf, wifi_promiscuous_pkt_type_t type) {
 
       for (int i = 0; i < MAX_NETWORKS; i++) {
         if (memcmp(senderMAC, macList[i], 6) == 0) {
-          deauth[i]++;
+          saturatingIncrement(deauth[i]);
           deauthAlertIndex = i;
           deauthAlertPending = true;
           break;
@@ -2129,7 +2135,7 @@ bool loadApListFromWifiCache(wifi_ap_record_t** ap_list, int* network_count,
   if (!wifiCacheValidForReuse() || !ap_list || !network_count || !compare_ap) {
     return false;
   }
-  const int n = WiFi.scanComplete();
+  const int n = clampApCount(WiFi.scanComplete(), ESP32DIV_MAX_WIFI_NETWORKS);
   if (n <= 0) return false;
 
   if (*ap_list) {
@@ -2808,8 +2814,11 @@ void drawMainMenu();
 #define SSID_ADDR 0
 #define CRED_ADDR 32
 #define COUNT_ADDR 1248
-#define MAX_CREDS 20
 #define CRED_SIZE 64
+// 19, not 20: the 20th 64-byte record would start at 32 + 19*64 = 1248,
+// exactly on top of COUNT_ADDR, so the count byte would be overwritten by
+// credential data. Keep the credential area strictly below COUNT_ADDR.
+#define MAX_CREDS ((COUNT_ADDR - CRED_ADDR) / CRED_SIZE)
 
 String terminalBuffer[MAX_LINES];
 uint16_t colorBuffer[MAX_LINES];
@@ -2909,18 +2918,21 @@ void saveCredential(String username, String password, String ssid) {
   strncpy(cred.ssid, ssid.c_str(), 31);
   cred.ssid[31] = '\0';
 
-  int count = EEPROM.read(COUNT_ADDR);
-  Serial.printf("Before saving, credential count: %d\n", count);
+  // Normalize the stored count: an erased or corrupted EEPROM can read
+  // outside [0, MAX_CREDS], which would otherwise write past the
+  // credential area and into COUNT_ADDR.
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   if (count < MAX_CREDS) {
     int addr = CRED_ADDR + (count * CRED_SIZE);
     EEPROM.put(addr, cred);
     count++;
     EEPROM.write(COUNT_ADDR, count);
     EEPROM.commit();
-    Serial.println("Credential saved at address " + String(addr));
-    Serial.println("Username: " + String(cred.username));
-    Serial.println("Password: " + String(cred.password));
-    Serial.println("SSID: " + String(cred.ssid));
+    // Do not print captured credentials to serial: the log is often
+    // screen-recorded, streamed, or attached to bug reports. Only the
+    // slot index is logged; credentials stay in EEPROM / the on-device
+    // credential list.
+    Serial.printf("Credential saved at EEPROM slot %d\n", addr);
     Serial.printf("After saving, credential count: %d\n", count);
   } else {
     Serial.println("Credential storage full");
@@ -3152,10 +3164,10 @@ static void handleLoginPost() {
   String username = server.arg("username");
   String password = server.arg("password");
   String remoteIp = server.client().remoteIP().toString();
-  Serial.println("Captured Credentials:");
-  Serial.println("Username: " + username);
-  Serial.println("Password: " + password);
-  Serial.println("SSID: " + String(custom_ssid));
+  // Never log the captured password (or username) to serial: the serial
+  // console is frequently mirrored to a screen recording or bug report.
+  // The capture is still saved to EEPROM and the SD CSV export.
+  Serial.println("Captured credentials from " + remoteIp);
   saveCredential(username, password, custom_ssid);
   if (cpAppendCaptureToSD(remoteIp, username, password, String(custom_ssid))) {
     Serial.println("[SD] Captive capture appended to /captive_portal/captured.csv");
@@ -3215,7 +3227,7 @@ void saveSSID(String ssid) {
 }
 
 void deleteCredential(int index) {
-  int count = EEPROM.read(COUNT_ADDR);
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   if (index < 0 || index >= count) {
     Serial.println("Invalid credential index: " + String(index));
     return;
@@ -3713,7 +3725,7 @@ void drawCredList() {
   tft.print("SSID");
   tft.drawFastHLine(0, 80, 245, UI_LINE);
 
-  int count = EEPROM.read(COUNT_ADDR);
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   Serial.printf("Reading %d credentials from EEPROM\n", count);
 
   int startIdx = credPage * kCredRowsPerPage;
@@ -3727,8 +3739,11 @@ void drawCredList() {
     for (int i = startIdx; i < min(count, startIdx + kCredRowsPerPage); i++) {
       Credential cred;
       EEPROM.get(CRED_ADDR + (i * CRED_SIZE), cred);
-      Serial.printf("Credential %d at address %d: User=%s, Pass=%s, SSID=%s\n",
-                    i, CRED_ADDR + (i * CRED_SIZE), cred.username, cred.password, cred.ssid);
+      // Log the slot and SSID only: passwords are never written to the
+      // serial console. The on-device list still shows them for the
+      // operator who captured them.
+      Serial.printf("Credential %d at address %d: SSID=%s\n",
+                    i, CRED_ADDR + (i * CRED_SIZE), cred.ssid);
 
       tft.setTextColor(WHITE, TFT_BLACK);
       tft.setCursor(0, yOffset);
@@ -3834,7 +3849,7 @@ void handleMainMenu(int x, int y) {
 }
 
 void handleCredList(int x, int y) {
-  int count = EEPROM.read(COUNT_ADDR);
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   int startIdx = credPage * kCredRowsPerPage;
   int yOffset = 80;
 
@@ -4032,7 +4047,7 @@ static void cportalUpdateNavLabels() {
                       s_clonePrevEn ? "Prev" : nullptr,
                       s_clonePickMode ? "Pick" : nullptr);
   } else if (currentScreen == CRED_LIST) {
-    const int count = EEPROM.read(COUNT_ADDR);
+    const int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
     const bool hasPrev = credPage > 0;
     const bool hasNext = count > (credPage + 1) * kCredRowsPerPage;
     setTouchNavLabels("Back", "Clear", "Exit", "Export", hasNext ? "Next" : (hasPrev ? "Prev" : nullptr));
@@ -4097,7 +4112,7 @@ static void cportalHandleCredNavButtons() {
   if (now - cportalLastBtnMs < cportalDebounceMs) {
     return;
   }
-  const int count = EEPROM.read(COUNT_ADDR);
+  const int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
 
   const bool hasPrev = credPage > 0;
   const bool hasNext = count > (credPage + 1) * kCredRowsPerPage;
@@ -4155,8 +4170,8 @@ void cportalSetup() {
   runUI();
 
   EEPROM.begin(EEPROM_SIZE);
-  int count = EEPROM.read(COUNT_ADDR);
-  if (count > MAX_CREDS || count < 0) {
+  int count = (int)EEPROM.read(COUNT_ADDR);
+  if (count < 0 || count > MAX_CREDS) {
     Serial.println("Invalid credential count, resetting to 0");
     EEPROM.write(COUNT_ADDR, 0);
     EEPROM.commit();
@@ -4412,7 +4427,10 @@ bool scanNetworks() {
     currentIndex = 0;
     drawScanScreen();
 
-    network_count = WifiScan::staWifiScanSync();
+    // Clamp to the fixed AP-list capacity used by the row drawing code and
+    // the other consumers: a raw scan can return more networks than those
+    // bounds assume.
+    network_count = clampApCount(WifiScan::staWifiScanSync(), ESP32DIV_MAX_WIFI_NETWORKS);
     if (network_count <= 0) {
         scanning = false;
         return false;
@@ -5102,7 +5120,10 @@ bool scanNetworks() {
     currentIndex = 0;
     drawScanScreen();
 
-    network_count = WifiScan::staWifiScanSync();
+    // Clamp to the fixed AP-list capacity used by the row drawing code and
+    // the other consumers: a raw scan can return more networks than those
+    // bounds assume.
+    network_count = clampApCount(WifiScan::staWifiScanSync(), ESP32DIV_MAX_WIFI_NETWORKS);
     if (network_count <= 0) {
         scanning = false;
         return false;
