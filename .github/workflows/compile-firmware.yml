@@ -244,13 +244,19 @@ jobs:
       - name: Verify the merged images are real ESP images
         run: |
           set -euo pipefail
+          # The bootloader offset differs by chip family, so the magic byte is
+          # checked AT that offset rather than at byte 0. On classic ESP32 the
+          # bootloader sits at 0x1000 and the bytes below it are legitimately
+          # 0xFF padding; checking byte 0 there reports a false failure.
+          declare -A BOOT=( [v2]=0 [v1]=4096 [cyd]=4096 )
+          declare -A CHIP=( [v2]=esp32s3 [v1]=esp32 [cyd]=esp32 )
           for id in v2 v1 cyd; do
             f="dist/esp32-div-$id-merged.bin"
             test -f "$f" || { echo "::error::$f missing"; exit 1; }
 
-            magic=$(od -An -tx1 -N1 "$f" | tr -d ' \n')
+            magic=$(od -An -tx1 -j "${BOOT[$id]}" -N1 "$f" | tr -d ' \n')
             if [ "$magic" != "e9" ]; then
-              echo "::error::$f does not start with the ESP image magic 0xE9 (got 0x$magic)"
+              echo "::error::$f has no ESP bootloader magic 0xE9 at ${BOOT[$id]} for ${CHIP[$id]} (got 0x$magic)"
               exit 1
             fi
 
@@ -268,7 +274,7 @@ jobs:
               exit 1
             fi
 
-            echo "OK $id: $((size/1024)) KiB, magic 0xE9, app image at 0x10000"
+            echo "OK $id: $((size/1024)) KiB, bootloader 0xE9 at ${BOOT[$id]}, app 0xE9 at 0x10000"
           done
           sha256sum dist/*.bin
 
