@@ -78,10 +78,23 @@
       a.href = `https://github.com/${repoSlug}`;
     });
 
+    /* Wiki pages and the desktop flasher tool exist only in the upstream
+     * repository. A clone's page keeps those links but says whose they are,
+     * rather than silently sending readers to another project's docs. */
+    if (isForkPage(repoSlug)) {
+      document.querySelectorAll("[data-upstream-doc]").forEach((a) => {
+        if (!a.title) a.title = "documentation and tools live in the upstream repository";
+      });
+    }
+
     /* The release-derived version must not overwrite a build label: a build
      * that is not tagged has no release, and "v1.7.2" would then name
      * firmware that is not the one being served. */
-    if (!localBuild) applyVersionLabels();
+    if (localBuild) {
+      applyVersionLabel(localBuild.version);
+    } else {
+      applyVersionLabels();
+    }
   }
 
   /* build.json is the only signal that these images were built here. Its
@@ -99,10 +112,14 @@
     }
   }
 
-  function applyVersionLabels() {
+  function applyVersionLabel(label) {
     document.querySelectorAll("[data-repo-version]").forEach((el) => {
-      el.textContent = `v${repoVersion}`;
+      el.textContent = label;
     });
+  }
+
+  function applyVersionLabels() {
+    applyVersionLabel(`v${repoVersion}`);
   }
 
   function applyRepoStats(stars, forks) {
@@ -131,6 +148,12 @@
     installBtn.style.display = serialOk && firmwareReady ? "" : "none";
   }
 
+  /* Incremented on every firmware check. A result that arrives after a newer
+   * selection has started is stale and must be discarded, not written: two
+   * checks run concurrently at load (initial selection, then the one after
+   * the repository sync), and whichever resolves last used to win. */
+  let firmwareCheckSeq = 0;
+
   async function checkFirmware(source) {
     const warn = document.getElementById("fw-stale-warn");
     const releaseLink = document.getElementById("release-dl-link");
@@ -139,13 +162,22 @@
      * release to fall back to, and the link must not point at upstream's. */
     const releaseUrl = source.releaseName ? releaseAssets[source.releaseName] : null;
 
+    const seq = ++firmwareCheckSeq;
+    let ready;
     try {
-      firmwareReady = (await fetch(source.binPath, { method: "HEAD" })).ok;
+      ready = (await fetch(source.binPath, { method: "HEAD" })).ok;
     } catch {
-      firmwareReady = false;
+      ready = false;
     }
+    if (seq !== firmwareCheckSeq) return ready;   // superseded; do not paint
 
-    if (warn) warn.hidden = firmwareReady;
+    firmwareReady = ready;
+
+    /* The warning says the image is not on this site and offers a release
+     * instead. It must only appear when that is true: a locally built image
+     * IS on this site, and hiding the install button behind a false "isn't
+     * on this site yet" is the worst possible failure for a flasher. */
+    if (warn) warn.hidden = firmwareReady || source.mode === "local";
     if (releaseUrl) {
       releaseLink.href = releaseUrl;
     } else {
