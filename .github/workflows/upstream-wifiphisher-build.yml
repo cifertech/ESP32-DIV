@@ -39,8 +39,8 @@ jobs:
             python - <<'PYLOG'
           from pathlib import Path
           lines = Path('/tmp/upstream-build.log').read_text(errors='replace').splitlines()
-          important = [line for line in lines if any(word in line.lower() for word in ('error', 'fatal', 'failed', 'exception'))]
-          for line in (important[-20:] or lines[-10:]):
+          important = [line for line in lines if any(word in line.lower() for word in ('undefined reference', 'multiple definition', 'cannot find', 'region ', 'overflowed', 'fatal'))]
+          for line in (important[-35:] or lines[-25:]):
               print('::error::' + line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
           PYLOG
           fi
