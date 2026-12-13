@@ -102,14 +102,25 @@ for (const glyph of ["≈", "⚙", "⌘", "▤", "≋", "▦"]) {
 }
 check(!renderer.includes("GLYPHS"), "the GLYPHS stand-in table must not come back");
 
-/* —— the file the README links must be the one the renderer writes —— */
+/* —— every image the README embeds must be a file the renderer writes ——
+ *
+ * Not just the first one. The README shows boot/menu thumbnails before the
+ * contact sheet, and taking match[1] silently asserted against a thumbnail
+ * -- a check that only held because of which image happened to come first.
+ */
 {
-  const m = readme.match(/!\[[^\]]*\]\((docs\/images\/[^)]+)\)/);
-  check(!!m, "README must embed a docs/images/*.png preview");
-  const referenced = m[1];
-  const base = referenced.split("/").pop();
-  check(renderer.includes(base),
-    `renderer must write ${base}, the file README embeds (it writes ${[...renderer.matchAll(/"([\w.-]+\.png)"/g)].map((x) => x[1]).join(", ")})`);
+  const embedded = [...readme.matchAll(/!\[[^\]]*\]\((docs\/images\/([^)]+))\)/g)]
+    .map((m) => m[2]);
+  check(embedded.length > 0, "README must embed at least one docs/images/*.png preview");
+
+  const written = new Set([...renderer.matchAll(/"([\w.-]+\.png)"/g)].map((m) => m[1]));
+  // The numbered frames are written from the `frames` list, not a literal.
+  for (const m of renderer.matchAll(/\(\u0022(\d\d-[a-z0-9-]+)\u0022/g)) written.add(`${m[1]}.png`);
+
+  for (const img of embedded) {
+    check(written.has(img),
+      `README embeds ${img}, which the renderer never writes (it writes ${[...written].join(", ")})`);
+  }
 }
 
 console.log(`OK: ${checks} checks passed (preview artwork)`);
