@@ -18,3 +18,4 @@ integrations/llm-redteam/data/
 
 # Created by .github/workflows/compile-firmware.yml when it clones pinned libs
 ESP32-DIV/libraries/
+compile.log

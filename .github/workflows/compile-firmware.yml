@@ -128,17 +128,32 @@ jobs:
           echo "Selected ${{ matrix.profile.setup }}:"
           grep -E '^#define [A-Z0-9_]+_DRIVER' "$dest"
 
+      # Compiler errors are surfaced as check annotations as well as in the log.
+      # Annotations appear in the PR without opening the job log, and they are
+      # retrievable through the API when the log blob host is unreachable.
       - name: Build ${{ matrix.profile.name }}
         run: |
+          set +e
           arduino-cli compile \
             --fqbn "${{ matrix.profile.fqbn }}" \
             --warnings default \
             --build-property "compiler.cpp.extra_flags=-D${{ matrix.profile.flag }}" \
-            ESP32-DIV
+            ESP32-DIV 2>&1 | tee compile.log
+          rc=${PIPESTATUS[0]}
 
-      - name: Report size
-        run: |
-          arduino-cli compile \
-            --fqbn "${{ matrix.profile.fqbn }}" \
-            --build-property "compiler.cpp.extra_flags=-D${{ matrix.profile.flag }}" \
-            --show-properties 2>/dev/null | grep -E '^upload\.maximum_size' || true
+          if [ "$rc" -ne 0 ]; then
+            # Emit the first errors as annotations. ::error:: lines are capped
+            # at 10 per step, so take the first few distinct ones.
+            grep -E '(error:|fatal error:|undefined reference|No such file)' compile.log \
+              | grep -v '^::' | head -8 | while IFS= read -r line; do
+                echo "::error title=${{ matrix.profile.name }} compile::${line:0:400}"
+              done
+            echo "=== last 60 lines ==="
+            tail -60 compile.log
+            exit "$rc"
+          fi
+          echo "=== build ok ==="
+          tail -12 compile.log
+
+      - name: Report binary size
+        run: grep -E 'Sketch uses|Global variables use' compile.log || true
