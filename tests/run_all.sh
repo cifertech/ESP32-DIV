@@ -21,6 +21,7 @@ run() {
 }
 
 run "C++ firmware helpers" ./tests/run_tests.sh
+run "Test build sites agree (sanitizer drift)" python3 tools/check_test_build_sites.py
 run "Fox Hunt screen type-checks (compile gate)" ./tests/run_foxhunt_screen.sh
 run "Touch mapping + deauth guard (extracted shapes)" \
   g++ -std=c++17 -O1 -Wall -Wextra -Werror -IESP32-DIV \
