@@ -15,8 +15,14 @@ a clone can never publish under `cifertech.github.io`.
 
 Creating a Pages site is an admin-only API call: a workflow token is refused
 (`403 Resource not accessible by integration`), so no workflow in this
-repository can do it for you. `pages-deploy.yml` fails with a clear message
-until the toggle is set.
+repository can do it for you. `actions/configure-pages` has an
+`enablement: true` option, but its action.yml requires a token other than
+`GITHUB_TOKEN` (a PAT with Pages write, or an App with
+`administration:write`), so it is deliberately not used.
+
+`pages-deploy.yml` therefore checks `GET /repos/{owner}/{repo}/pages` before
+building anything and fails in seconds with the instruction above, instead of
+compiling for half an hour and then 404ing at deploy time.
 
 ## What the workflow does
 

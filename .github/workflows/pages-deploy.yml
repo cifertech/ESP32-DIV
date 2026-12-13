@@ -40,6 +40,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      # Pages cannot be enabled from here. `enablement: true` on
+      # configure-pages exists, but its own action.yml states it requires a
+      # token other than GITHUB_TOKEN (a PAT with Pages write, or an App with
+      # administration:write). With the default token it fails, so this
+      # checks first and says what to do instead of surfacing a 404 later.
+      - name: Check Pages is enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+            echo "Pages is configured for ${{ github.repository }}"
+            exit 0
+          fi
+          echo "::error title=Pages not enabled::Enable it once: Settings -> Pages -> Source: GitHub Actions. See docs/PAGES.md."
+          exit 1
+
       - uses: actions/checkout@v4
 
       # Same matrix as compile-firmware.yml. Kept in sync deliberately: that
@@ -221,10 +237,6 @@ jobs:
 
       - uses: actions/configure-pages@v5
         id: pages
-        with:
-          # Fails loudly when Pages was never enabled, rather than 404ing the
-          # deploy with a less obvious message.
-          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:
