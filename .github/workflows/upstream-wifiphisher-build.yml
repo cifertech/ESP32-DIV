@@ -29,6 +29,21 @@ jobs:
       - name: Install PlatformIO
         run: python -m pip install platformio==6.1.18
       - name: Build ESP32-S3 firmware
-        run: pio run -e esp32s3
+        shell: bash
+        run: |
+          set +e
+          pio run -e esp32s3 > /tmp/upstream-build.log 2>&1
+          status=$?
+          tail -120 /tmp/upstream-build.log
+          if [ "$status" -ne 0 ]; then
+            python - <<'PYLOG'
+          from pathlib import Path
+          lines = Path('/tmp/upstream-build.log').read_text(errors='replace').splitlines()
+          important = [line for line in lines if any(word in line.lower() for word in ('error', 'fatal', 'failed', 'exception'))]
+          for line in (important[-20:] or lines[-10:]):
+              print('::error::' + line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PYLOG
+          fi
+          exit "$status"
       - name: Build upstream filesystem image
         run: pio run -e esp32s3 -t buildfs
