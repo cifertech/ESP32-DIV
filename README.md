@@ -30,6 +30,8 @@
 Complete project story, in-depth tutorials, and all the features in [Wiki](https://github.com/cifertech/ESP32-DIV/wiki)! From Wi-Fi deauthentication attacks to Sub-GHz signal replay, the Wiki covers everything you need to get started. [Click here to explore now!](https://github.com/cifertech/ESP32-DIV/wiki)
 
 > ⚡ **Skip the IDE** — flash directly from your browser at [cifertech.github.io/ESP32-DIV](https://cifertech.github.io/ESP32-DIV)
+>
+> A clone can publish its own copy of that page, serving firmware built from its own commits, at `https://<owner>.github.io/ESP32-DIV/`. See [docs/PAGES.md](docs/PAGES.md); enabling Pages is a one-time manual step in Settings.
 
 <div>&nbsp;</div>
 

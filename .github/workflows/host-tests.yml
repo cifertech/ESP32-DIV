@@ -92,6 +92,9 @@ jobs:
       - name: Single-file preview test
         run: node tests/js/single_file_preview_test.mjs
 
+      - name: Firmware source resolution
+        run: node tests/js/firmware_source_test.mjs
+
   all-green:
     name: All host checks
     needs: [cpp-helpers, python-tools, llm-integration, previews]
