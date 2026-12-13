@@ -9,6 +9,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "WifiHelpers.h"
+#include "OuiLookup.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
