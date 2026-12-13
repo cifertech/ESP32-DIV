@@ -324,7 +324,16 @@ which are hardware or sourcing requests that no code change can fix.
 
 If the sketch will not compile, read [`docs/BUILD.md`](docs/BUILD.md) first —
 most build reports are a library major version or the wrong `PCF8574`. Pinned
-versions are in [`ESP32-DIV/libraries.json`](ESP32-DIV/libraries.json).
+versions are in [`ESP32-DIV/libraries.json`](ESP32-DIV/libraries.json), and
+
+```
+python3 tools/audit_dependencies.py
+```
+
+checks that every pin still provides the API the sketch calls — the check that
+catches a pin which exists but cannot compile, such as `IRremote` 3.x, which
+does not ship `IRrecv.h`. It runs in CI. Add `--online` to also resolve each pin
+against the upstream tag list.
 
 ### Before flashing anything
 
