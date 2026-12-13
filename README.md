@@ -442,6 +442,13 @@ The 65 automotive `.sub` captures in the same pack were **not** imported: they
 are recorded car-door signals rather than code, and this firmware does not read
 the `.sub` format anyway. See [`docs/KILAZ-REVIEW.md`](docs/KILAZ-REVIEW.md).
 
+For a feature-by-feature comparison against KILAZ's advertised 87 tools — what is
+already here under another name, what is genuinely missing, and which of its
+claims cannot work as described — see
+[`docs/FEATURE-PARITY-KILAZ.md`](docs/FEATURE-PARITY-KILAZ.md). The counts in it
+are checked by `tools/check_feature_parity.py` against the firmware's own menu
+arrays, so they cannot drift.
+
 ### Flashing without a toolchain
 
 CI produces a browser flasher: `python3 tools/make_web_installer.py --out dist`

@@ -31,7 +31,7 @@ jobs:
           g++ -std=c++17 -O1 -g -Wall -Wextra -Werror \
             -fsanitize=address,undefined -fno-omit-frame-pointer \
             -IESP32-DIV tests/test_main.cpp ESP32-DIV/FoxHunt.cpp ESP32-DIV/I2cBus.cpp \
-            ESP32-DIV/OuiLookup.cpp \
+            ESP32-DIV/OuiLookup.cpp ESP32-DIV/Eapol.cpp \
             -o /tmp/tests_san
           /tmp/tests_san
           g++ -std=c++17 -O1 -g -Wall -Wextra -Werror \

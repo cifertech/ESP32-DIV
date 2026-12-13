@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "WifiHelpers.h"
 #include "OuiLookup.h"
+#include "Eapol.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
@@ -320,6 +321,19 @@ static void ptmStartRadioAndPcapOnce() {
     }
   }
 
+  // Packet Monitor filters management frames only. That is right for the
+  // waterfall and for the deauth counter, but WPA handshakes are *data*
+  // frames: EAPOL rides inside a data frame with EtherType 0x888E. Without
+  // this the radio never delivers them and handshake detection reports
+  // nothing no matter how long the capture runs. Adding DATA to the filter
+  // does not change the management-frame visuals; it only stops the driver
+  // from discarding traffic that was being thrown away before it was counted.
+  {
+    wifi_promiscuous_filter_t filt = {};
+    filt.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA;
+    esp_wifi_set_promiscuous_filter(&filt);
+  }
+
   pcapStart();
   if (pcapEnabled && pcapPath.length()) {
     Serial.printf("[PCAP] PacketMonitor logging to SD: %s\n", pcapPath.c_str());
@@ -378,6 +392,14 @@ uint32_t lastButtonTime;
 uint32_t tmpPacketCounter;
 uint32_t pkts[MAX_X];
 uint32_t deauths = 0;
+
+// WPA handshakes seen during a capture, grouped by BSSID. Static storage, no
+// heap: this is written from the promiscuous callback, which must not allocate.
+eapol::Table eapolHandshakes;
+// Number of EAPOL-Key frames parsed since the capture started. Distinct from
+// the table's per-network mask: this answers "is anything arriving at all",
+// which is the first thing to check when a capture looks empty.
+uint32_t eapolKeyFrames = 0;
 unsigned int ch = 1;
 int rssiSum;
 
@@ -539,6 +561,17 @@ void wifi_promiscuous(void* buf, wifi_promiscuous_pkt_type_t type) {
       (pkt->payload[0] == 0xA0 || pkt->payload[0] == 0xC0)) {
     // Saturating: a sustained flood must not wrap the counter to zero.
     if (deauths < 0xFFFFFFFFu) deauths++;
+  }
+
+  // Handshake tracking runs on every captured data frame, not only when PCAP
+  // logging is on: the screen that shows "M1 M2 -- --" has to work without an
+  // SD card, which is the state the device is in most of the time.
+  if (type == WIFI_PKT_DATA) {
+    eapol::KeyFrame keyFrame;
+    if (eapol::parseKeyFrame(pkt->payload, (size_t)ctrl.sig_len, keyFrame)) {
+      eapolHandshakes.observe(keyFrame);
+      if (eapolKeyFrames < 0xFFFFFFFFu) eapolKeyFrames++;
+    }
   }
 
   const uint16_t packetLength = (uint16_t)ctrl.sig_len;
@@ -763,6 +796,10 @@ void ptmSetup() {
   setTouchNavLabels("Ch-", nullptr, "Exit", nullptr, "Ch+");
   s_ptmHwReady = false;
 
+  // A capture is a session: clear handshake state here, not on every redraw.
+  eapolHandshakes.reset();
+  eapolKeyFrames = 0;
+
 #if HAS_PCF8574_BUTTONS
   pcf.pinMode(BTN_UP, INPUT_PULLUP);
   pcf.pinMode(BTN_DOWN, INPUT_PULLUP);
@@ -832,7 +869,37 @@ void ptmSetup() {
 // The dispatch calls this after its while loop instead, so cleanup no longer
 // depends on which branch wins. pcapStop() is idempotent, so the existing
 // branches in ptmLoop() can stay.
+/* Logs which networks produced a usable handshake.
+ *
+ * On teardown rather than live because Serial is the only output guaranteed to
+ * exist: the screen is busy drawing the waterfall, and a line per handshake
+ * would stutter it. This is the line to read after a capture to know whether
+ * the SD card holds anything worth cracking. */
+static void logEapolSummary() {
+  if (eapolKeyFrames == 0) {
+    Serial.println("[EAPOL] no EAPOL-Key frames seen");
+    return;
+  }
+  Serial.printf("[EAPOL] %lu handshake frame(s) across %u network(s)\n",
+                (unsigned long)eapolKeyFrames, (unsigned)eapolHandshakes.count());
+  for (size_t i = 0; i < eapol::Table::kCapacity; i++) {
+    const eapol::Table::Entry* e = eapolHandshakes.at(i);
+    if (!e) continue;
+    const bool has1 = (e->mask & 0x01) != 0;
+    const bool has2 = (e->mask & 0x02) != 0;
+    const bool has3 = (e->mask & 0x04) != 0;
+    const bool has4 = (e->mask & 0x08) != 0;
+    Serial.printf("[EAPOL] %02X:%02X:%02X:%02X:%02X:%02X %s%s%s%s %s\n",
+                  e->bssid[0], e->bssid[1], e->bssid[2],
+                  e->bssid[3], e->bssid[4], e->bssid[5],
+                  has1 ? "M1 " : "-- ", has2 ? "M2 " : "-- ",
+                  has3 ? "M3 " : "-- ", has4 ? "M4" : "--",
+                  (has2 && (has1 || has3)) ? "(crackable)" : "");
+  }
+}
+
 void ptmTeardown() {
+  logEapolSummary();
   esp_wifi_set_promiscuous(false);
   if (pcapPacketsWritten || pcapDropped) {
     Serial.printf("[PCAP] PacketMonitor stopped. written=%lu dropped=%lu\n",
@@ -947,7 +1014,11 @@ void ptmLoop() {
   pkts[MAX_X - 1] = tmpPacketCounter;
 
   tmpPacketCounter = 0;
-  deauths = 0;
+  deauths = 0;  // per-interval rate, redrawn every frame: intentionally reset
+  // eapolHandshakes is deliberately NOT reset here. It tracks a whole capture
+  // session; clearing it on each redraw would mean no handshake could ever be
+  // seen, because the four messages arrive over seconds, not within one frame
+  // of the UI. It is cleared in ptmSetup(), at capture start.
   rssiSum = 0;
   }
 }
