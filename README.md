@@ -288,7 +288,7 @@ Before compiling, you must copy the target display profile from `Libraries/` int
 ### 4. Common Build Troubleshooting
 - **`PCF8574.h: No such file or directory` or undefined `pcf.pinMode`:** Install `PCF8574 library` by **Renzo Mischianti** via the Library Manager.
 - **`Sketch too big / Sketch uses ... of program storage space`:** Change **Partition Scheme** in the Tools menu to `Huge APP (3MB No OTA/1MB SPIFFS)`.
-- **Linker error: `multiple definition of 'spi'` on ESP32-S3:** If using core 2.0.17+ with standalone SmartRC-CC1101, ensure CC1101 driver's internal boolean flag symbol is namespace-isolated from TFT_eSPI's hardware SPI instance.
+- **Linker error: `multiple definition of 'spi'` on ESP32-S3:** If using core 2.0.17+ with standalone SmartRC-CC1101, ensure CC1101 driver's internal boolean flag symbol is namespace-isolated from TFT_eSPI's hardware SPI instance. Ensure `platform.txt` from `Libraries/platform.txt`has been correctly installed into `/Arduino15/packages/esp32/hardware/esp32/2.0.1X/`
 
 <div>&nbsp;</div>
 
