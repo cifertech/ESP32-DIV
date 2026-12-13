@@ -238,6 +238,40 @@ jobs:
       - name: Verify the generated site
         run: python3 tools/make_web_installer.py --verify dist
 
+      # esptool exiting 0 only proves it wrote a file. These checks prove the
+      # files are ESP images: magic byte 0xE9, a sane size, and the app image
+      # present at the offset the partition table will point at.
+      - name: Verify the merged images are real ESP images
+        run: |
+          set -euo pipefail
+          for id in v2 v1 cyd; do
+            f="dist/esp32-div-$id-merged.bin"
+            test -f "$f" || { echo "::error::$f missing"; exit 1; }
+
+            magic=$(od -An -tx1 -N1 "$f" | tr -d ' \n')
+            if [ "$magic" != "e9" ]; then
+              echo "::error::$f does not start with the ESP image magic 0xE9 (got 0x$magic)"
+              exit 1
+            fi
+
+            size=$(stat -c%s "$f")
+            if [ "$size" -lt 400000 ] || [ "$size" -gt 16777216 ]; then
+              echo "::error::$f is $size bytes, outside the plausible range for a 16 MB part"
+              exit 1
+            fi
+
+            # The app image must be present where the partition table expects
+            # it: byte 0xE9 at 0x10000. A truncated merge would miss it.
+            app_magic=$(od -An -tx1 -j 65536 -N1 "$f" | tr -d ' \n')
+            if [ "$app_magic" != "e9" ]; then
+              echo "::error::$f has no application image at 0x10000 (got 0x$app_magic)"
+              exit 1
+            fi
+
+            echo "OK $id: $((size/1024)) KiB, magic 0xE9, app image at 0x10000"
+          done
+          sha256sum dist/*.bin
+
       - name: Upload web installer bundle
         uses: actions/upload-artifact@v4
         with:

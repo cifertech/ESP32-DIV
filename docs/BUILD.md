@@ -126,6 +126,44 @@ bool spi = 0;   // ->   bool spiBusActive = 0;
 …and update its references in the same file. Otherwise comment out the CC1101
 module in `subconfig.h` to get a build.
 
+## Flashing from a browser (no toolchain)
+
+If you just want the firmware on a board, skip everything below. CI builds a
+self-contained web installer:
+
+```
+python3 tools/make_web_installer.py --out dist   # manifests + page
+python3 tools/serve_web_installer.py dist        # http://localhost:8080
+```
+
+Open it in **Chrome or Edge on desktop** and press Install. Web Serial needs a
+secure context, and `http://localhost` counts as one — which is why the helper
+serves a folder rather than telling you to open the file directly. Opening the
+page from disk renders it but leaves the install button inactive; that is Web
+Serial's rule, not a bug in the page.
+
+Each profile is one merged image at offset 0 covering bootloader, partition
+table and application, so a blank chip is written completely:
+
+| Board | File | esptool chip |
+|---|---|---|
+| V2 | `esp32-div-v2-merged.bin` | `esp32s3` |
+| V1 | `esp32-div-v1-merged.bin` | `esp32` |
+| CYD | `esp32-div-cyd-merged.bin` | `esp32` |
+
+```
+esptool.py --chip esp32s3 --baud 921600 write_flash 0x0 esp32-div-v2-merged.bin
+```
+
+CI checks each merged image before publishing it: it must begin with the ESP
+image magic `0xE9`, be a plausible size for a 16 MB part, and contain an
+application image at `0x10000`. That catches a truncated or mis-merged file,
+which `esptool merge_bin` exiting 0 does not.
+
+**What the installer cannot do:** it flashes firmware. It cannot tell you
+whether the radios, display or touch panel work, and it does not calibrate the
+touch panel. Run **Settings → Touch Calibrate** after first boot.
+
 ## Flashing it onto a board
 
 The steps below are the complete path from a fresh machine to a running

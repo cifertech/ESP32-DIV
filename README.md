@@ -343,6 +343,13 @@ what was evaluated, the one convention that was taken (the WiGLE 5 GHz channel
 bound, which fixed a real bug here), and why the rest was not ported. Marauder
 is MIT-licensed despite GitHub reporting no licence.
 
+### Flashing without a toolchain
+
+CI produces a browser flasher: `python3 tools/make_web_installer.py --out dist`
+then `python3 tools/serve_web_installer.py dist`, and open it in Chrome or Edge.
+No Arduino, no esptool, no library pinning. See
+[`docs/BUILD.md`](docs/BUILD.md#flashing-from-a-browser-no-toolchain).
+
 ### Build status
 
 The firmware compiles for all three board profiles (V2 / V1 / CYD) in CI, on
