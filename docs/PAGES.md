@@ -1,13 +1,17 @@
 # Publishing this site to GitHub Pages
 
-The site in `docs/` is the same page upstream publishes at
-`cifertech.github.io/ESP32-DIV`. A clone that publishes it gets:
+The site in `docs/` publishes to:
 
-    https://<owner>.github.io/ESP32-DIV/
+    https://<owner>.github.io/<repo>/
 
-for example `https://deoviron3d.github.io/ESP32-DIV/`. That address is fixed by
-GitHub: a project site is served from the account that owns the repository, so
-a clone can never publish under `cifertech.github.io`.
+which for this repository is **https://deoviron3d.github.io/ESP32-DIV/**. The
+address is fixed by GitHub: a project site is served from the account that owns
+the repository.
+
+Which repository the page describes is set in [`fork.json`](../fork.json) and
+its browser copy [`docs/fork-config.js`](../docs/fork-config.js). Changing
+`owner`/`repo` there repoints every link, API call and download; the two files
+are kept in agreement by `tests/js/fork_config_test.mjs`.
 
 ## One manual step (not optional)
 
@@ -51,9 +55,10 @@ Two behaviours would have served the wrong firmware from a clone:
   **upstream's** `api.github.com/repos/cifertech/ESP32-DIV/releases/latest`.
   Published unchanged, a clone's flasher would have offered upstream's old
   binaries under upstream's version number.
-- `docs/firmware/` contains upstream's binaries, and the compile workflow
+- `docs/firmware/` contained upstream's binaries, and the compile workflow
   produces differently-named files (`esp32-div-v2-merged.bin`), so a staged
-  build would have sat next to files the page never referenced.
+  build would have sat next to files the page never referenced. Those binaries
+  have been deleted; the folder now holds only what the deploy produces.
 
 Both are fixed:
 

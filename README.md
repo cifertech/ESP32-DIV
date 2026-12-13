@@ -6,19 +6,18 @@
   <br/>
 
   <p align="center">
-    <a href="https://github.com/cifertech/ESP32-DIV"><img src="https://img.shields.io/static/v1?label=cifertech&message=ESP32-DIV&color=orange&logo=github"/></a>
-    <a href="https://github.com/cifertech/ESP32-DIV"><img src="https://img.shields.io/github/stars/cifertech/ESP32-DIV?style=social"/></a>
-    <a href="https://github.com/cifertech/ESP32-DIV"><img src="https://img.shields.io/github/forks/cifertech/ESP32-DIV?style=social"/></a>
-    <img src="https://img.shields.io/github/downloads/cifertech/esp32-div/total?color=orange&label=downloads&logo=github"/>
+    <a href="https://github.com/deoviron3d/ESP32-DIV"><img src="https://img.shields.io/static/v1?label=deoviron3d&message=ESP32-DIV&color=orange&logo=github"/></a>
+    <a href="https://github.com/deoviron3d/ESP32-DIV"><img src="https://img.shields.io/github/stars/deoviron3d/ESP32-DIV?style=social"/></a>
+    <a href="https://github.com/deoviron3d/ESP32-DIV"><img src="https://img.shields.io/github/forks/deoviron3d/ESP32-DIV?style=social"/></a>
+    <a href="https://github.com/deoviron3d/ESP32-DIV/releases"><img src="https://img.shields.io/github/downloads/deoviron3d/ESP32-DIV/total?color=orange&label=downloads&logo=github"/></a>
     <img src="https://img.shields.io/badge/ESP32-Offensive%20%2B%20Defensive-orange?logo=espressif"/>
     <img src="https://img.shields.io/badge/license-MIT-orange"/>
   </p>
 
   <p align="center">
-    <a href="https://twitter.com/techcifer"><img src="https://img.shields.io/badge/Twitter-orange?logo=x&logoColor=black"/></a>
-    <a href="https://www.instagram.com/cifertech/"><img src="https://img.shields.io/badge/Instagram-orange?logo=instagram&logoColor=black"/></a>
-    <a href="https://www.youtube.com/c/techcifer"><img src="https://img.shields.io/badge/YouTube-orange?logo=youtube&logoColor=black"/></a>
-    <a href="https://cifertech.net/"><img src="https://img.shields.io/badge/Website-orange?logo=googlechrome&logoColor=black"/></a>
+    <a href="https://github.com/deoviron3d/ESP32-DIV/wiki"><img src="https://img.shields.io/badge/Wiki-orange?logo=github&logoColor=black"/></a>
+    <a href="https://github.com/deoviron3d/ESP32-DIV/issues"><img src="https://img.shields.io/badge/Issues-orange?logo=github&logoColor=black"/></a>
+    <a href="https://deoviron3d.github.io/ESP32-DIV"><img src="https://img.shields.io/badge/Web%20flasher-orange?logo=googlechrome&logoColor=black"/></a>
   </p>
 
 </div>
@@ -27,11 +26,11 @@
 
 ## 📖 Explore the ESP32-DIV Wiki
 
-Complete project story, in-depth tutorials, and all the features in [Wiki](https://github.com/cifertech/ESP32-DIV/wiki)! From Wi-Fi deauthentication attacks to Sub-GHz signal replay, the Wiki covers everything you need to get started. [Click here to explore now!](https://github.com/cifertech/ESP32-DIV/wiki)
+Complete project story, in-depth tutorials, and all the features in [Wiki](https://github.com/deoviron3d/ESP32-DIV/wiki)! From Wi-Fi deauthentication attacks to Sub-GHz signal replay, the Wiki covers everything you need to get started. [Click here to explore now!](https://github.com/deoviron3d/ESP32-DIV/wiki)
 
-> ⚡ **Skip the IDE** — flash directly from your browser at [cifertech.github.io/ESP32-DIV](https://cifertech.github.io/ESP32-DIV)
->
-> A clone can publish its own copy of that page, serving firmware built from its own commits, at `https://<owner>.github.io/ESP32-DIV/`. See [docs/PAGES.md](docs/PAGES.md); enabling Pages is a one-time manual step in Settings.
+> ⚡ **Skip the IDE** — flash directly from your browser at [deoviron3d.github.io/ESP32-DIV](https://deoviron3d.github.io/ESP32-DIV)
+
+> Every build on that page is compiled from this repository's `main`; the page names the commit it serves. See [docs/PAGES.md](docs/PAGES.md).
 
 <div>&nbsp;</div>
 
@@ -316,7 +315,14 @@ Dry runs use simulated models and are labelled and excluded from breach
 statistics. **No real provider/model call has been verified**, and no
 credentials are included.
 
-### Upstream issues and build notes
+### Relationship to the original project
+
+This repository is a fork of [`cifertech/ESP32-DIV`](https://github.com/cifertech/ESP32-DIV),
+MIT licensed, © CiferTech. The firmware here carries additional fixes and the
+tooling, site and release pipeline are built in this fork. The wiki content is
+maintained here; the original project's wiki is [upstream](https://github.com/cifertech/ESP32-DIV/wiki).
+
+Upstream issues and build notes
 
 The original project's tracker is [`cifertech/ESP32-DIV`](https://github.com/cifertech/ESP32-DIV).
 [`docs/ISSUE-TRIAGE.md`](docs/ISSUE-TRIAGE.md) classifies all 198 reports
@@ -384,7 +390,7 @@ Distributed under the MIT License. See LICENSE.txt for more information.
 <!-- Support & Contributions -->
 ## Support & Contributions
 
-- 💬 Found a bug or have a feature request? Open an [Issue](https://github.com/cifertech/ESP32-DIV/issues)
+- 💬 Found a bug or have a feature request? Open an [Issue](https://github.com/deoviron3d/ESP32-DIV/issues)
 - ⭐ Like the project? Star the repo!
 - 🛠 Want to contribute? Fork it and submit a pull request.
 ‎
@@ -393,8 +399,6 @@ Distributed under the MIT License. See LICENSE.txt for more information.
 <!-- Contact -->
 ## Contact 
 
-- Support me on Patreon [patreon.com/cifertech](https://www.patreon.com/cifertech)
-- CiferTech - [@X](https://twitter.com/techcifer) - CiferTech@gmali.com
-- Project Link: [https://github.com/cifertech/ESP32-DIV](https://github.com/cifertech/ESP32-DIV)
+- Project Link: [https://github.com/deoviron3d/ESP32-DIV](https://github.com/deoviron3d/ESP32-DIV)
 
  

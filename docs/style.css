@@ -523,6 +523,13 @@ a { color: inherit; }
   display: none;
 }
 
+/* Attribution line: the original project this derives from. */
+.footer__attr {
+  display: inline-block;
+  margin-top: 4px;
+  opacity: 0.85;
+}
+
 .flasher__releases {
   display: inline-flex;
   align-items: center;

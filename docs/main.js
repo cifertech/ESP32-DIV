@@ -1,13 +1,16 @@
 (function () {
-  /* Where the page is served from decides which repository it describes.
+  /* Which repository this page describes comes from docs/fork-config.js, so
+   * a fork repoints itself in one place. The firmware itself is resolved by
+   * firmware-source.js, which prefers the images this repository built
+   * (declared by firmware/build.json).
    *
-   * On a clone's Pages site the statistics, the release links and the release
-   * check must all refer to that clone: showing upstream's star count on a
-   * fork's page with a fork's firmware on it would be wrong twice over. The
-   * firmware itself is resolved by firmware-source.js, which prefers the
-   * images this repository built (declared by firmware/build.json).
+   * The hostname is still consulted, but only to refuse a claim the page
+   * cannot back: if the site is served from a *different* clone's Pages host
+   * than the configured one, the page must not present itself as that clone.
    */
-  const UPSTREAM_SLUG = "cifertech/ESP32-DIV";
+  const CONFIG = window.ForkConfig;
+  if (!CONFIG) throw new Error("docs/fork-config.js must load before main.js");
+
   const RESERVED_HOSTS = ["localhost", "127.0.0.1", "[::1]", ""];
   const host = window.location.hostname.toLowerCase();
   const isServedSite = window.location.protocol === "https:" || window.location.protocol === "http:";
@@ -17,17 +20,56 @@
     : null;
 
   /* The owner/repo this copy of the site belongs to. Serving from disk, or
-   * from a hostname that carries no repository, keeps upstream: that is the
-   * only repository the reader could be looking for. */
+   * from a host without a repository in it, keeps the configured one. */
   function detectRepoSlug() {
-    if (!isServedSite || RESERVED_HOSTS.includes(host) || !SELF_SLUG) return UPSTREAM_SLUG;
+    if (!isServedSite || RESERVED_HOSTS.includes(host) || !SELF_SLUG) return CONFIG.slug;
     return SELF_SLUG;
   }
 
-  /* A fork's page must say so, or its flashing page reads as the official
+  /* A clone's page must say so, or its flashing page reads as the official
    * one while serving unreviewed firmware. */
   function isForkPage(slug) {
-    return slug.toLowerCase() !== UPSTREAM_SLUG.toLowerCase();
+    return slug.toLowerCase() !== CONFIG.upstreamSlug.toLowerCase();
+  }
+
+  /* Every href the page points at its own repository goes through here. A
+   * literal URL would survive a fork's rename and quietly send readers to the
+   * old repository, which is exactly the bug this replaces. */
+  const REPO_LINK_PATHS = {
+    repo: "",
+    releases: "/releases",
+    wiki: "/wiki",
+    discussions: "/discussions",
+    upstream: "",
+    issues: "/issues",
+    flasher: "/tree/" + CONFIG.branch + "/tools/esp32-div-flasher",
+    flashfile: "/tree/" + CONFIG.branch + "/Flash%20File",
+    libraries: "/tree/" + CONFIG.branch + "/Libraries",
+    precompiled: "/tree/" + CONFIG.branch + "/Pre-compiled%20Bin",
+  };
+
+  function applyRepoLinks() {
+    document.querySelectorAll("[data-repo-link]").forEach((a) => {
+      /* #dl-btn is owned by selectBoard, which points it at the actual image
+       * (or at releases when there is none). Rewriting it here would send a
+       * reader to the releases page even when the image is present. */
+      if (a.id === "dl-btn") return;
+      const kind = a.getAttribute("data-repo-link") || "repo";
+      const path = REPO_LINK_PATHS[kind];
+      if (path === undefined) return;
+      const base = kind === "upstream" ? CONFIG.upstreamUrl : CONFIG.repoUrl;
+      a.href = base + path;
+    });
+    document.querySelectorAll("[data-wiki-page]").forEach((a) => {
+      const page = a.getAttribute("data-wiki-page");
+      a.href = CONFIG.wikiUrl + (page ? "/" + page : "");
+    });
+    /* Site-absolute links in the copy (e.g. "open the web flasher") must point
+     * at wherever this page is actually served from, not at a baked-in host. */
+    document.querySelectorAll("[data-site-link]").forEach((a) => {
+      const frag = a.getAttribute("data-site-link") || "";
+      a.href = window.location.pathname + (frag ? "#" + frag : "");
+    });
   }
 
   /* Images built by .github/workflows/pages-deploy.yml carry the commit they
@@ -37,7 +79,7 @@
   const BUILD_TIMEOUT_MS = 2500;
 
   let repoSlug = detectRepoSlug();
-  let REPO_API = `https://api.github.com/repos/${repoSlug}`;
+  let REPO_API = CONFIG.apiUrl;
   let localBuild = null;
   let repoVersion = "1.7.2";
   let releaseAssets = {};
@@ -72,19 +114,6 @@
             ? `this clone · ${localBuild.version} · ${localBuild.short}`
             : `this clone · ${repoSlug}`;
       }
-    }
-
-    document.querySelectorAll("[data-repo-link]").forEach((a) => {
-      a.href = `https://github.com/${repoSlug}`;
-    });
-
-    /* Wiki pages and the desktop flasher tool exist only in the upstream
-     * repository. A clone's page keeps those links but says whose they are,
-     * rather than silently sending readers to another project's docs. */
-    if (isForkPage(repoSlug)) {
-      document.querySelectorAll("[data-upstream-doc]").forEach((a) => {
-        if (!a.title) a.title = "documentation and tools live in the upstream repository";
-      });
     }
 
     /* The release-derived version must not overwrite a build label: a build
@@ -349,6 +378,7 @@
   /* —— GitHub repo sync —— */
   async function syncRepo() {
     localBuild = await detectLocalBuild();
+    applyRepoLinks();
     applyOrigin();
 
     try {

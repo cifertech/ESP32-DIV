@@ -1,0 +1,11 @@
+{
+  "_comment": "Single source of truth for which GitHub repository this fork's site, tools and docs describe. Change owner/repo here and every link, API call and download follows. Set upstream to the project this fork derives from; the site shows it as attribution.",
+  "owner": "deoviron3d",
+  "repo": "ESP32-DIV",
+  "branch": "main",
+  "site": "https://deoviron3d.github.io/ESP32-DIV/",
+  "upstream": {
+    "owner": "cifertech",
+    "repo": "ESP32-DIV"
+  }
+}

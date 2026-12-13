@@ -95,6 +95,9 @@ jobs:
       - name: Firmware source resolution
         run: node tests/js/firmware_source_test.mjs
 
+      - name: Fork configuration
+        run: node tests/js/fork_config_test.mjs
+
   all-green:
     name: All host checks
     needs: [cpp-helpers, python-tools, llm-integration, previews]

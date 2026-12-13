@@ -195,6 +195,9 @@ const PAGE = "https://deoviron3d.github.io/ESP32-DIV/";
     return new Response("{}", { status: 404 });
   });
 
+  const cfgMod = await import(`${ROOT}docs/fork-config.js`);
+  define("ForkConfig", cfgMod.default ?? saved.ForkConfig);
+  define("window", Object.assign(globalThis.window, { ForkConfig: globalThis.ForkConfig }));
   const mod = await import(`${ROOT}docs/firmware-source.js`);
   define("FirmwareSource", mod.default ?? saved.FirmwareSource);
   await import(`${ROOT}docs/main.js`);
