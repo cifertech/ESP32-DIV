@@ -83,6 +83,11 @@ jobs:
       # patterns, so the tag must keep that hyphenated shape.
       - name: Name assets for the desktop flasher
         id: name
+        env:
+          # Required: without it `gh release view` fails, and a failed lookup
+          # silently means "no existing release", which would overwrite a
+          # published tag whose downloads are already cached.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           version=$(grep -oP '#define\s+ESP32DIV_VERSION\s+"\K[^"]+' ESP32-DIV/shared.h | sed 's/^v//')
@@ -91,8 +96,20 @@ jobs:
           # A rebuild of an already-released version must not overwrite it:
           # downloads are cached, and two different binaries under one tag is
           # how a "latest" download quietly becomes the wrong firmware.
-          if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          set +e
+          out=$(gh release view "$tag" --repo "${{ github.repository }}" 2>&1)
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
             tag="v${version}-build.${sha:0:7}"
+            echo "tag $tag already exists; publishing as $tag"
+          elif echo "$out" | grep -qiE 'not found|release not found'; then
+            echo "tag v${version} is free"
+          else
+            # Auth or network trouble. Guessing here risks overwriting a
+            # published release, so stop and say why.
+            echo "::error::Could not determine whether v${version} exists: $out"
+            exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
