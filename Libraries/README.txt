@@ -24,6 +24,14 @@ Dependancies can either be installed directly via the Arduino IDE app's Library 
   Windows: ~\<YourUsername>\Documents\Arduino\libraries\
   Linux:   ~/Arduino/libraries/
 
+
+Before compiling, you must copy the target display profile from Libraries/ into your TFT_eSPI library root directory as User_Setup.h:
+
+For ESP32-DIV V2: Copy `Libraries/User_Setup v2.h` → `Arduino/libraries/TFT_eSPI/User_Setup.h`
+For ESP32-DIV V1: Copy `Libraries/User_Setup v1.h` → `Arduino/libraries/TFT_eSPI/User_Setup.h`
+For CYD (ESP32-2432S028R): Copy `Libraries/User_Setup cyd.h` → `Arduino/libraries/TFT_eSPI/User_Setup.h`
+
+
 Place `platform.txt` into the correct directory depending on your OS and the board version installed, when prompted, replace the original file with the new one:
 MacOS:		~/Library/Arduino15/packages/esp32/hardware/esp32/2.0.1X/
 Windows:	%LOCALAPPDATA%\Local\Arduino15\packages\esp21\hardware\esp32\2.0.1X\
