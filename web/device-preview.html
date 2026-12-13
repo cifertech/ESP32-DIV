@@ -421,6 +421,54 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .karma-btn:hover { filter: brightness(1.15); }
 .karma-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 
+/* ── Fox Hunt ───────────────────────────────────────────────────────
+ * Matches FoxHuntScreen.cpp: target, a large signal readout with bars, the
+ * trend arrow, and a channel/hits/best footer. The trend is the only
+ * directional information the device can offer (one antenna, no bearing),
+ * so it is the largest element after the number itself. */
+.feature-panels.foxhunt { display: flex; flex-direction: column; gap: 4px; }
+
+.fox-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: #7f8ea8;
+}
+.feature-panels.foxhunt .fox-live { color: #7f8ea8; }
+
+.fox-block { display: flex; flex-direction: column; gap: 1px; }
+.fox-label { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); }
+.fox-mac { font-size: 9px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
+
+.fox-readout { display: flex; align-items: flex-end; gap: 4px; margin-top: 1px; }
+.fox-dbm { font-size: 26px; font-weight: 700; line-height: 1; color: var(--screen-fg); }
+.fox-dbm.close { color: var(--accent); }
+.fox-unit { font-size: 7px; color: var(--muted); padding-bottom: 3px; }
+
+.fox-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; margin-left: auto; padding-bottom: 2px; }
+.fox-bars i { display: block; width: 4px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.fox-bars i.lit { background: var(--accent); opacity: 1; }
+
+.fox-trend {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.fox-trend.trend-warmer { color: var(--accent); }
+.fox-trend.trend-colder { color: #ffb020; }
+.fox-trend.trend-same { color: var(--screen-fg); }
+
+.fox-footer { display: flex; gap: 6px; font-size: 7px; color: var(--muted); }
+.fox-stat { white-space: nowrap; }
+
+.fox-close-note {
+  align-self: flex-start; font-size: 8px; font-weight: 700; letter-spacing: 0.1em;
+  color: var(--accent); border: 1px solid var(--accent); border-radius: 2px;
+  padding: 1px 5px;
+}
+
+.fox-note { margin-top: auto; padding-top: 3px; border-top: 1px solid var(--line); }
+.fox-note-line { font-size: 6px; line-height: 1.4; color: var(--muted); }
+.fox-note-line.dim { color: #5a6478; }
+
 </style>
 </head>
 <body>
@@ -502,7 +550,7 @@ const MAIN_MENU = [
   { label: 'About', icon: 'question' },
 ];
 
-/* WiFi submenu is paged: 8 items, then 3. */
+/* WiFi submenu is paged: 8 items, then 4. */
 const WIFI_PAGES = [
   [
     'Packet Monitor',
@@ -514,7 +562,7 @@ const WIFI_PAGES = [
     'Captive Portal',
     'Hidden SSID Revealer',
   ],
-  ['WPS Scanner', 'ARP Scanner', 'Karma Attack'],
+  ['WPS Scanner', 'ARP Scanner', 'Karma Attack', 'Fox Hunt'],
 ];
 
 const BLUETOOTH_PAGES = [
@@ -748,6 +796,174 @@ function createWifiDashboard() {
 
 window.SPECTRA_WIFI_DASHBOARD = { createWifiDashboard };
 
+
+/* inlined from web/device/fox-hunt.js */
+/* Live Fox Hunt screen — a running simulation of ESP32-DIV/FoxHuntScreen.cpp.
+ *
+ * The firmware locks onto one MAC, hops channels, and shows how strong that
+ * target is plus whether the operator is walking toward it or away. Fox Hunt
+ * is the one screen where the number *is* the feature, so a static "not
+ * simulated" placeholder hides the whole point of it.
+ *
+ * What this is: a scripted walk toward a transmitter. RSSI rises, wobbles a
+ * little, and the trend arrow follows the firmware's own rule (a 3 dB change
+ * is a real move; less than that is noise). The bars and the "VERY CLOSE"
+ * line come from the same thresholds as FoxHunt.h.
+ *
+ * What this is not: a measurement. Nothing is received, no radio exists here,
+ * and the MAC is a documentation address (RFC 7042 uses 00:00:5E:00:53:xx).
+ * The walk is deterministic so a reload tells the same story.
+ */
+
+/**
+ * A MAC that cannot belong to real hardware. RFC 7042 reserves
+ * 00:00:5E:00:53:00/48 for documentation and examples.
+ */
+const TARGET_MAC = "00:00:5E:00:53:AA";
+
+/** Mirrors foxhunt::kTrendHysteresisDb in ESP32-DIV/FoxHunt.h. */
+const TREND_HYSTERESIS_DB = 3;
+
+/** Mirrors foxhunt::rssiBars. Kept as one function so the preview and the
+ * tests cannot disagree about where a bar changes. */
+function rssiBars(rssi) {
+  if (rssi === 0) return 0;
+  if (rssi <= -90) return 0;
+  if (rssi <= -80) return 1;
+  if (rssi <= -70) return 2;
+  if (rssi <= -60) return 3;
+  return 4;
+}
+
+/** Mirrors foxhunt::isClose. */
+function isClose(rssi) {
+  return rssi >= -55;
+}
+
+/** Mirrors foxhunt::trendFrom, including the "nothing seen yet" case. */
+function trendFrom(previous, current) {
+  if (previous === 0 || current === 0) return "cold";
+  const diff = current - previous;
+  if (diff >= TREND_HYSTERESIS_DB) return "warmer";
+  if (diff <= -TREND_HYSTERESIS_DB) return "colder";
+  return "same";
+}
+
+/* The walk: starts far away, ends close. Hand-written rather than random so
+ * the trend is always legible and the story always finishes. Values in dBm. */
+const WALK = [
+  -88, -84, -80, -81, -75, -70, -71, -66, -61, -63,
+  -58, -55, -56, -50, -46, -47, -42, -38, -35, -31,
+];
+
+/** Channels the firmware hops while hunting (2.4 GHz 1..13). */
+const HUNT_CHANNELS = 13;
+
+function createFoxHunt() {
+  let started = false;
+  let step = 0;
+  let channel = 1;
+  let best = -127;
+  let hits = 0;
+  let previous = 0;
+
+  /** Current reading, or null when nothing has been heard yet. */
+  function rssi() {
+    if (!started || step === 0) return null;
+    return WALK[Math.min(step - 1, WALK.length - 1)];
+  }
+
+  function advance() {
+    step++;
+    const value = WALK[Math.min(step - 1, WALK.length - 1)];
+
+    // A frame from the target was heard, so the hit counter moves.
+    hits += 1;
+    if (value > best) best = value;
+
+    // The firmware hops every 250 ms while hunting.
+    channel = channel >= HUNT_CHANNELS ? 1 : channel + 1;
+
+    const trend = trendFrom(previous === 0 ? 0 : previous, value);
+    previous = value;
+    return trend;
+  }
+
+  return {
+    get started() {
+      return started;
+    },
+    get targetMac() {
+      return TARGET_MAC;
+    },
+    get rssi() {
+      return rssi();
+    },
+    get bars() {
+      const r = rssi();
+      return r === null ? 0 : rssiBars(r);
+    },
+    get best() {
+      return best === -127 ? null : best;
+    },
+    get hits() {
+      return hits;
+    },
+    get channel() {
+      return channel;
+    },
+    get trend() {
+      const r = rssi();
+      if (r === null) return "searching";
+      // Compare with the previous reading, which is what the screen shows.
+      const prevIndex = step - 2;
+      if (prevIndex < 0) return "same";
+      return trendFrom(WALK[prevIndex], r);
+    },
+    get close() {
+      const r = rssi();
+      return r !== null && isClose(r);
+    },
+    get done() {
+      return started && step >= WALK.length;
+    },
+    /** One screen refresh. Returns the trend so the caller can log it. */
+    step() {
+      if (!started) return "cold";
+      if (step >= WALK.length) return this.trend;
+      return advance();
+    },
+    start() {
+      if (started) {
+        started = false;
+        step = 0;
+        channel = 1;
+        best = -127;
+        hits = 0;
+        previous = 0;
+        return;
+      }
+      started = true;
+      step = 0;
+      channel = 1;
+      best = -127;
+      hits = 0;
+      previous = 0;
+      advance(); // first reading arrives immediately
+    },
+    reset() {
+      started = false;
+      step = 0;
+      channel = 1;
+      best = -127;
+      hits = 0;
+      previous = 0;
+    },
+  };
+}
+
+window.SPECTRA_FOX_HUNT = { createFoxHunt };
+
 </script>
 <script>
 /* device.js — browser-only visual approximation of the ESP32-DIV V2 UI.
@@ -778,6 +994,33 @@ function startDashboardTimer() {
     dashboard.step();
     if (state.feature === 'Karma Attack') render();
   }, 1200);
+}
+
+/* Fox Hunt advances faster than Karma because the firmware redraws it every
+ * 200 ms and hops channels every 250 ms; a slower tick would hide the trend. */
+const { createFoxHunt } = window.SPECTRA_FOX_HUNT;
+const hunt = createFoxHunt();
+let huntTimer = null;
+
+function stopHuntTimer() {
+  if (huntTimer !== null) {
+    clearInterval(huntTimer);
+    huntTimer = null;
+  }
+}
+
+function startHuntTimer() {
+  stopHuntTimer();
+  huntTimer = setInterval(() => {
+    hunt.step();
+    if (state.feature === 'Fox Hunt') render();
+  }, 700);
+}
+
+/* Both live screens are driven by timers; only one can be visible. */
+function stopDatabaseTimers() {
+  stopDashboardTimer();
+  stopHuntTimer();
 }
 
 const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS } =
@@ -1004,12 +1247,14 @@ function openFeature(name) {
   state.feature = name;
   state.selected = 0;
   state.items = [];
-  // The Karma screen is the one feature with a running simulation behind it.
+  // Two features have a running simulation behind them.
+  stopDatabaseTimers();
   if (name === 'Karma Attack') {
     dashboard.reset();
     startDashboardTimer();
-  } else {
-    stopDashboardTimer();
+  } else if (name === 'Fox Hunt') {
+    hunt.reset();
+    startHuntTimer();
   }
   render();
 }
@@ -1072,6 +1317,10 @@ function renderFeature() {
 
   if (state.feature === 'Karma Attack') {
     return renderKarma(panel);
+  }
+
+  if (state.feature === 'Fox Hunt') {
+    return renderFoxHunt(panel);
   }
 
   if (state.feature === 'Touch Calibrate') {
@@ -1170,6 +1419,92 @@ function renderKarma(panel) {
   });
   controls.append(toggle, add);
   panel.append(controls);
+
+  const back = el('div', 'feature-back', '\u25c0 Back');
+  click(back, () => goBack());
+  panel.append(back);
+  return panel;
+}
+
+/* The live Fox Hunt screen, laid out like FoxHuntScreen.cpp.
+ *
+ * TARGET (the MAC), a big SIGNAL readout with bars, the trend arrow, and the
+ * channel/hits/best footer. The firmware cannot give a bearing -- one antenna
+ * -- so the trend is the only directional information, and it is shown the
+ * same way here: an arrow and a word, not a compass.
+ */
+function renderFoxHunt(panel) {
+  const d = hunt;
+  const rssi = d.rssi;
+  const trendWord = {
+    warmer: 'WARMER >>',
+    colder: '<< COLDER',
+    same: 'HOLDING',
+    searching: 'SEARCHING',
+    cold: 'SEARCHING',
+  }[d.trend] || 'SEARCHING';
+
+  panel.classList.add('foxhunt');
+  panel.append(el('div', 'fox-live', d.started ? 'HUNTING' : 'IDLE'));
+
+  const target = el('div', 'fox-block');
+  target.append(el('div', 'fox-label', 'TARGET'));
+  target.append(el('div', 'fox-mac', d.targetMac));
+  panel.append(target);
+
+  const signal = el('div', 'fox-block');
+  signal.append(el('div', 'fox-label', 'SIGNAL'));
+
+  const readout = el('div', 'fox-readout');
+  const value = el('span', 'fox-dbm', rssi === null ? '--' : String(rssi));
+  if (rssi !== null && d.close) value.classList.add('close');
+  readout.append(value);
+  if (rssi !== null) readout.append(el('span', 'fox-unit', 'dBm'));
+
+  const bars = el('span', 'fox-bars');
+  for (let i = 0; i < 4; i++) {
+    const b = el('i', i < d.bars ? 'lit' : '');
+    b.style.height = `${(i + 1) * 4}px`;
+    bars.append(b);
+  }
+  readout.append(bars);
+  signal.append(readout);
+  panel.append(signal);
+
+  panel.append(el('div', `fox-trend trend-${d.trend}`, trendWord));
+
+  const footer = el('div', 'fox-footer');
+  footer.append(el('span', 'fox-stat', `ch ${d.channel}`));
+  footer.append(el('span', 'fox-stat', `hits ${d.hits}`));
+  footer.append(
+    el('span', 'fox-stat', d.best === null ? 'best --' : `best ${d.best} dBm`),
+  );
+  panel.append(footer);
+
+  if (d.close) panel.append(el('div', 'fox-close-note', 'VERY CLOSE'));
+
+  const controls = el('div', 'karma-controls');
+  const toggle = el(
+    'button',
+    d.started ? 'karma-btn stop' : 'karma-btn',
+    d.started ? 'Stop' : 'Start',
+  );
+  toggle.type = 'button';
+  click(toggle, () => {
+    d.start();
+    render();
+  });
+  controls.append(toggle);
+  panel.append(controls);
+
+  const note = el('div', 'fox-note');
+  note.append(
+    el('div', 'fox-note-line', 'Simulated walk toward the target.'),
+  );
+  note.append(
+    el('div', 'fox-note-line dim', 'No radio. MAC is RFC 7042 documentation.'),
+  );
+  panel.append(note);
 
   const back = el('div', 'feature-back', '\u25c0 Back');
   click(back, () => goBack());

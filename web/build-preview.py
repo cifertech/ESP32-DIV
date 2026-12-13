@@ -51,6 +51,23 @@ def inline_dashboard() -> str:
     )
 
 
+def inline_fox_hunt() -> str:
+    """Inline fox-hunt.js and expose its factory on the shared global.
+
+    Same reasoning as inline_dashboard(): the offline build has no module
+    loader. The helper functions are exported for the host test, so the
+    `export ` keyword is stripped rather than rewritten.
+    """
+    source = (DEVICE / "fox-hunt.js").read_text(encoding="utf-8")
+    source = source.replace("export function ", "function ")
+    source = source.replace("export const ", "const ")
+    return (
+        "\n/* inlined from web/device/fox-hunt.js */\n"
+        + source
+        + "\nwindow.SPECTRA_FOX_HUNT = { createFoxHunt };\n"
+    )
+
+
 def inline_app() -> str:
     source = (DEVICE / "device.js").read_text(encoding="utf-8")
     # Drop the ES-module imports; the data and the dashboard are inlined.
@@ -60,10 +77,18 @@ def inline_app() -> str:
     source = re.sub(
         r"^import \{[^}]*\} from '\./wifi-dashboard\.js';\n", "", source, flags=re.M
     )
+    source = re.sub(
+        r"^import \{[^}]*\} from '\./fox-hunt\.js';\n", "", source, flags=re.M
+    )
     source = source.replace(
         "const dashboard = createWifiDashboard();",
         "const { createWifiDashboard } = window.SPECTRA_WIFI_DASHBOARD;\n"
         "const dashboard = createWifiDashboard();",
+    )
+    source = source.replace(
+        "const hunt = createFoxHunt();",
+        "const { createFoxHunt } = window.SPECTRA_FOX_HUNT;\n"
+        "const hunt = createFoxHunt();",
     )
     source = source.replace(
         "const BOOT_STEPS",
@@ -79,6 +104,7 @@ def build() -> str:
     css = (DEVICE / "device.css").read_text(encoding="utf-8")
     menu = inline_menu()
     dashboard = inline_dashboard()
+    fox = inline_fox_hunt()
     app = inline_app()
 
     return f"""<!DOCTYPE html>
@@ -149,6 +175,7 @@ def build() -> str:
 </script>
 <script>
 {dashboard}
+{fox}
 </script>
 <script>
 {app}
