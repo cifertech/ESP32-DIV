@@ -173,13 +173,15 @@ const char *gps_submenu_items[gps_NUM_SUBMENU_ITEMS] = {
     "Satellite Scanner",
     "Back to Main Menu"};
 
-const int ir_NUM_SUBMENU_ITEMS = 6;
+const int ir_NUM_SUBMENU_ITEMS = 8;
 const char *ir_submenu_items[ir_NUM_SUBMENU_ITEMS] = {
     "Record",
     "Saved Profile",
     "Universal Controller",
     "Flipper Raw Import",
     "Macro Sequencer",
+    "TV-B-Gone",
+    "IR Brute Force",
     "Back to Main Menu"};
 
 const int about_NUM_SUBMENU_ITEMS = 1;
@@ -311,6 +313,8 @@ const unsigned char *ir_submenu_icons[ir_NUM_SUBMENU_ITEMS] = {
     bitmap_icon_remote_control,
     bitmap_icon_sdcard,
     bitmap_icon_list,
+    bitmap_icon_remote_control,
+    bitmap_icon_key,
     bitmap_icon_go_back
 };
 
@@ -4232,6 +4236,48 @@ void handleOtherSubmenuButtons() {
                     displaySubmenu();
                     delay(200);
                 }
+            } else if (current_submenu_index == 6) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRBruteForce::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRBruteForce::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRBruteForce::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 5) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRTvPowerSweep::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRTvPowerSweep::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRTvPowerSweep::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
             } else if (current_submenu_index == 4) {
                 in_sub_menu = true;
                 feature_active = true;
@@ -4481,6 +4527,48 @@ void handleOtherSubmenuButtons() {
                     displaySubmenu();
                     delay(200);
                 }
+            } else if (current_submenu_index == 6) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRBruteForce::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRBruteForce::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRBruteForce::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 5) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRTvPowerSweep::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRTvPowerSweep::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRTvPowerSweep::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
             } else if (current_submenu_index == 4) {
                 in_sub_menu = true;
                 feature_active = true;

@@ -11,6 +11,7 @@
 #include "FlipperIR.h"
 #include "IrTiming.h"
 #include "IrMacro.h"
+#include "TvCodes.h"
 #include "ir.h"
 #include "Touchscreen.h"
 #include "icon.h"
@@ -2080,6 +2081,111 @@ void loop() {
 }
 
 }
+
+// Candidate TV-code sweep. The operator explicitly starts transmission.
+// NEC address/command sweep uses IRremoteESP8266's encodeNEC/sendNEC API.
+namespace IRBruteForce {
+static IRsend sender(IR_TX_PIN);
+static uint8_t address;
+static uint16_t nextCommand;
+static bool running;
+static uint32_t sentAt;
+static void draw(const char* status) {
+  irClearBody(FEATURE_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, FEATURE_BG);
+  tft.setCursor(10,40); tft.print("IR Brute Force - NEC");
+  tft.setCursor(10,70); tft.print(status);
+  tft.setCursor(10,100); tft.printf("Address: 0x%02X", (unsigned)address);
+  tft.setCursor(10,125);
+  if (nextCommand) tft.printf("Last command: 0x%02X", (unsigned)(nextCommand-1));
+  else tft.print("Last command: --");
+  tft.setTextFont(1);
+  tft.setCursor(10,160); tft.print("0-255 commands at one address");
+  tft.setCursor(10,178); tft.print("Commands may change settings.");
+  tft.setCursor(10,196); tft.print("Only test authorized equipment.");
+  setTouchNavLabels("Addr-", running ? "Stop" : "Start", "Exit", nullptr, "Addr+");
+  redrawTouchButtonBar();
+}
+void setup() {
+  address = 0; nextCommand = 0; running = false; sentAt = 0;
+  sender.begin(); draw("Choose address, then Start");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT) && !running) {
+    --address; nextCommand = 0; draw("Choose address, then Start");
+  }
+  if (isButtonPressedEdge(BTN_RIGHT) && !running) {
+    ++address; nextCommand = 0; draw("Choose address, then Start");
+  }
+  if (isButtonPressedEdge(BTN_DOWN)) {
+    if (running) { running = false; draw("Stopped"); }
+    else { nextCommand = 0; running = true; sentAt = millis() - 350; draw("Sending..."); }
+  }
+  if (running && (uint32_t)(millis() - sentAt) >= 350) {
+    sender.sendNEC(sender.encodeNEC(address, nextCommand), 32);
+    sentAt = millis(); ++nextCommand;
+    if (nextCommand == 256) { running = false; draw("Complete"); }
+    else draw("Sending...");
+  }
+  delay(20);
+}
+void exit() { running = false; }
+} // namespace IRBruteForce
+
+namespace IRTvPowerSweep {
+static IRsend sender(IR_TX_PIN);
+static size_t next;
+static bool running;
+static uint32_t sentAt;
+static void draw(const char* status) {
+  irClearBody(FEATURE_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, FEATURE_BG);
+  tft.setCursor(10,40); tft.print("TV-B-Gone (limited)");
+  tft.setCursor(10,70); tft.print(status);
+  tft.setCursor(10,100); tft.printf("Code %u / %u", (unsigned)next, (unsigned)tv_codes::count);
+  if (next && next <= tv_codes::count) {
+    tft.setCursor(10,125); tft.print(tv_codes::codes[next-1].label);
+  }
+  tft.setTextFont(1);
+  tft.setCursor(10,160); tft.print("Codes may trigger other actions.");
+  tft.setCursor(10,178); tft.print("Only test authorized equipment.");
+  setTouchNavLabels("Stop", nullptr, "Exit", nullptr, "Start");
+  redrawTouchButtonBar();
+}
+void setup() {
+  next = 0; running = false; sentAt = 0;
+  sender.begin();
+  draw("Press Start to transmit");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT) && running) {
+    running = false; draw("Stopped");
+  }
+  if (isButtonPressedEdge(BTN_RIGHT) && !running) {
+    next = 0; running = true; sentAt = millis() - 400; draw("Sending...");
+  }
+  if (running && (uint32_t)(millis() - sentAt) >= 400) {
+    const tv_codes::Code& c = tv_codes::codes[next];
+    switch (c.protocol) {
+      case tv_codes::Protocol::NEC: sender.sendNEC(c.value, c.bits); break;
+      case tv_codes::Protocol::Samsung: sender.sendSAMSUNG(c.value, c.bits); break;
+      case tv_codes::Protocol::Sony: sender.sendSony(c.value, c.bits); break;
+    }
+    sentAt = millis();
+    ++next;
+    if (next == tv_codes::count) { running = false; draw("Complete"); }
+    else draw("Sending...");
+  }
+  delay(20);
+}
+void exit() { running = false; }
+} // namespace IRTvPowerSweep
 
 namespace IRMacroSequencer {
 static ir_macro::Step steps[ir_macro::kMaxSteps];

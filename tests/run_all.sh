@@ -25,6 +25,8 @@ run "Device Info screen (host stubs)" python3 tests/firmware_logic/device_info_t
 run "Tools section screens (host stubs)" python3 tests/firmware_logic/tools_section_test.py
 run "Flipper IR importer (mock SD)" python3 tests/firmware_logic/flipper_import_test.py
 run "IR macro sequencer (mock SD)" python3 tests/firmware_logic/ir_macro_test.py
+run "TV-B-Gone sweep (mock IR)" python3 tests/firmware_logic/tv_power_test.py
+run "IR brute force (mock IR)" python3 tests/firmware_logic/ir_brute_test.py
 run "Beacon Cloner (mock BLE)" python3 tests/firmware_logic/beacon_cloner_test.py
 run "Open Drone ID beacon decoder" ./tests/run_remoteid.sh
 run "Test build sites agree (sanitizer drift)" python3 tools/check_test_build_sites.py

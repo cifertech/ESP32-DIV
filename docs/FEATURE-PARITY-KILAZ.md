@@ -15,8 +15,8 @@ questionable legality in a competition setting.
 | | Count |
 |---|---|
 | Features KILAZ lists | 87 |
-| Menu-name matches (including approximate mappings) | 42 |
-| **No menu-name match** | **45** |
+| Menu-name matches (including approximate mappings) | 44 |
+| **No menu-name match** | **43** |
 | Listed by KILAZ but not physically possible as described | 3 |
 
 These are **name-based screening counts, not verified feature parity**. A match
@@ -125,8 +125,13 @@ preserved. It reports imported, skipped and error counts. It is not a complete
 Flipper `.ir` implementation; target hardware and timing fidelity still require
 validation.
 
-TV-B-Gone code tables, a preloaded HVAC controller and IR brute force remain
-unimplemented. **Macro Sequencer** reads `/ir/macro.txt`, preflights up to
+**TV-B-Gone** now cycles 54 NEC, Samsung, and Sony candidate codes adapted
+from the MIT-licensed SkidBGone repository. They are not verified to work as
+power commands on every model, and this is not the hundreds-of-brands library
+claimed by KILAZ. **IR Brute Force** sweeps 256 NEC commands for a selected
+8-bit address, using the IRremoteESP8266 encoder; other protocols and extended
+addresses are not covered. Both require an explicit start and can be stopped.
+A preloaded HVAC controller remains unimplemented. **Macro Sequencer** reads `/ir/macro.txt`, preflights up to
 16 saved captures, and runs them with per-step delays. It cannot edit macros
 on-device; Left cancels between transmissions, not during a blocking IR frame. The existing universal remote is
 profile-driven; it does not imply those libraries are present.
