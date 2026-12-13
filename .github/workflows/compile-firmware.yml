@@ -134,8 +134,13 @@ jobs:
       - name: Build ${{ matrix.profile.name }}
         run: |
           set +e
+          # --libraries is required. Arduino-cli does NOT discover a
+          # libraries/ folder inside the sketch the way the IDE does; without
+          # this the build fails immediately on the first #include with
+          # "fatal error: PCF8574.h: No such file or directory".
           arduino-cli compile \
             --fqbn "${{ matrix.profile.fqbn }}" \
+            --libraries ESP32-DIV/libraries \
             --warnings default \
             --build-property "compiler.cpp.extra_flags=-D${{ matrix.profile.flag }}" \
             ESP32-DIV 2>&1 | tee compile.log

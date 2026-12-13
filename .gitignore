@@ -1,21 +1,18 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-
-# LLM red-team generated artifacts (session logs and reports)
-integrations/llm-redteam/data/
-
-# Host test binaries
-/tmp/spectra_tests
-/tmp/spectra_survey_tests
-
-# Editor / OS
-.DS_Store
-.vscode/
-*.swp
 
 # Created by .github/workflows/compile-firmware.yml when it clones pinned libs
+# Editor / OS
+# Host test binaries
+# LLM red-team generated artifacts (session logs and reports)
+# Python
+*.py[cod]
+*.swp
+.DS_Store
+.venv/
+.vscode/
+/tmp/spectra_survey_tests
+/tmp/spectra_tests
 ESP32-DIV/libraries/
+__pycache__/
 compile.log
+integrations/llm-redteam/data/
+venv/
