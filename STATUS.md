@@ -130,3 +130,31 @@ Pull request:** https://github.com/deoviron3d/SPECTRA/pull/1
 - LLM integration setup: `integrations/llm-redteam/INTEGRATION.md`
 
 - Full exact change list: `git diff --stat 359139f4162bde337f8e6501bf93fa20541fd401..4df08cb` and `git diff 359139f4162bde337f8e6501bf93fa20541fd401..4df08cb`
+
+---
+
+## Fork ownership — completed 2026-12-13
+
+Everything the site and tools do now runs from `deoviron3d/ESP32-DIV`.
+
+- **Identity** lives in `fork.json` (Python, tests) and `docs/fork-config.js`
+  (browser). A test fails if the two disagree.
+- **Site**: 14 repository links and 8 wiki links resolve to this fork, each with
+  a static fallback. One footer link attributes the original project; a test
+  asserts that this is the only upstream URL on the page.
+- **Downloads**: `flash_div.py` reads its repository from `fork.json`. The
+  committed upstream binaries were deleted; nothing in git is flashable.
+- **Releases**: `release-firmware.yml` publishes the images the deploy builds,
+  re-verifying them first. Verified live — `v1.7.2` and `v1.7.2-build.66a0f87`,
+  three assets each, and the desktop flasher resolves them.
+- **Wiki**: 8 pages are written in `wiki/`. **Publishing is the one step that
+  cannot be automated**: GitHub creates `<repo>.wiki.git` on the first page
+  saved in the web UI and exposes no API for it. Create one page at
+  https://github.com/deoviron3d/ESP32-DIV/wiki, then run:
+
+      ./tools/publish_wiki.sh
+
+  The script checks first and prints these instructions instead of failing.
+
+Still true: no hardware has run this firmware. Version labels and release notes
+say so.
