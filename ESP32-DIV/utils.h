@@ -82,6 +82,10 @@ void setTouchNavLabels(const char* left, const char* down, const char* center,
                        const char* up, const char* right);
 bool initPcf8574Buttons();
 uint8_t getPcf8574Address();
+/** Pins the PCF8574 was found on. False when it was never found, in which case
+ *  sda/scl are untouched. Other I2C devices should use these so they share the
+ *  bus the expander actually answered on. */
+bool getPcf8574Pins(int8_t& sda, int8_t& scl);
 void sdSpiInit();
 bool sdMountChipSelect(uint8_t cs);
 

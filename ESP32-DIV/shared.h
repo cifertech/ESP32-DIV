@@ -156,6 +156,28 @@ static const uint8_t OBF_WB[]   = {75, 97, 110, 109, 122, 92, 109, 107, 96, 38, 
 #error "Unknown board: define BOARD_ESP32_DIV_V2, BOARD_ESP32_DIV_V1, or BOARD_CYD"
 #endif
 
+/* Candidate expander pin pairs, tried in order. {-1,-1} terminates the list;
+ * I2cBus.cpp appends the core default pair if it is not already present, so a
+ * board that lists one pair still falls back to the default bus.
+ *
+ * Some V2 boards wire the PCF8574 to GPIO 8/9 rather than the core default;
+ * listing both is what makes those boards' buttons work at all, because an
+ * address scan on the wrong pins finds nothing no matter how far it scans.
+ *
+ * To pin the bus exactly, define PCF8574_I2C_SDA and PCF8574_I2C_SCL: that
+ * pair is then used alone and nothing is scanned.
+ */
+#if defined(BOARD_ESP32_DIV_V2)
+static const int16_t kPcf8574CandidatesV2[][2] = {{8, 9}, {-1, -1}};
+#define PCF8574_CANDIDATE_PINS kPcf8574CandidatesV2
+#elif defined(BOARD_ESP32_DIV_V1)
+static const int16_t kPcf8574CandidatesV1[][2] = {{-1, -1}};
+#define PCF8574_CANDIDATE_PINS kPcf8574CandidatesV1
+#elif defined(BOARD_CYD)
+static const int16_t kPcf8574CandidatesCyd[][2] = {{-1, -1}};
+#define PCF8574_CANDIDATE_PINS kPcf8574CandidatesCyd
+#endif
+
 /* v1 ESP32 has less internal DRAM for static buffers; v2/S3 keeps full sizes. */
 #if BOARD_HAS_ESP32S3
 #define ESP32DIV_FFT_SAMPLES       256

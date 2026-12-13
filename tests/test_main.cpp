@@ -13,6 +13,8 @@
 #include "Battery.h"
 #include "BleDisplay.h"
 #include "FoxHunt.h"
+#include "shared.h"   // board selection: BOARD_ESP32_DIV_V2 etc.
+#include "I2cBus.h"
 #include "TouchMap.h"
 #include "WifiHelpers.h"
 
@@ -252,6 +254,55 @@ static void testFoxHunt() {
   CHECK(!foxhunt::isClose(-60));
 }
 
+// ── I2CBus ─────────────────────────────────────────────────────────────
+// Board revisions move the PCF8574 expander between pin pairs. Wire.begin()
+// with no arguments uses the core default, and an address scan then runs on
+// that bus -- so an expander on other pins is invisible however long the scan
+// is. These checks pin the resolution order that makes the scan meaningful.
+static void testI2cBus() {
+  i2cbus::PinPair pairs[PCF8574_MAX_CANDIDATES];
+  const uint8_t n = i2cbus::candidatePins(pairs);
+
+  CHECK(n >= 1);
+  CHECK(n <= PCF8574_MAX_CANDIDATES);
+  CHECK_EQ(i2cbus::candidateCount(), n);
+
+  // At least one candidate must be the core default, so a board with no
+  // declared pairs (and every board whose expander is on the default pins)
+  // still gets a bus. Without this, "fixing pins" would break working boards.
+  bool haveDefault = false;
+  for (uint8_t i = 0; i < n; i++) {
+    if (pairs[i].sda == i2cbus::kUnsetPin && pairs[i].scl == i2cbus::kUnsetPin) {
+      haveDefault = true;
+    }
+  }
+  CHECK(haveDefault);
+
+  // No duplicate pairs: each repeat costs a timeout and logs the same failure
+  // twice, which reads as two broken buses.
+  for (uint8_t i = 0; i < n; i++) {
+    for (uint8_t j = i + 1; j < n; j++) {
+      CHECK(!i2cbus::samePair(pairs[i], pairs[j]));
+    }
+  }
+
+  // V2 declares 8/9 first (the V2.1 wiring) and falls back to the default.
+  // This is the actual regression the change exists to prevent: on V2 the
+  // first candidate must be 8/9, and the default must still be present.
+#if defined(BOARD_ESP32_DIV_V2)
+  CHECK(n >= 2);
+  CHECK_EQ(pairs[0].sda, 8);
+  CHECK_EQ(pairs[0].scl, 9);
+#endif
+
+  CHECK(i2cbus::shouldStopScan(true));
+  CHECK(!i2cbus::shouldStopScan(false));
+
+  CHECK(i2cbus::samePair({8, 9}, {8, 9}));
+  CHECK(!i2cbus::samePair({8, 9}, {9, 8}));
+  CHECK(!i2cbus::samePair({8, 9}, {-1, -1}));
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
@@ -259,6 +310,7 @@ int main() {
   testBleDisplay();
   testWifiHelpers();
   testFoxHunt();
+  testI2cBus();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

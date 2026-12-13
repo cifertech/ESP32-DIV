@@ -8,6 +8,7 @@
 #include "TouchMap.h"
 #include "Battery.h"
 #include "FuelGauge.h"
+#include "I2cBus.h"
 #include "config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -511,9 +512,16 @@ static float readFuelGaugeVoltage() {
   if (!s_ip5306Probed) {
     s_ip5306Probed = true;
     // The gauge may be read before initPcf8574Buttons() has started the I2C
-    // bus (and on boards that have no PCF8574 at all). begin() is idempotent
-    // on the ESP32 core when the pins match, so calling it here is safe.
-    Wire.begin();
+    // bus (and on boards that have no PCF8574 at all). If the expander was
+    // already found, use the bus it answered on: opening the core default
+    // instead would put the gauge on a different pair and silently read
+    // nothing on boards that moved the expander.
+    int8_t sda = 0, scl = 0;
+    if (getPcf8574Pins(sda, scl)) {
+      Wire.begin(sda, scl);
+    } else {
+      Wire.begin();
+    }
     Wire.setTimeOut(50);
     Wire.beginTransmission(kIp5306I2cAddr);
     s_ip5306Present = (Wire.endTransmission() == 0);
@@ -903,46 +911,92 @@ void updateStatusBar() {
 
 #if HAS_PCF8574_BUTTONS
 static uint8_t s_pcf8574Addr = 0;
+/* Pins the expander was actually found on, so other I2C devices on the same
+ * bus (the IP5306 fuel gauge) open the bus the same way instead of guessing. */
+static int8_t s_pcf8574Sda = i2cbus::kUnsetPin;
+static int8_t s_pcf8574Scl = i2cbus::kUnsetPin;
 
 uint8_t getPcf8574Address() {
   return s_pcf8574Addr;
 }
 
-bool initPcf8574Buttons() {
-  // Prevent I2C bus hangs (no ACK / missing pull-ups) from tripping the task WDT
-  // and rebooting right after the intro on classic ESP32.
-  Wire.begin();
-  Wire.setTimeOut(50);
+bool getPcf8574Pins(int8_t& sda, int8_t& scl) {
+  if (s_pcf8574Sda == i2cbus::kUnsetPin) return false;
+  sda = s_pcf8574Sda;
+  scl = s_pcf8574Scl;
+  return true;
+}
 
+/* Button pins are inputs with pull-ups on the expander. This writes over I2C,
+ * so it must run only after begin() has succeeded on the working bus -- doing
+ * it first would address a device that has not answered yet. */
+static void configurePcfPins() {
   pcf.pinMode(BTN_UP, INPUT_PULLUP);
   pcf.pinMode(BTN_DOWN, INPUT_PULLUP);
   pcf.pinMode(BTN_LEFT, INPUT_PULLUP);
   pcf.pinMode(BTN_RIGHT, INPUT_PULLUP);
   pcf.pinMode(BTN_SELECT, INPUT_PULLUP);
+}
+
+bool initPcf8574Buttons() {
+  /* Try each candidate pin pair in turn. Board revisions move the expander
+   * between pin pairs (V2.1 uses 8/9), and an address scan cannot help: it
+   * runs on whatever bus Wire already opened, so an expander on other pins is
+   * invisible however long the scan is.
+   *
+   * A pair with sda == -1 means "the core default", passed as Wire.begin() with
+   * no arguments so the core picks its own pins.
+   */
+  /* Reset first: a retry (sdRetryMount-style recovery) must not inherit the
+   * pins or address of a previous attempt that has since stopped answering. */
+  s_pcf8574Addr = 0;
+  s_pcf8574Sda = i2cbus::kUnsetPin;
+  s_pcf8574Scl = i2cbus::kUnsetPin;
+
+  i2cbus::PinPair pairs[PCF8574_MAX_CANDIDATES];
+  const uint8_t pairCount = i2cbus::candidatePins(pairs);
+
+  for (uint8_t i = 0; i < pairCount; i++) {
+    yield();
+    const i2cbus::PinPair& pins = pairs[i];
+
+    // Prevent I2C bus hangs (no ACK / missing pull-ups) from tripping the task
+    // WDT and rebooting right after the intro on classic ESP32.
+    if (pins.sda == i2cbus::kUnsetPin) {
+      Wire.begin();
+      Serial.println("[PCF8574] probing core default I2C pins");
+    } else {
+      Wire.begin(pins.sda, pins.scl);
+      Serial.printf("[PCF8574] probing SDA=%d SCL=%d\n", pins.sda, pins.scl);
+    }
+    Wire.setTimeOut(50);
 
 #if PCF8574_AUTO_DETECT
-  for (uint8_t addr = PCF8574_ADDR_MIN; addr <= PCF8574_ADDR_MAX; addr++) {
-    yield();
-    if (pcf.begin(addr)) {
-      s_pcf8574Addr = addr;
-      Serial.printf("[PCF8574] auto-detected at 0x%02X\n", addr);
-      break;
+    for (uint8_t addr = PCF8574_ADDR_MIN; addr <= PCF8574_ADDR_MAX; addr++) {
+      yield();
+      if (pcf.begin(addr)) {
+        s_pcf8574Addr = addr;
+        s_pcf8574Sda = pins.sda;
+        s_pcf8574Scl = pins.scl;
+        Serial.printf("[PCF8574] found at 0x%02X\n", addr);
+        configurePcfPins();
+        return true;
+      }
     }
-  }
-  if (s_pcf8574Addr == 0) {
-    Serial.println("[PCF8574] not found (scanned 0x20-0x27)");
-    return false;
-  }
 #else
-  if (!pcf.begin(PCF8574_I2C_ADDR)) {
-    Serial.printf("[PCF8574] not found at fixed address 0x%02X\n", PCF8574_I2C_ADDR);
-    return false;
-  }
-  s_pcf8574Addr = PCF8574_I2C_ADDR;
-  Serial.printf("[PCF8574] using fixed address 0x%02X\n", s_pcf8574Addr);
+    if (pcf.begin(PCF8574_I2C_ADDR)) {
+      s_pcf8574Addr = PCF8574_I2C_ADDR;
+      s_pcf8574Sda = pins.sda;
+      s_pcf8574Scl = pins.scl;
+      Serial.printf("[PCF8574] using fixed address 0x%02X\n", s_pcf8574Addr);
+      configurePcfPins();
+      return true;
+    }
 #endif
+  }
 
-  return true;
+  Serial.println("[PCF8574] not found on any candidate pin pair; touch-only mode");
+  return false;
 }
 #else
 uint8_t getPcf8574Address() {
