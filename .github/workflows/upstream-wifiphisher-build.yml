@@ -4,6 +4,9 @@ name: Check upstream ESP32WifiPhisher build
 # image, not ESP32-DIV V2 firmware; do not use it as a DIV replacement.
 on:
   workflow_dispatch:
+  push:
+    branches: [arena/8e0cd6e2-esp32-div]
+    paths: [.github/workflows/upstream-wifiphisher-build.yml]
 
 permissions:
   contents: read
