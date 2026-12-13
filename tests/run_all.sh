@@ -72,6 +72,7 @@ run "Device preview (module)" node tests/js/device_preview_test.mjs
 run "Device preview (single file)" node tests/js/single_file_preview_test.mjs
 run "Firmware source resolution" node tests/js/firmware_source_test.mjs
 run "Degraded page (no build.json)" node tests/js/degraded_page_test.mjs
+run "Preview artwork matches firmware" node tests/js/preview_artwork_test.mjs
 run "Fork configuration" node tests/js/fork_config_test.mjs
 
 echo

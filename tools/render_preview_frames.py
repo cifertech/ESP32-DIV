@@ -13,6 +13,7 @@ Requires Pillow (pip install pillow).
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -42,8 +43,11 @@ C = {
 }
 
 FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
-DEVICE_JS = Path(__file__).resolve().parent.parent / "web" / "device" / "device.js"
-MENU_JS = Path(__file__).resolve().parent.parent / "web" / "device" / "menu-data.js"
+REPO = Path(__file__).resolve().parent.parent
+DEVICE_JS = REPO / "web" / "device" / "device.js"
+MENU_JS = REPO / "web" / "device" / "menu-data.js"
+ICON_H = REPO / "ESP32-DIV" / "icon.h"
+SHARED_H = REPO / "ESP32-DIV" / "shared.h"
 
 
 def font(size: int, mono: bool = True, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -126,16 +130,21 @@ def load_menu_data() -> dict:
     return data
 
 
-GLYPHS = {
-    "wifi": "≈",
-    "jammer": "≈!",
-    "dialog": "▤",
-    "setting": "⚙",
-    "spoofer": "⌘",
-    "analyzer": "≋",
-    "stat": "▦",
-    "question": "?",
+# menu-data.js names the bitmap each cell draws, and every one of those names
+# exists in ESP32-DIV/icon.h at 16x16. The firmware calls
+# tft.drawBitmap(ix, iy, icon, kIconSize, kIconSize, iconColor) with them, so
+# the preview uses the same arrays rather than a stand-in symbol.
+ICON_NAMES = {
+    "wifi": "wifi",
+    "jammer": "jammer",
+    "dialog": "dialog",
+    "setting": "setting",
+    "spoofer": "spoofer",
+    "analyzer": "analyzer",
+    "stat": "stat",
+    "question": "question",
 }
+MENU_ICON_PX = 16
 
 
 def rounded_rect(draw: ImageDraw.ImageDraw, box, r, fill=None, outline=None, width=1):
@@ -156,39 +165,103 @@ def status_bar(draw: ImageDraw.ImageDraw) -> None:
     draw.text((SCREEN_W - 30, 6), "41°C", font=font(9), fill=C["green"])
 
 
+def _bitmap_from_icon_h(name: str, w: int, h: int) -> Image.Image:
+    """Decode a 1bpp XBM from ESP32-DIV/icon.h.
+
+    The firmware draws these with tft.drawBitmap(), i.e. MSB-first, one bit
+    per pixel, rows padded to a byte. Re-decoding the real arrays is the only
+    way the preview can show the artwork the device actually shows; drawing
+    an approximation would be a picture of something that does not exist.
+    """
+    src = ICON_H.read_text()
+    symbol = name if name.startswith("bitmap_") else f"bitmap_icon_{name}"
+    # Match the whole declaration: "wifi" is a prefix of "wifi2" and
+    # "wifi_jammer", so an unanchored search finds the wrong array.
+    start = src.index(f"const unsigned char {symbol} []")
+    body = src[start:src.index("};", start)]
+    data = [int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", body)]
+    stride = (w + 7) // 8
+    need = stride * h
+    if len(data) < need:
+        raise ValueError(f"{name}: {len(data)} bytes, need {need} for {w}x{h}")
+    img = Image.new("1", (w, h), 0)
+    px = img.load()
+    for y in range(h):
+        row = y * stride
+        for x in range(w):
+            if data[row + (x >> 3)] & (0x80 >> (x & 7)):
+                px[x, y] = 1
+    return img
+
+
+def _tint(mask: Image.Image, colour: str) -> Image.Image:
+    """Recolour a 1-bit mask, keeping transparent background."""
+    out = Image.new("RGBA", mask.size, (0, 0, 0, 0))
+    solid = Image.new("RGBA", mask.size, colour)
+    out.paste(solid, (0, 0), mask)
+    return out
+
+
+def _firmware_version() -> str:
+    m = re.search(r'#define\s+ESP32DIV_VERSION\s+"([^"]+)"', SHARED_H.read_text())
+    return m.group(1) if m else ""
+
+
+BOOT_LOGO_W = BOOT_LOGO_H = 150      # displayLogo(): 150x150
+SKULL_W, SKULL_H = 100, 120          # loading(): 100x120
+
+
 def boot_frame(kind: str) -> Image.Image:
+    """The two screens the firmware shows at power-on.
+
+    Mirrors utils.cpp:
+
+      loading()       bitmap_icon_skull_loading_N, 100x120, centred
+      displayLogo()   bitmap_icon_cifer 150x150 at (45, 65), then
+                      "ESP32-DIV" / "by CiferTech" / ESP32DIV_VERSION
+
+    Colours are TFT_WHITE on TFT_BLACK: displayLogo() is called with
+    TFT_WHITE and the loader with UI_ICON, both light on black.
+    """
     img = Image.new("RGB", (SCREEN_W, SCREEN_H), "#000000")
     d = ImageDraw.Draw(img)
-    cx, cy = SCREEN_W // 2, SCREEN_H // 2
 
     if kind == "loading":
-        # Spinner ring: dashed circle in accent over a dark track.
-        r = 22
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline="#2a3039", width=3)
-        d.arc([cx - r, cy - r, cx + r, cy + r], start=-80, end=40,
-              fill=C["accent"], width=3)
-    else:
-        # Logo disc
-        r = 54
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline="#cfd6e2", width=2)
-        sym = "◈"
-        f = font(46)
-        tw = d.textlength(sym, font=f)
-        d.text((cx - tw / 2, cy - 38), sym, font=f, fill="#eef2f8")
+        # First frame of the spinner, centred: (240-100)/2, (320-120)/2.
+        skull = _tint(_bitmap_from_icon_h("bitmap_icon_skull_loading_1", SKULL_W, SKULL_H),
+                      "#e8edf5")
+        img.paste(skull, ((SCREEN_W - SKULL_W) // 2, (SCREEN_H - SKULL_H) // 2), skull)
+        return img
 
-        title = "ESP32-DIV"
-        f2 = font(19, bold=True)
-        tw = d.textlength(title, font=f2)
-        d.text((cx - tw / 2, cy + 66), title, font=f2, fill="#dfe6ef")
+    # displayLogo(): logoY = (320-150)/2 - 20 = 65
+    logo_y = (SCREEN_H - BOOT_LOGO_H) // 2 - 20
+    logo = _tint(_bitmap_from_icon_h("bitmap_icon_cifer", BOOT_LOGO_W, BOOT_LOGO_H), "#ffffff")
+    img.paste(logo, ((SCREEN_W - BOOT_LOGO_W) // 2, logo_y), logo)
 
-        if kind == "version":
-            for text, y, col, size in (
-                ("by CiferTech", cy + 94, "#8b95a7", 12),
-                ("preview · not firmware", cy + 114, "#6f7a8c", 10),
-            ):
-                f3 = font(size)
-                tw = d.textlength(text, font=f3)
-                d.text((cx - tw / 2, y), text, font=f3, fill=col)
+    # Text is drawn with tft.setTextFont(1) at size 2 then size 1, which is a
+    # small bitmap font; the preview uses a monospace face at a similar scale.
+    f_name = font(13, bold=True)
+    name = "ESP32-DIV"
+    d.text(((SCREEN_W - d.textlength(name, font=f_name)) / 2, logo_y + BOOT_LOGO_H + 10),
+           name, font=f_name, fill="#ffffff")
+
+    f_small = font(10)
+    by = "by CiferTech"
+    d.text(((SCREEN_W - d.textlength(by, font=f_small)) / 2, logo_y + BOOT_LOGO_H + 30),
+           by, font=f_small, fill="#c9d2de")
+
+    if kind == "version":
+        # displayLogo() puts the version at textY += 50 after the by-line.
+        # The origin marker below is the preview's own caption -- kept at the
+        # bottom edge so it never collides with firmware content.
+        ver = _firmware_version()
+        if ver:
+            f_ver = font(10)
+            d.text(((SCREEN_W - d.textlength(ver, font=f_ver)) / 2, logo_y + BOOT_LOGO_H + 62),
+                   ver, font=f_ver, fill="#ffffff")
+        note = "preview · not firmware"
+        d.text(((SCREEN_W - d.textlength(note, font=f_small)) / 2, SCREEN_H - 14),
+               note, font=f_small, fill="#6f7a8c")
     return img
 
 
@@ -210,10 +283,14 @@ def main_menu(selected: int, items: list[dict]) -> Image.Image:
         # icon tile
         rounded_rect(d, [cx + 15, cy + 3, cx + 41, cy + 29], 5,
                      fill=C["cell"], outline=C["accent"] if sel else C["border"])
-        g = GLYPHS.get(item["icon"], "□")
-        fg = font(15 if len(g) > 1 else 17)
-        tw = d.textlength(g, font=fg)
-        d.text((cx + 28 - tw / 2, cy + 6), g, font=fg, fill=C["accent"])
+        name = ICON_NAMES.get(item["icon"])
+        if name:
+            icon = _bitmap_from_icon_h(name, MENU_ICON_PX, MENU_ICON_PX)
+            # 16x16 at 2x keeps the bitmap's pixel edges, the way a real TFT
+            # renders it, instead of smoothing it into something else.
+            icon = icon.resize((MENU_ICON_PX * 2, MENU_ICON_PX * 2), Image.NEAREST)
+            tinted = _tint(icon, C["accent"])
+            img.paste(tinted, (cx + 12, cy + 2), tinted)
         # label
         fl = font(8)
         tw = d.textlength(item["label"], font=fl)
@@ -326,8 +403,10 @@ def main() -> int:
     bt_pages = data.get("BLUETOOTH_PAGES") or [["BLE Jammer"], ["Skimmer Detect"]]
 
     frames = [
-        ("01-boot-loading", compose(boot_frame("loading"), "Boot: spinner")),
-        ("02-boot-logo", compose(boot_frame("logo"), "Boot: logo")),
+        ("01-boot-loading", compose(boot_frame("loading"),
+                                    "Boot: skull loader (frame 1/10)")),
+        ("02-boot-logo", compose(boot_frame("logo"),
+                                     "Boot: logo (bitmap_icon_cifer)")),
         ("03-boot-version", compose(boot_frame("version"),
                                     "Boot: version · not firmware")),
         ("04-main-menu", compose(main_menu(0, main_items),
@@ -351,18 +430,21 @@ def main() -> int:
         path = out_dir / f"{name}.png"
         img.save(path)
 
-    # Contact sheet
+    # Contact sheet, under the name the README already links to. It used to
+    # be written as 00-contact-sheet.png only, so the README's
+    # docs/images/preview-frames.png went stale and showed a boot screen
+    # drawn from an invented logo rather than the firmware's own bitmap.
     cols = 3
     rows = (len(frames) + cols - 1) // cols
     cw, ch = frames[0][1].size
     sheet = Image.new("RGB", (cols * cw, rows * ch), "#04060a")
     for i, (_, img) in enumerate(frames):
         sheet.paste(img, ((i % cols) * cw, (i // cols) * ch))
-    sheet_path = out_dir / "00-contact-sheet.png"
-    sheet.save(sheet_path)
+    for sheet_name in ("preview-frames.png", "00-contact-sheet.png"):
+        sheet.save(out_dir / sheet_name)
 
     print(f"wrote {len(frames)} frames + contact sheet to {out_dir}")
-    print(f"sheet: {sheet_path} ({sheet.size[0]}x{sheet.size[1]})")
+    print(f"sheet: {out_dir / 'preview-frames.png'} ({sheet.size[0]}x{sheet.size[1]})")
     return 0
 
 
