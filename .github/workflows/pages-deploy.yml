@@ -45,6 +45,24 @@ jobs:
       # token other than GITHUB_TOKEN (a PAT with Pages write, or an App with
       # administration:write). With the default token it fails, so this
       # checks first and says what to do instead of surfacing a 404 later.
+      - name: Check the fork configuration is consistent
+        run: |
+          set -euo pipefail
+          # Two files hold the repository identity; a fork that edits one
+          # half-moves. fail here rather than publish a page that names one
+          # repository and downloads from another.
+          python3 - <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          cfg = json.loads(Path("fork.json").read_text())
+          js = Path("docs/fork-config.js").read_text()
+          owner = re.search(r'owner:\s*"([^"]+)"', js).group(1)
+          repo = re.search(r'repo:\s*"([^"]+)"', js).group(1)
+          if (owner, repo) != (cfg["owner"], cfg["repo"]):
+              sys.exit(f"fork.json says {cfg['owner']}/{cfg['repo']}, fork-config.js says {owner}/{repo}")
+          print(f"fork identity agrees: {owner}/{repo}")
+          PY
+
       - name: Check Pages is enabled
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -227,7 +245,7 @@ jobs:
                   continue
               if not (root / ref).is_file():
                   bad.append(ref)
-          for name in ("firmware-source.js", "main.js", "style.css", "project-viewer.js"):
+          for name in ("fork-config.js", "firmware-source.js", "main.js", "style.css", "project-viewer.js"):
               if not (root / name).is_file():
                   bad.append(name)
           if bad:
@@ -241,6 +259,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
+
+      # The same verified images the site serves, for release-firmware.yml.
+      # Kept separate from the Pages artifact because a Pages artifact is
+      # consumed by the deploy and cannot be re-downloaded by name.
+      - name: Upload images for release
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-images
+          path: |
+            docs/firmware/esp32-div-v2-merged.bin
+            docs/firmware/esp32-div-v1-merged.bin
+            docs/firmware/esp32-div-cyd-merged.bin
+          retention-days: 30
+          if-no-files-found: error
 
   deploy:
     name: Deploy to GitHub Pages
