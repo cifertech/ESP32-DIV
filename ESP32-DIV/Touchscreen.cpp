@@ -1,5 +1,8 @@
 #include "SettingsStore.h"
 #include "Touchscreen.h"
+// Provides touchMapAxis(). This file calls it but did not include it, so the
+// build failed with "'touchMapAxis' was not declared in this scope".
+#include "TouchMap.h"
 #include <TFT_eSPI.h>
 
 extern TFT_eSPI tft;

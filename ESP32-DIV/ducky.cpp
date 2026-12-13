@@ -394,6 +394,13 @@ struct __attribute__((packed)) KbdReport { uint8_t modifiers; uint8_t reserved; 
 
 // BleServerCallbacks emits the 1.x or 2.x override signatures as appropriate;
 // see BleCompat.h and issue #97.
+//
+// BleCompat.h was NOT included by this file -- the comment above claimed it was,
+// but the include was missing, so BleServerCallbacks was undeclared and the
+// build failed with "expected class-name before '{' token". Fixed by including
+// it explicitly before the shared headers that expect it.
+#include "BleCompat.h"
+
 class ServerCB : public BleServerCallbacks {
   void onBleConnected(NimBLEServer*) override { bleConnected = true; }
   void onBleDisconnected(NimBLEServer*, int) override {
