@@ -101,6 +101,12 @@ jobs:
       - name: Preview artwork matches firmware
         run: node tests/js/preview_artwork_test.mjs
 
+      - name: Navy theme palette
+        run: node tests/js/theme_test.mjs
+
+      - name: Live WiFi dashboard
+        run: node tests/js/wifi_dashboard_test.mjs
+
       - name: Fork configuration
         run: node tests/js/fork_config_test.mjs
 

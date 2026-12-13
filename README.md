@@ -290,6 +290,21 @@ python3 web/server.py --port 8000
 disk with no server. It runs no ESP32 code, uses no hardware, and transmits
 nothing.
 
+#### Live dashboard
+
+The preview is navigable: menu, submenus, paged lists, and a **running WiFi
+dashboard**. Go to *WiFi → Next page → Karma Attack* and press **Start**. The
+three stat cards, the AP and Top lines, the signal bars and the activity log
+all update while it runs, following the layout of `wifi.cpp:updateHeader()`.
+
+![Live Karma dashboard](docs/images/10-karma-live.png)
+
+The counters come from a deterministic script in
+`web/device/wifi-dashboard.js` — not from a radio, and not from the firmware.
+`tests/js/wifi_dashboard_test.mjs` pins the behaviour that matters: a stopped
+dashboard reports zero, and the beacon rate does not change between ticks
+(it was computed in a getter, so it used to flicker on every repaint).
+
 #### Boot screen and menu
 
 These are the firmware's own pixels, not a redraw. The boot logo is

@@ -36,7 +36,13 @@ try {
 
 const html = fs.readFileSync(preview, 'utf8');
 const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-check(blocks.length === 2, 'two inline script blocks');
+/* The point of this file is that nothing is fetched: every script must be
+ * inline. The count is not the invariant -- it grew from two to three when
+ * the live WiFi dashboard was inlined -- so assert that no external script
+ * is referenced, and that at least the data and app blocks exist. */
+check(blocks.length >= 2, `at least two inline script blocks, got ${blocks.length}`);
+check(!/<script[^>]+src=/i.test(html), 'no external script tags: the preview must open from file://');
+check(!/\bimport\s+[\w{*]/.test(html), 'no ES-module imports survive the build');
 
 // 2. Parse each block.
 for (const [index, source] of blocks.entries()) {

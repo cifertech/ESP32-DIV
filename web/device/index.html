@@ -9,11 +9,12 @@
 <body>
 <header>
   <h1>ESP32-DIV device preview</h1>
-  <p class="sub">A browser-only visual approximation of the V2 boot animation and menu.
-    Built from the firmware's own menu arrays.</p>
+  <p class="sub">A browser-only preview of the V2 boot animation, menu, and a live
+    WiFi dashboard. Menu structure and artwork come from the firmware itself.</p>
   <p class="warn"><strong>Not an emulator.</strong> This page does not run ESP32 code,
-    use any hardware, or transmit radio signals. Menu screens, enclosure, colours and
-    timing may differ from a real device. No firmware has been validated on hardware.</p>
+    use any hardware, or transmit radio signals. The WiFi dashboard is a
+    <em>simulation</em>: its counters come from a deterministic script, not from a
+    radio. No firmware has been validated on hardware.</p>
 </header>
 
 <main class="stage">
@@ -53,6 +54,11 @@
       Show status bar
     </label>
 
+    <p class="hint">
+      <strong>Try the live dashboard:</strong> WiFi &rarr; Next page &rarr;
+      <em>Karma Attack</em>, then press <em>Start</em>. The stat cards, signal
+      bars and activity log update while it runs.
+    </p>
     <p class="hint">
       Or use the keyboard: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move,
       <kbd>Enter</kbd> to select, <kbd>Esc</kbd> to go back,

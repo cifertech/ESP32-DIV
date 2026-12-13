@@ -9,15 +9,18 @@
  * Not an emulator: colours, fonts and timing are approximations. */
 
 :root {
-  --bg: #07090d;
-  --panel: #0f1319;
-  --line: #1e2430;
+  /* Navy + black, matching ESP32-DIV/shared.h. The accent is the same
+   * rgb(57,117,238) the panel emits for ICON_Dark (0x3BBD), so a screenshot
+   * of this page and a photo of the device agree on the hue. */
+  --bg: #05070d;
+  --panel: #0b101c;
+  --line: #20305a;
   --text: #e8edf5;
   --muted: #8b95a7;
-  --accent: #ff9d2e;
-  --screen-bg: #0a0c10;
+  --accent: #3975ee;
+  --screen-bg: #080810;
   --screen-fg: #e8edf5;
-  --screen-ui: #4a5464;
+  --screen-ui: #4a5d83;
   --green: #37d67a;
   --red: #ff4d4f;
   --cyan: #35d0e0;
@@ -29,7 +32,7 @@ body {
   margin: 0;
   min-height: 100vh;
   background:
-    radial-gradient(at 15% 0%, rgba(255, 157, 46, 0.07), transparent 45%),
+    radial-gradient(at 15% 0%, rgba(57, 117, 238, 0.10), transparent 45%),
     radial-gradient(at 90% 10%, rgba(53, 208, 224, 0.06), transparent 40%),
     var(--bg);
   color: var(--text);
@@ -54,9 +57,9 @@ h1 {
   margin-top: 14px;
   font-size: 12px;
   line-height: 1.5;
-  color: #fbd48a;
-  background: #1c1408;
-  border: 1px solid #7c5a12;
+  color: #a9c4ff;
+  background: #0d1424;
+  border: 1px solid #24365e;
   border-radius: 8px;
   padding: 10px 14px;
   text-align: left;
@@ -76,7 +79,7 @@ h1 {
   width: 320px;
   padding: 26px 24px 34px;
   border-radius: 26px;
-  background: linear-gradient(165deg, #232a35 0%, #12161d 55%, #0b0e13 100%);
+  background: linear-gradient(165deg, #1a2338 0%, #0d1220 55%, #070a12 100%);
   box-shadow:
     0 0 0 1px #313a49,
     0 26px 60px rgba(0, 0, 0, 0.65),
@@ -152,11 +155,37 @@ h1 {
   width: 2px; height: 3px; background: #e8edf5; border-radius: 0 1px 1px 0;
 }
 .batt-fill { height: 100%; background: var(--green); border-radius: 1px; }
+.batt-fill.low { background: var(--red); }
 .batt-na { font-size: 8px; color: #98a2b3; }
+.batt-pct { font-size: 8px; color: var(--green); }
+.batt-pct.low { color: var(--red); }
 
 .statusbar .spacer { flex: 1; }
-.statusbar .metric { color: var(--cyan); font-size: 9px; }
-.statusbar .temp { color: var(--green); font-size: 9px; }
+
+/* Status bar metrics, matching utils.cpp:drawStatusBar(): BLE icon + count,
+ * Wi-Fi bars, temperature, SD. Sizes are the 240x320 panel's, scaled by the
+ * same factor as the rest of the screen. */
+.status-metrics { display: flex; align-items: center; gap: 5px; }
+.st-ble, .st-wifi, .st-sd { display: inline-flex; align-items: center; gap: 2px; }
+.st-icon { font-size: 9px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-icon { color: var(--cyan); opacity: 1; }
+.st-num { font-size: 8px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-num { color: var(--cyan); opacity: 1; }
+
+/* Four bars, heights 3/6/9/12px: the same step the firmware draws. */
+.st-wifi { align-items: flex-end; height: 12px; }
+.st-bar {
+  display: block; width: 3px; background: #ffffff; opacity: 0.3;
+  border-radius: 1px 1px 0 0;
+}
+.st-wifi.on .st-bar.lit { background: var(--green); opacity: 1; }
+.st-temp { font-size: 8px; color: var(--green); }
+
+.st-sd-shape {
+  display: block; width: 8px; height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 1px;
+}
+.st-sd.on .st-sd-shape { border-color: var(--green); background: rgba(55, 214, 122, 0.25); }
 
 .body {
   position: absolute;
@@ -236,7 +265,7 @@ h1 {
 }
 
 .menu-cell.selected { background: #1d232d; }
-.menu-cell.selected .glyph { border-color: var(--accent); box-shadow: 0 0 10px rgba(255,157,46,0.28); }
+.menu-cell.selected .glyph { border-color: var(--accent); box-shadow: 0 0 10px rgba(57,117,238,0.45); }
 
 /* ── List menus ───────────────────────────────────────────────── */
 .list-header {
@@ -256,7 +285,7 @@ h1 {
 }
 
 .list-row .idx { color: var(--screen-ui); width: 14px; font-size: 8px; }
-.list-row.selected { background: var(--accent); color: #10130f; }
+.list-row.selected { background: var(--accent); color: #ffffff; }
 .list-row.selected .idx { color: #4a3a1d; }
 
 .list-footer {
@@ -275,7 +304,7 @@ h1 {
 .feature-title { font-size: 10px; color: var(--accent); margin-bottom: 6px; }
 .feature-line { font-size: 8.5px; color: var(--screen-fg); line-height: 1.6; }
 .feature-line.dim { color: var(--screen-ui); }
-.feature-line.warn { color: #ffb45c; }
+.feature-line.warn { color: #9db8ff; }
 .feature-back {
   position: absolute; bottom: 2px; left: 8px;
   font-size: 8px; color: var(--screen-ui); cursor: pointer;
@@ -333,6 +362,64 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .stage { gap: 28px; }
   .controls { width: 320px; }
 }
+
+/* ── live Karma dashboard ────────────────────────────────────────────
+ * Matches wifi.cpp:updateHeader(): three stat cards side by side, a status
+ * line, the "Top:" line with signal bars, and a scrolling activity log.
+ * Kept inside the 240x320 screen, so sizes are the panel's, not the page's. */
+.feature-panels.karma { display: flex; flex-direction: column; gap: 3px; }
+
+.karma-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: var(--muted);
+}
+.karma-live:not(:empty) { font-weight: 700; }
+.feature-panels.karma .karma-live { color: #7f8ea8; }
+.feature-panels.karma .karma-live::after { content: ''; }
+
+.karma-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.karma-card {
+  border: 1px solid var(--line); border-radius: 3px;
+  background: rgba(57, 117, 238, 0.06);
+  padding: 2px 0 1px; text-align: center;
+}
+.karma-value { font-size: 13px; font-weight: 700; color: #5a6478; line-height: 1.05; }
+.karma-value.on { color: #ffffff; }
+.karma-value.accent { color: var(--accent); }
+.karma-value.ok { color: var(--green); }
+.karma-label { font-size: 6px; letter-spacing: 0.08em; color: var(--muted); }
+
+.karma-line { font-size: 8px; line-height: 1.35; }
+.tone-dim { color: #6b7688; }
+.tone-text { color: var(--screen-fg); }
+.tone-ok { color: var(--green); }
+.tone-warn { color: #ffb020; }
+.tone-accent { color: var(--accent); }
+
+.karma-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
+.karma-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.karma-bars i { display: block; width: 3px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.karma-bars i.lit { background: var(--accent); opacity: 1; }
+
+.karma-log-title { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); margin-top: 2px; }
+.karma-log {
+  flex: 1; min-height: 0; overflow: hidden;
+  border-top: 1px solid var(--line); padding-top: 2px;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.karma-log-line { font-size: 7px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.karma-controls { display: flex; gap: 4px; margin-top: 2px; }
+.karma-btn {
+  flex: 1; font: inherit; font-size: 8px; padding: 3px 0; cursor: pointer;
+  background: var(--accent); color: #fff; border: 1px solid var(--accent);
+  border-radius: 3px;
+}
+.karma-btn.stop { background: #8a2330; border-color: #b23040; }
+.karma-btn.ghost { background: transparent; color: var(--screen-fg); border-color: var(--line); }
+.karma-btn:hover { filter: brightness(1.15); }
+.karma-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 
 </style>
 </head>
@@ -488,16 +575,178 @@ const SUBMENUS = {
 };
 
 /* Status-bar counters are simulated: the preview has no radio. */
+/* What drawStatusBar() reads. The preview scans nothing and has no SD card,
+ * so the counts stay 0 and sdMounted stays false; battery is null because the
+ * default V2 profile configures no battery ADC pin, which is the same reason
+ * the real device prints "N/A". tempC is a placeholder -- the device reads
+ * its internal sensor, which the preview cannot do. */
 const PREVIEW_STATUS = {
-  battery: null, // null => "N/A", matching a board with no battery ADC pin
+  battery: null,
   wifiDevices: 0,
   bleDevices: 0,
   tempC: 41,
+  sdMounted: false,
 };
 
 window.SPECTRA_PREVIEW_DATA = {
   MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS,
 };
+
+</script>
+<script>
+
+/* inlined from web/device/wifi-dashboard.js */
+/* Live WiFi dashboard — a running simulation of wifi.cpp's Karma screen.
+ *
+ * The firmware's dashboard (drawDashboard / updateHeader in wifi.cpp) is the
+ * most informative screen on the device: three stat cards (learned SSIDs,
+ * beacon rate, connected clients), an AP line, a "Top:" line with signal
+ * bars, and an activity log. The preview previously stopped at
+ * "Feature screen not simulated", so none of that was visible.
+ *
+ * This module recreates that screen's *layout and behaviour* and drives it
+ * with a small deterministic simulation, so a reader can see what the device
+ * looks like while it runs. It is explicitly not an emulator:
+ *
+ *   - nothing here transmits; it is arithmetic on arrays of strings
+ *   - the radio counters are invented, not read
+ *   - it cannot flash, scan, or affect hardware in any way
+ *
+ * The layout constants mirror wifi.cpp so the shapes agree; the numbers do
+ * not claim to be measurements.
+ */
+
+/* Places (not a survey) — SSIDs a device in a city might overhear. Using a
+ * fixed list keeps the simulation reproducible and avoids generating names
+ * that could look like real networks near a reader. */
+const SEED_SSIDS = [
+  'HOME-2.4G', 'NETGEAR72', 'xfinitywifi', 'linksys', 'TP-Link_A4F2',
+  'BT-HH6X2K', 'Virgin Media', 'SKY9C31', 'BTHub6-2J4M', 'EE-4G-WiFi',
+  'AndroidAP_3221', 'iPhone-of-Sam', 'Guest', 'Vodafone-9F2C', 'dlink-D8A1',
+];
+
+const LOG_LINES = [
+  ['[*] Karma armed', 'dim'],
+  ['[+] LIVE - answering probes', 'ok'],
+  ['[~] probe "HOME-2.4G" -42dBm', 'text'],
+  ['[~] probe "xfinitywifi" -61dBm', 'text'],
+  ['[+] learned 3 SSIDs', 'ok'],
+  ['[*] hopping ch 6 -> 11', 'dim'],
+  ['[~] probe "NETGEAR72" -55dBm', 'text'],
+  ['[+] AP: xfinitywifi up', 'ok'],
+  ['[~] 2 clients associated', 'text'],
+  ['[!] no probes for 4s', 'warn'],
+  ['[~] probe "AndroidAP_3221" -73dBm', 'text'],
+  ['[+] learned 7 SSIDs', 'ok'],
+];
+
+/** Deterministic PRNG so a reload does not produce a different story. */
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
+function createWifiDashboard() {
+  const rng = makeRng(0x5eed1234);
+  let started = false;
+  let tick = 0;
+  let learned = [];
+  let clients = 0;
+  let log = [];
+  let channel = 6;
+  /* Hold the rate, do not compute it in the getter: the getter runs on every
+   * repaint, so deriving it there made the card flicker between random values
+   * while nothing was happening. The firmware recomputes its rate on a timer
+   * (tickBeaconRate), so this is recomputed on a tick too. */
+  let beaconRate = 0;
+
+  function pick() {
+    return SEED_SSIDS[Math.floor(rng() * SEED_SSIDS.length)];
+  }
+
+  function learnedLabel() {
+    return started ? learned.length : 0;
+  }
+
+  function rate() {
+    return beaconRate;
+  }
+
+  function step() {
+    tick++;
+    if (!started) return;
+    // Recomputed exactly once per tick, so repeated paints agree.
+    beaconRate = 8 + Math.floor(rng() * 14);
+    // A probe arrives every other tick, matching the log's pacing.
+    if (tick % 2 === 0) {
+      const ssid = pick();
+      if (!learned.includes(ssid)) learned.push(ssid);
+      log.push([`[~] probe "${ssid}" -${35 + Math.floor(rng() * 45)}dBm`, 'text']);
+    }
+    if (tick % 7 === 3) {
+      channel = [1, 6, 11][Math.floor(rng() * 3)];
+      log.push([`[*] hopping ch ${channel}`, 'dim']);
+    }
+    if (tick % 9 === 5 && clients < 3) {
+      clients++;
+      log.push([`[+] ${clients} client${clients > 1 ? 's' : ''} associated`, 'ok']);
+    }
+    if (log.length > 40) log = log.slice(-40);
+  }
+
+  function start() {
+    if (started) {
+      started = false;
+      beaconRate = 0;
+      log.push(['[*] Stopped', 'warn']);
+    } else {
+      started = true;
+      clients = 0;
+      learned = [];
+      beaconRate = 8 + Math.floor(rng() * 14);
+      log = LOG_LINES.slice(0, 2).map((l) => l.slice());
+    }
+  }
+
+  function reset() {
+    started = false;
+    tick = 0;
+    learned = [];
+    clients = 0;
+    log = [];
+    channel = 6;
+    beaconRate = 0;
+  }
+
+  return {
+    get started() { return started; },
+    get learned() { return learnedLabel(); },
+    get beaconRate() { return rate(); },
+    get clients() { return clients; },
+    get channel() { return channel; },
+    get log() { return log.slice(-6); },
+    get apLine() {
+      if (!started) return { text: learned.length ? 'Ready - press Start' : 'No SSIDs - Start or Add', tone: 'dim' };
+      if (!learned.length) return { text: 'Waiting for probes...', tone: 'dim' };
+      return { text: `AP: ${learned[learned.length - 1]}`, tone: 'text' };
+    },
+    get topLine() {
+      const best = learned.length ? learned[learned.length - 1] : null;
+      if (!started) return { text: 'Add = seed a test SSID', tone: 'dim', bars: -1 };
+      if (!best) return { text: 'Top: waiting...', tone: 'dim', bars: -1 };
+      // Bars from the simulated arrival order, not from a real RSSI reading.
+      return { text: `Top: ${best}`, tone: 'accent', bars: Math.min(4, 1 + (learned.length % 4)) };
+    },
+    start,
+    reset,
+    step,
+  };
+}
+
+window.SPECTRA_WIFI_DASHBOARD = { createWifiDashboard };
 
 </script>
 <script>
@@ -508,6 +757,28 @@ window.SPECTRA_PREVIEW_DATA = {
  * the firmware's menu arrays and the boot sequence in ESP32-DIV.ino.
  */
 
+
+/* The live dashboard runs on a timer while it is the visible screen. The
+ * interval is set here, not in the module, so the simulation advances only
+ * when someone is looking at it. */
+const { createWifiDashboard } = window.SPECTRA_WIFI_DASHBOARD;
+const dashboard = createWifiDashboard();
+let dashboardTimer = null;
+
+function stopDashboardTimer() {
+  if (dashboardTimer !== null) {
+    clearInterval(dashboardTimer);
+    dashboardTimer = null;
+  }
+}
+
+function startDashboardTimer() {
+  stopDashboardTimer();
+  dashboardTimer = setInterval(() => {
+    dashboard.step();
+    if (state.feature === 'Karma Attack') render();
+  }, 1200);
+}
 
 const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS } =
   window.SPECTRA_PREVIEW_DATA;
@@ -567,30 +838,66 @@ function click(node, handler) {
 
 /* ── status bar ──────────────────────────────────────────────────── */
 
+/* The status bar, matching utils.cpp:drawStatusBar().
+ *
+ * Real layout, left to right: battery outline + fill + percent, then BLE icon
+ * and count, Wi-Fi signal bars, temperature, and an SD icon. The preview used
+ * to show only "N/A" and a temperature, so two of the five things the device
+ * reports were simply missing.
+ *
+ * Colours follow the firmware: battery text green when known, red when low
+ * (<=20%), white "N/A" when no ADC; Wi-Fi bars green when devices were found,
+ * white otherwise; BLE cyan when devices were found. Unknown counts are 0
+ * here, because the preview scans nothing.
+ */
 function renderStatusBar() {
   const bar = el('div', 'statusbar');
   if (!state.showStatus) return bar;
 
   const batt = el('div', 'batt');
   const shell = el('div', 'batt-shell');
-  if (PREVIEW_STATUS.battery === null) {
+  const pct = PREVIEW_STATUS.battery;
+  if (pct === null) {
     batt.append(shell, el('span', 'batt-na', 'N/A'));
   } else {
     const fill = el('div', 'batt-fill');
-    fill.style.width = `${Math.max(0, Math.min(100, PREVIEW_STATUS.battery))}%`;
-    batt.append(shell, document.createTextNode(`${PREVIEW_STATUS.battery}%`));
+    fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (pct <= 20) fill.classList.add('low');
+    batt.append(shell, el('span', pct <= 20 ? 'batt-pct low' : 'batt-pct', `${pct}%`));
     shell.append(fill);
   }
   bar.append(batt);
 
-  if (PREVIEW_STATUS.wifiDevices > 0) {
-    bar.append(el('span', 'metric', `W${PREVIEW_STATUS.wifiDevices}`));
+  const metrics = el('div', 'status-metrics');
+
+  // BLE: 16x16 icon plus the scan count, cyan when anything was seen.
+  const bleOn = PREVIEW_STATUS.bleDevices > 0;
+  const ble = el('span', bleOn ? 'st-ble on' : 'st-ble');
+  ble.append(el('span', 'st-icon', '\u16d7'));
+  ble.append(el('span', 'st-num', String(PREVIEW_STATUS.bleDevices)));
+  metrics.append(ble);
+
+  // Wi-Fi: four bars, filled in proportion to the scan count (map 0..15 -> 0..100).
+  const wifiOn = PREVIEW_STATUS.wifiDevices > 0;
+  const strength = Math.max(0, Math.min(100,
+    Math.round((PREVIEW_STATUS.wifiDevices / 15) * 100)));
+  const wifi = el('span', wifiOn ? 'st-wifi on' : 'st-wifi');
+  for (let i = 0; i < 4; i++) {
+    const b = el('i', 'st-bar');
+    if (wifiOn && strength > i * 25) b.classList.add('lit');
+    b.style.height = `${(i + 1) * 3}px`;
+    wifi.append(b);
   }
-  if (PREVIEW_STATUS.bleDevices > 0) {
-    bar.append(el('span', 'metric', `B${PREVIEW_STATUS.bleDevices}`));
-  }
-  bar.append(el('span', 'spacer'));
-  bar.append(el('span', 'temp', `${PREVIEW_STATUS.tempC}\u00b0C`));
+  metrics.append(wifi);
+
+  metrics.append(el('span', 'st-temp', `${PREVIEW_STATUS.tempC}\u00b0C`));
+
+  // SD card: filled when mounted. The preview has no card, so it stays hollow.
+  const sd = el('span', PREVIEW_STATUS.sdMounted ? 'st-sd on' : 'st-sd');
+  sd.append(el('span', 'st-sd-shape'));
+  metrics.append(sd);
+
+  bar.append(el('span', 'spacer'), metrics);
   return bar;
 }
 
@@ -676,7 +983,10 @@ function openList(title, items) {
 }
 
 function goBack() {
-  if (state.view === 'feature') return openMainItem(state.title);
+  if (state.view === 'feature') {
+    stopDashboardTimer();
+    return openMainItem(state.title);
+  }
   if (state.view === 'list') {
     if (state.pages && state.page > 0) {
       state.page -= 1;
@@ -694,6 +1004,13 @@ function openFeature(name) {
   state.feature = name;
   state.selected = 0;
   state.items = [];
+  // The Karma screen is the one feature with a running simulation behind it.
+  if (name === 'Karma Attack') {
+    dashboard.reset();
+    startDashboardTimer();
+  } else {
+    stopDashboardTimer();
+  }
   render();
 }
 
@@ -753,6 +1070,10 @@ function renderFeature() {
   const panel = el('div', 'feature-panels');
   panel.append(el('div', 'feature-title', state.title));
 
+  if (state.feature === 'Karma Attack') {
+    return renderKarma(panel);
+  }
+
   if (state.feature === 'Touch Calibrate') {
     panel.append(
       el('div', 'feature-line', 'Touch the four targets.'),
@@ -775,6 +1096,85 @@ function renderFeature() {
   panel.append(back);
   wrap.append(panel);
   return wrap;
+}
+
+/* The live Karma dashboard, laid out like wifi.cpp:updateHeader().
+ *
+ * Stat cards: learned SSIDs | beacon rate | clients. Then the AP line, the
+ * "Top:" line with signal bars, and the activity log. The Start/Stop button
+ * is a real control in the preview because it is a real control on the
+ * device (the centre touch key drives it there).
+ */
+function renderKarma(panel) {
+  const d = dashboard;
+
+  panel.classList.add('karma');
+  panel.append(el('div', 'karma-live', d.started ? 'LIVE' : 'IDLE'));
+
+  const cards = el('div', 'karma-cards');
+  const card = (label, value, tone) => {
+    const c = el('div', 'karma-card');
+    c.append(el('div', `karma-value${tone ? ' ' + tone : ''}`, String(value)));
+    c.append(el('div', 'karma-label', label));
+    return c;
+  };
+  cards.append(
+    card('SSIDS', d.learned, d.learned > 0 ? 'on' : ''),
+    card('RATE', d.beaconRate, d.started && d.beaconRate > 0 ? 'accent' : ''),
+    card('CLIENTS', d.clients, d.clients > 0 ? 'ok' : ''),
+  );
+  panel.append(cards);
+
+  const ap = d.apLine;
+  panel.append(el('div', `karma-line tone-${ap.tone}`, ap.text));
+
+  const top = d.topLine;
+  const topRow = el('div', 'karma-top');
+  topRow.append(el('span', `karma-line tone-${top.tone}`, top.text));
+  if (top.bars >= 0) {
+    const bars = el('span', 'karma-bars');
+    for (let i = 0; i < 4; i++) {
+      const b = el('i', i < top.bars ? 'lit' : '');
+      b.style.height = `${(i + 1) * 3}px`;
+      bars.append(b);
+    }
+    topRow.append(bars);
+  }
+  panel.append(topRow);
+
+  panel.append(el('div', 'karma-log-title', 'ACTIVITY'));
+  const log = el('div', 'karma-log');
+  const lines = d.log;
+  if (!lines.length) {
+    log.append(el('div', 'karma-log-line tone-dim', '* idle - press Start'));
+  } else {
+    for (const [text, tone] of lines) {
+      log.append(el('div', `karma-log-line tone-${tone}`, text));
+    }
+  }
+  panel.append(log);
+
+  const controls = el('div', 'karma-controls');
+  const toggle = el('button', d.started ? 'karma-btn stop' : 'karma-btn', d.started ? 'Stop' : 'Start');
+  toggle.type = 'button';
+  click(toggle, () => {
+    d.start();
+    render();
+  });
+  const add = el('button', 'karma-btn ghost', 'Add');
+  add.type = 'button';
+  click(add, () => {
+    // Seeds one SSID, the same effect as the device's "Add" key.
+    d.step();
+    render();
+  });
+  controls.append(toggle, add);
+  panel.append(controls);
+
+  const back = el('div', 'feature-back', '\u25c0 Back');
+  click(back, () => goBack());
+  panel.append(back);
+  return panel;
 }
 
 /* ── render ──────────────────────────────────────────────────────── */

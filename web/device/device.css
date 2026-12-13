@@ -2,15 +2,18 @@
  * Not an emulator: colours, fonts and timing are approximations. */
 
 :root {
-  --bg: #07090d;
-  --panel: #0f1319;
-  --line: #1e2430;
+  /* Navy + black, matching ESP32-DIV/shared.h. The accent is the same
+   * rgb(57,117,238) the panel emits for ICON_Dark (0x3BBD), so a screenshot
+   * of this page and a photo of the device agree on the hue. */
+  --bg: #05070d;
+  --panel: #0b101c;
+  --line: #20305a;
   --text: #e8edf5;
   --muted: #8b95a7;
-  --accent: #ff9d2e;
-  --screen-bg: #0a0c10;
+  --accent: #3975ee;
+  --screen-bg: #080810;
   --screen-fg: #e8edf5;
-  --screen-ui: #4a5464;
+  --screen-ui: #4a5d83;
   --green: #37d67a;
   --red: #ff4d4f;
   --cyan: #35d0e0;
@@ -22,7 +25,7 @@ body {
   margin: 0;
   min-height: 100vh;
   background:
-    radial-gradient(at 15% 0%, rgba(255, 157, 46, 0.07), transparent 45%),
+    radial-gradient(at 15% 0%, rgba(57, 117, 238, 0.10), transparent 45%),
     radial-gradient(at 90% 10%, rgba(53, 208, 224, 0.06), transparent 40%),
     var(--bg);
   color: var(--text);
@@ -47,9 +50,9 @@ h1 {
   margin-top: 14px;
   font-size: 12px;
   line-height: 1.5;
-  color: #fbd48a;
-  background: #1c1408;
-  border: 1px solid #7c5a12;
+  color: #a9c4ff;
+  background: #0d1424;
+  border: 1px solid #24365e;
   border-radius: 8px;
   padding: 10px 14px;
   text-align: left;
@@ -69,7 +72,7 @@ h1 {
   width: 320px;
   padding: 26px 24px 34px;
   border-radius: 26px;
-  background: linear-gradient(165deg, #232a35 0%, #12161d 55%, #0b0e13 100%);
+  background: linear-gradient(165deg, #1a2338 0%, #0d1220 55%, #070a12 100%);
   box-shadow:
     0 0 0 1px #313a49,
     0 26px 60px rgba(0, 0, 0, 0.65),
@@ -145,11 +148,37 @@ h1 {
   width: 2px; height: 3px; background: #e8edf5; border-radius: 0 1px 1px 0;
 }
 .batt-fill { height: 100%; background: var(--green); border-radius: 1px; }
+.batt-fill.low { background: var(--red); }
 .batt-na { font-size: 8px; color: #98a2b3; }
+.batt-pct { font-size: 8px; color: var(--green); }
+.batt-pct.low { color: var(--red); }
 
 .statusbar .spacer { flex: 1; }
-.statusbar .metric { color: var(--cyan); font-size: 9px; }
-.statusbar .temp { color: var(--green); font-size: 9px; }
+
+/* Status bar metrics, matching utils.cpp:drawStatusBar(): BLE icon + count,
+ * Wi-Fi bars, temperature, SD. Sizes are the 240x320 panel's, scaled by the
+ * same factor as the rest of the screen. */
+.status-metrics { display: flex; align-items: center; gap: 5px; }
+.st-ble, .st-wifi, .st-sd { display: inline-flex; align-items: center; gap: 2px; }
+.st-icon { font-size: 9px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-icon { color: var(--cyan); opacity: 1; }
+.st-num { font-size: 8px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-num { color: var(--cyan); opacity: 1; }
+
+/* Four bars, heights 3/6/9/12px: the same step the firmware draws. */
+.st-wifi { align-items: flex-end; height: 12px; }
+.st-bar {
+  display: block; width: 3px; background: #ffffff; opacity: 0.3;
+  border-radius: 1px 1px 0 0;
+}
+.st-wifi.on .st-bar.lit { background: var(--green); opacity: 1; }
+.st-temp { font-size: 8px; color: var(--green); }
+
+.st-sd-shape {
+  display: block; width: 8px; height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 1px;
+}
+.st-sd.on .st-sd-shape { border-color: var(--green); background: rgba(55, 214, 122, 0.25); }
 
 .body {
   position: absolute;
@@ -229,7 +258,7 @@ h1 {
 }
 
 .menu-cell.selected { background: #1d232d; }
-.menu-cell.selected .glyph { border-color: var(--accent); box-shadow: 0 0 10px rgba(255,157,46,0.28); }
+.menu-cell.selected .glyph { border-color: var(--accent); box-shadow: 0 0 10px rgba(57,117,238,0.45); }
 
 /* ── List menus ───────────────────────────────────────────────── */
 .list-header {
@@ -249,7 +278,7 @@ h1 {
 }
 
 .list-row .idx { color: var(--screen-ui); width: 14px; font-size: 8px; }
-.list-row.selected { background: var(--accent); color: #10130f; }
+.list-row.selected { background: var(--accent); color: #ffffff; }
 .list-row.selected .idx { color: #4a3a1d; }
 
 .list-footer {
@@ -268,7 +297,7 @@ h1 {
 .feature-title { font-size: 10px; color: var(--accent); margin-bottom: 6px; }
 .feature-line { font-size: 8.5px; color: var(--screen-fg); line-height: 1.6; }
 .feature-line.dim { color: var(--screen-ui); }
-.feature-line.warn { color: #ffb45c; }
+.feature-line.warn { color: #9db8ff; }
 .feature-back {
   position: absolute; bottom: 2px; left: 8px;
   font-size: 8px; color: var(--screen-ui); cursor: pointer;
@@ -326,3 +355,61 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .stage { gap: 28px; }
   .controls { width: 320px; }
 }
+
+/* ── live Karma dashboard ────────────────────────────────────────────
+ * Matches wifi.cpp:updateHeader(): three stat cards side by side, a status
+ * line, the "Top:" line with signal bars, and a scrolling activity log.
+ * Kept inside the 240x320 screen, so sizes are the panel's, not the page's. */
+.feature-panels.karma { display: flex; flex-direction: column; gap: 3px; }
+
+.karma-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: var(--muted);
+}
+.karma-live:not(:empty) { font-weight: 700; }
+.feature-panels.karma .karma-live { color: #7f8ea8; }
+.feature-panels.karma .karma-live::after { content: ''; }
+
+.karma-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.karma-card {
+  border: 1px solid var(--line); border-radius: 3px;
+  background: rgba(57, 117, 238, 0.06);
+  padding: 2px 0 1px; text-align: center;
+}
+.karma-value { font-size: 13px; font-weight: 700; color: #5a6478; line-height: 1.05; }
+.karma-value.on { color: #ffffff; }
+.karma-value.accent { color: var(--accent); }
+.karma-value.ok { color: var(--green); }
+.karma-label { font-size: 6px; letter-spacing: 0.08em; color: var(--muted); }
+
+.karma-line { font-size: 8px; line-height: 1.35; }
+.tone-dim { color: #6b7688; }
+.tone-text { color: var(--screen-fg); }
+.tone-ok { color: var(--green); }
+.tone-warn { color: #ffb020; }
+.tone-accent { color: var(--accent); }
+
+.karma-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
+.karma-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.karma-bars i { display: block; width: 3px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.karma-bars i.lit { background: var(--accent); opacity: 1; }
+
+.karma-log-title { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); margin-top: 2px; }
+.karma-log {
+  flex: 1; min-height: 0; overflow: hidden;
+  border-top: 1px solid var(--line); padding-top: 2px;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.karma-log-line { font-size: 7px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.karma-controls { display: flex; gap: 4px; margin-top: 2px; }
+.karma-btn {
+  flex: 1; font: inherit; font-size: 8px; padding: 3px 0; cursor: pointer;
+  background: var(--accent); color: #fff; border: 1px solid var(--accent);
+  border-radius: 3px;
+}
+.karma-btn.stop { background: #8a2330; border-color: #b23040; }
+.karma-btn.ghost { background: transparent; color: var(--screen-fg); border-color: var(--line); }
+.karma-btn:hover { filter: brightness(1.15); }
+.karma-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
