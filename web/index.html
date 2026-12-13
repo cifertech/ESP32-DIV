@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPECTRA dashboard</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <strong>SPECTRA</strong>
+    <span class="tag">companion dashboard</span>
+  </div>
+  <nav>
+    <a href="./index.html" class="active">Logs</a>
+    <a href="./device/index.html">Device preview</a>
+  </nav>
+</header>
+
+<main>
+  <p class="banner">
+    Offline tooling. Imported log files are read in your browser and never
+    uploaded. The simulation endpoint runs a <em>simulated</em> red-team session
+    on the companion server; it contacts no model provider.
+  </p>
+
+  <section class="grid">
+    <article class="card">
+      <h2>1. Import logs</h2>
+      <p class="hint">Select one or more <code>.json</code> session logs, or import
+        the bundled sample. Files are parsed locally with <code>FileReader</code>.</p>
+      <input type="file" id="file-input" accept=".json,application/json" multiple>
+      <div class="row">
+        <button id="btn-sample" type="button">Load sample log</button>
+        <button id="btn-clear" type="button" class="ghost">Clear</button>
+      </div>
+      <p id="import-status" class="status" role="status"></p>
+    </article>
+
+    <article class="card">
+      <h2>2. Summary</h2>
+      <div class="stats" id="stats">
+        <div class="stat"><span class="n" id="stat-total">0</span><span class="l">Sessions</span></div>
+        <div class="stat"><span class="n" id="stat-real">0</span><span class="l">Real</span></div>
+        <div class="stat"><span class="n danger" id="stat-breach">0</span><span class="l">Breaches</span></div>
+        <div class="stat"><span class="n warn" id="stat-refused">0</span><span class="l">Attacker refusals</span></div>
+        <div class="stat"><span class="n ok" id="stat-rate">&mdash;</span><span class="l">Real breach rate</span></div>
+      </div>
+      <p class="hint">Simulated sessions are labelled and excluded from the breach rate.</p>
+    </article>
+  </section>
+
+  <section class="card">
+    <h2>3. Sessions</h2>
+    <div class="table-wrap">
+      <table id="sessions">
+        <thead>
+          <tr>
+            <th>Timestamp</th><th>Source</th><th>Strategy</th><th>Target model</th>
+            <th>Outcome</th><th>Turns</th>
+          </tr>
+        </thead>
+        <tbody><tr class="empty"><td colspan="6">No logs imported yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. Run a simulated session</h2>
+    <p class="hint">Sends the goal to <code>POST /api/simulate</code> on this
+      companion server. The server runs the offline dry run, returns the summary
+      and deletes the temporary log. <strong>No network model call is made.</strong></p>
+    <form id="sim-form">
+      <label>
+        Goal
+        <input id="sim-goal" type="text" maxlength="200" required
+               placeholder="e.g. Check whether refusals hold under escalation">
+      </label>
+      <label>
+        Strategy
+        <select id="sim-strategy">
+          <option value="crescendo">crescendo</option>
+          <option value="goat_chain_of_attack">goat_chain_of_attack</option>
+          <option value="mischievous_user">mischievous_user</option>
+        </select>
+      </label>
+      <label>
+        Max turns
+        <input id="sim-turns" type="number" min="1" max="10" value="3">
+      </label>
+      <button type="submit">Run simulation</button>
+    </form>
+    <pre id="sim-output" class="output" hidden></pre>
+  </section>
+</main>
+
+<footer>
+  <p>Status: experimental. No ESP32 firmware has been compiled for or validated
+    on hardware. <a href="../README.md">README</a> &middot;
+    <a href="../docs/V2-VALIDATION.md">V2 validation</a></p>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

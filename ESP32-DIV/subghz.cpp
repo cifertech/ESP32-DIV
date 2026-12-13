@@ -441,6 +441,11 @@ static void subghzSetBruteNavLabels() {
 }
 
 namespace replayat { void replayHandleNavButtons(); }
+// Forward-declared at file scope: jammingdetector's teardown calls this, and it
+// is defined inside namespace replayat far below, so without a declaration the
+// build fails with "'replayBeepStop' was not declared in this scope". It stays
+// in the replayat namespace so it keeps access to the buzzer statics.
+namespace replayat { void replayBeepStop(); }
 namespace subjammer { void subjammerHandleNavButtons(); }
 namespace SavedProfile { void profileHandleNavButtons(); }
 namespace SubBrute { void bruteHandleNavButtons(); }
@@ -489,7 +494,7 @@ struct __attribute__((packed)) Profile {
 uint16_t profileCount = 0;
 
 RCSwitch mySwitch = RCSwitch();
-arduinoFFT FFTSUB = arduinoFFT();
+// FFT object is created inside spectraFftMagnitude(); see FftCompat.h.
 
 const uint16_t samplesSUB = ESP32DIV_FFT_SAMPLES;
 const double FrequencySUB = 5000;
@@ -593,14 +598,25 @@ static void replayBeep(uint16_t hz = 2200, uint16_t ms = 60) {
   #endif
 }
 
+// Silence the buzzer unconditionally. Safe to call from any loop or cleanup
+// path: without this the tone only stops when ReplayAttackLoop runs
+// replayBeepPoll(), so a beep followed by a mode change or exit left the buzzer
+// sounding forever (#117).
+void replayBeepStop() {
+  #ifdef BUZZER_PIN
+  if (!buzzerArmed) return;
+  ledcWriteTone(BUZZER_LEDC_CH, 0);
+  ledcDetachPin(BUZZER_PIN);
+  buzzerArmed = false;
+  buzzerOffAtMs = 0;
+  #endif
+}
+
 static void replayBeepPoll() {
   #ifdef BUZZER_PIN
   if (!buzzerArmed) return;
   if ((int32_t)(millis() - buzzerOffAtMs) < 0) return;
-  ledcWriteTone(BUZZER_LEDC_CH, 0);
-
-  ledcDetachPin(BUZZER_PIN);
-  buzzerArmed = false;
+  replayBeepStop();
   #endif
 }
 
@@ -1061,9 +1077,8 @@ for (int i = 0; i < samplesSUB; i++) {
 
   micro_s = micros();
 
-  FFTSUB.Windowing(vRealSUB, samplesSUB, FFT_WIN_TYP_HAMMING, FFT_FORWARD);
-  FFTSUB.Compute(vRealSUB, vImagSUB, samplesSUB, FFT_FORWARD);
-  FFTSUB.ComplexToMagnitude(vRealSUB, vImagSUB, samplesSUB);
+  // Version-agnostic call: works with arduinoFFT 1.x and 2.x (#22).
+  spectra_fft::spectraFftMagnitude(vRealSUB, vImagSUB, samplesSUB);
 
 unsigned int left_x = 120;
 unsigned int graph_y_offset = kGraphYOffset;
@@ -1413,6 +1428,7 @@ void ReplayAttackLoop() {
 
     if (feature_active && (feature_exit_requested || featureExitButtonPressed())) {
         replayDisarmReceive();
+        replayBeepStop();
         feature_exit_requested = true;
         return;
     }
@@ -2771,6 +2787,20 @@ void subjammerSetup() {
    updateDisplay();
    uiDrawn = false;
    subghzRedrawNavChrome();
+}
+
+// Teardown the dispatcher calls after the jammer's while loop.
+//
+// subjammerLoop() sets feature_exit_requested on a touch exit and returns, but
+// nothing in this namespace ever parks the CC1101: the loop paths that call
+// setSidle() are the per-frequency ones, not the exit path. The radio was left
+// running after SubGHz > Jammer was exited (same shape as #255/#274).
+void subjammerTeardown() {
+  feature_exit_requested = false;
+  jammingRunning = false;
+  digitalWrite(TX_PIN, LOW);
+  ELECHOUSE_cc1101.setSidle();
+  restoreSdAfterSharedSpi();
 }
 
 void subjammerLoop() {
@@ -4202,9 +4232,16 @@ static void handleInput() {
   }
 }
 
-static void exitCleanup() {
+// Single implementation for both exit paths, so they cannot drift apart.
+static void releaseJammerAndRadio() {
+  jamActive = false;
+  replayat::replayBeepStop();
   ELECHOUSE_cc1101.setSidle();
   restoreSdAfterSharedSpi();
+}
+
+static void exitCleanup() {
+  releaseJammerAndRadio();
 }
 
 void Setup() {
@@ -4252,6 +4289,17 @@ void Setup() {
   jdRunUI();
   jdDrawStaticChrome();
   jdDrawStatusBox(false, false);
+}
+
+// Teardown the dispatcher can call after its feature loop.
+//
+// Loop() only runs exitCleanup() when it is still being called, but a touch
+// exit is detected by featureExitButtonPressed() *in the dispatcher*, which
+// then breaks out of its while loop. The CC1101 was left in TX/RX with the
+// jammer's jamActive state set, so the SubGHz jammer kept transmitting after
+// being exited (same shape as #255/#274).
+void Teardown() {
+  releaseJammerAndRadio();
 }
 
 void Loop() {

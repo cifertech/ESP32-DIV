@@ -5,6 +5,9 @@
 #include <vector>
 #include "driver/gpio.h"
 #include "Touchscreen.h"
+#include "TouchMap.h"
+#include "Battery.h"
+#include "FuelGauge.h"
 #include "config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -473,8 +476,84 @@ void requestStatusBarRedraw() {
 const float R1 = 100000.0;
 const float R2 = 100000.0;
 
+#if ESP32DIV_HAS_FUEL_GAUGE
+// IP5306-I2C battery level, cached because the status bar polls this function
+// on every refresh and a failed I2C transaction costs ~50 ms of bus timeout.
+// Issues #215/#147/#69/#58/#197/#248: V2 has no battery ADC divider; the
+// gauge is the only source of truth.
+static int  s_ip5306CachedPercent = -1;
+static uint32_t s_ip5306LastPollMs = 0;
+static bool s_ip5306Probed = false;
+static bool s_ip5306Present = false;
+static constexpr uint32_t kIp5306PollIntervalMs = 1500;
+
+static bool ip5306ReadLevelRaw(uint8_t& rawLevel) {
+  if (!s_ip5306Present) return false;
+  Wire.beginTransmission(kIp5306I2cAddr);
+  Wire.write(kIp5306RegBatteryLevel);
+  if (Wire.endTransmission(false) != 0) {
+    return false;
+  }
+  // requestFrom() returns uint8_t on core 2.x and size_t on some 3.x builds;
+  // compare as unsigned so neither warns.
+  const auto received = Wire.requestFrom((uint8_t)kIp5306I2cAddr, (uint8_t)1);
+  if ((unsigned)received != 1u || Wire.available() < 1) {
+    return false;
+  }
+  rawLevel = (uint8_t)Wire.read();
+  return true;
+}
+
+static float readFuelGaugeVoltage() {
+  const uint32_t now = millis();
+
+  // Probe once; a missing gauge must not stall every status-bar refresh.
+  if (!s_ip5306Probed) {
+    s_ip5306Probed = true;
+    // The gauge may be read before initPcf8574Buttons() has started the I2C
+    // bus (and on boards that have no PCF8574 at all). begin() is idempotent
+    // on the ESP32 core when the pins match, so calling it here is safe.
+    Wire.begin();
+    Wire.setTimeOut(50);
+    Wire.beginTransmission(kIp5306I2cAddr);
+    s_ip5306Present = (Wire.endTransmission() == 0);
+    if (s_ip5306Present) {
+      Serial.printf("[FUEL] IP5306 found at 0x%02X\n", kIp5306I2cAddr);
+    } else {
+      Serial.println("[FUEL] IP5306 not found; battery state unknown");
+    }
+  }
+  if (!s_ip5306Present) {
+    return kBatteryVoltageUnknown;
+  }
+
+  if (s_ip5306CachedPercent < 0 || (now - s_ip5306LastPollMs) >= kIp5306PollIntervalMs) {
+    s_ip5306LastPollMs = now;
+    uint8_t raw = 0;
+    if (ip5306ReadLevelRaw(raw)) {
+      const int pct = ip5306LevelPercent(raw);
+      if (pct >= 0) {
+        s_ip5306CachedPercent = pct;
+      }
+    }
+  }
+
+  return fuelGaugePercentToVoltage(s_ip5306CachedPercent);
+}
+#endif  // ESP32DIV_HAS_FUEL_GAUGE
+
 float readBatteryVoltage()
 {
+#if ESP32DIV_HAS_FUEL_GAUGE
+  return readFuelGaugeVoltage();
+#else
+  // BATTERY_ADC_PIN is -1 on boards without a battery divider (including
+  // the default V2 profile). Reading an unconfigured pin yields garbage
+  // ADC values, so report "unknown" instead of a fake percentage.
+  if (BATTERY_ADC_PIN < 0) {
+    return kBatteryVoltageUnknown;
+  }
+
   static bool adcInitialized = false;
 
   if (!adcInitialized)
@@ -494,7 +573,12 @@ float readBatteryVoltage()
 
   float avgMv = sum / (float)sampleCount;
 
+  // Matches the original 1:1 divider assumption (R1 == R2 == 100k). The
+  // BATTERY_VDIV_R1/R2 macros in shared.h are NOT used here: their values
+  // (200k/100k) are unvalidated on V2 hardware, so changing the scaling
+  // is deferred until a bench measurement exists (docs/V2-VALIDATION.md).
   return (avgMv / 1000.0f) * 2.0f;
+#endif  // ESP32DIV_HAS_FUEL_GAUGE
 }
 
 float readInternalTemperature() {
@@ -520,8 +604,13 @@ void updateSdCardStatus() {
 }
 
 static bool statusBarBatteryMeaningfulChange(int newPct, int oldPct, bool force) {
-  if (force || oldPct == -1) {
-    return true;
+  if (force || oldPct == -2) {
+    return true;  // first draw
+  }
+  // -1 means "N/A" (no battery ADC pin); any switch involving the sentinel
+  // must repaint, otherwise a stale percentage or "N/A" stays on screen.
+  if (newPct < 0 || oldPct < 0) {
+    return newPct != oldPct;
   }
   if (newPct <= 25 || oldPct <= 25) {
     return newPct != oldPct;
@@ -541,7 +630,9 @@ static int statusBarTempBand(float t) {
 }
 
 void drawStatusBar(float batteryVoltage, bool forceUpdate, bool bottomSeparator) {
-  static int lastBatteryPercentage = -1;
+  // -2 = nothing drawn yet, -1 = "N/A" (no battery ADC pin configured),
+  // 0..100 = a real percentage. -1 is a distinct state, not "first draw".
+  static int lastBatteryPercentage = -2;
   static int lastWifiHalf          = -100000;
   static int lastBleHalf           = -100000;
   static int lastTempBand          = -100;
@@ -549,8 +640,11 @@ void drawStatusBar(float batteryVoltage, bool forceUpdate, bool bottomSeparator)
   static bool lastWardGpsIcon      = false;
   static uint32_t lastWardBlinkPhase = 0;
 
-  int batteryPercentage = ::map(batteryVoltage * 100, 300, 420, 0, 100);
-  batteryPercentage = constrain(batteryPercentage, 0, 100);
+  // batteryPercent() returns -1 when no battery ADC pin is configured
+  // (e.g. the default V2 profile); the status bar then shows "N/A".
+  int batteryPercentage = batteryVoltageValid(batteryVoltage)
+                              ? constrain(::map(batteryVoltage * 100, 300, 420, 0, 100), 0, 100)
+                              : -1;
 
   int wifiDevices = 0;
   int bleDevices  = 0;
@@ -611,15 +705,20 @@ void drawStatusBar(float batteryVoltage, bool forceUpdate, bool bottomSeparator)
     tft.drawRoundRect(x, y, 22, 10, 2, TFT_WHITE);
     tft.fillRect(x + 22, y + 3, 2, 4, TFT_WHITE);
 
-    int batteryLevelWidth = ::map(batteryPercentage, 0, 100, 0, 20);
+    const bool battKnown = batteryPercentage >= 0;
+    int batteryLevelWidth = battKnown ? ::map(batteryPercentage, 0, 100, 0, 20) : 0;
     uint16_t batteryColor = (batteryPercentage > 20) ? GREEN : TFT_RED;
-    tft.fillRoundRect(x + 2, y + 2, batteryLevelWidth, 6, 1, batteryColor);
+    if (battKnown) {
+      tft.fillRoundRect(x + 2, y + 2, batteryLevelWidth, 6, 1, batteryColor);
+    }
 
     tft.setCursor(x + 30, y + 2);
-    tft.setTextColor(GREEN, UI_LABLE);
+    // UI_TEXT is a theme colour defined in shared.h; TFT_LIGHTGREY is not
+    // guaranteed to exist in every bundled TFT_eSPI version.
+    tft.setTextColor(battKnown ? GREEN : UI_TEXT, UI_LABLE);
     tft.setTextFont(1);
     tft.setTextSize(1);
-    tft.print(String(batteryPercentage) + "%");
+    tft.print(battKnown ? String(batteryPercentage) + "%" : "N/A");
 
     const int iconW         = 16;
     const int gap           = 3;
@@ -3098,6 +3197,11 @@ namespace TouchCalib {
 static int stepIdx = 0;
 static uint16_t xs[4], ys[4];
 static const int pts[4][2] = { {20,20}, {TFT_WIDTH-20,20}, {TFT_WIDTH-20,TFT_HEIGHT-20}, {20,TFT_HEIGHT-20} };
+// Fresh-press tracking: a point is only accepted on a new press edge, so
+// holding the finger down cannot fill every target with one touch.
+static bool s_wasDown = false;
+static unsigned long s_lastAcceptMs = 0;
+static constexpr unsigned long kMinPressIntervalMs = 300;
 
 static void drawTarget(int x,int y){
   tft.fillScreen(UI_BG);
@@ -3111,33 +3215,46 @@ static void drawTarget(int x,int y){
 
 void setup(){
   stepIdx=0;
+  s_wasDown=false;
+  s_lastAcceptMs=0;
   drawTarget(pts[0][0], pts[0][1]);
 }
 
 void loop(){
   if (stepIdx>=4){
-    uint16_t xMin = min(xs[0], xs[3]);
-    uint16_t xMax = max(xs[1], xs[2]);
-    uint16_t yMin = min(ys[0], ys[1]);
-    uint16_t yMax = max(ys[2], ys[3]);
-    auto& s = settings();
-    s.touchXMin = xMin; s.touchXMax = xMax;
+    // Targets are hit top-left, top-right, bottom-right, bottom-left.
+    // touchCalibrateFromSamples() derives the axis direction from the pairs
+    // that share a row/column, so a reversed panel keeps its orientation
+    // instead of being normalised into a wrong mapping (issue #198).
 #if defined(BOARD_CYD)
-    s.touchYMin = yMin; s.touchYMax = yMax;
+    constexpr bool kYInvertedOut = false;
 #else
-    s.touchYMin = yMax; s.touchYMax = yMin;
+    constexpr bool kYInvertedOut = true;
 #endif
+    const TouchCalibration cal = touchCalibrateFromSamples(xs, ys, kYInvertedOut);
 
-    bool ok = settingsSave();
+    auto& s = settings();
+    bool ok = false;
+    if (cal.valid) {
+      s.touchXMin = (uint16_t)cal.xMin; s.touchXMax = (uint16_t)cal.xMax;
+      s.touchYMin = (uint16_t)cal.yMin; s.touchYMax = (uint16_t)cal.yMax;
+      ok = settingsSave();
+    }
 
     tft.fillScreen(UI_BG);
     tft.setTextColor(ok ? UI.ok : UI.warn, UI_BG);
     tft.setCursor(70, 8);
-    tft.print(ok ? "Calibration Saved" : "Save FAILED");
+    tft.print(ok ? "Calibration Saved" : "Calibration FAILED");
 
     tft.setTextColor(UI_TEXT, UI_BG);
     tft.setCursor(70,28);
-    tft.printf("X:[%u..%u] Y:[%u..%u]", xMin,xMax,yMin,yMax);
+    if (cal.valid) {
+      tft.printf("X:[%d..%d] Y:[%d..%d]", cal.xMin, cal.xMax, cal.yMin, cal.yMax);
+    } else {
+      // Most often the two targets read the same value: the touch panel is not
+      // reporting position. Say so instead of claiming a save.
+      tft.print("Touch not detected");
+    }
 
     delay(1200);
     feature_exit_requested = true;
@@ -3145,12 +3262,22 @@ void loop(){
   }
 
   int16_t rx = 0, ry = 0;
-  if (readTouchRawXY(rx, ry)) {
-    xs[stepIdx] = (uint16_t)rx;
-    ys[stepIdx] = (uint16_t)ry;
-    stepIdx++;
-    if (stepIdx<4) drawTarget(pts[stepIdx][0], pts[stepIdx][1]);
+  const bool down = readTouchRawXY(rx, ry);
+  if (down) {
+    const unsigned long now = millis();
+    const bool freshPress = !s_wasDown && (now - s_lastAcceptMs >= kMinPressIntervalMs);
+    // Reject readings outside the 12-bit XPT2046 range.
+    const bool inRange = (rx >= TOUCH_RAW_MIN && rx <= TOUCH_RAW_MAX &&
+                          ry >= TOUCH_RAW_MIN && ry <= TOUCH_RAW_MAX);
+    if (freshPress && inRange) {
+      xs[stepIdx] = (uint16_t)rx;
+      ys[stepIdx] = (uint16_t)ry;
+      stepIdx++;
+      s_lastAcceptMs = now;
+      if (stepIdx<4) drawTarget(pts[stepIdx][0], pts[stepIdx][1]);
+    }
   }
+  s_wasDown = down;
   delay(100);
 }
 }

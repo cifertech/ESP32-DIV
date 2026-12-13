@@ -8,6 +8,7 @@
 #include "nvs_flash.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "WifiHelpers.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
@@ -145,6 +146,10 @@ static uint32_t pcapDropped = 0;
 static uint32_t pcapLastFlushMs = 0;
 
 static constexpr uint8_t PCAP_POOL_SIZE = ESP32DIV_PCAP_POOL_SIZE;
+// Slots written per UI pass. Must be >= the pool so one pass can always empty
+// the queue; when it was a fixed 12 against a pool of 3 on classic ESP32 the
+// queue filled faster than it drained during a handshake burst (#275).
+static constexpr uint16_t PCAP_DRAIN_BUDGET = PCAP_POOL_SIZE;
 struct PcapSlot {
   PcapRecordHeader hdr;
   uint16_t caplen;
@@ -326,7 +331,11 @@ static uint16_t pcapChannelToFreqMHz(uint8_t channel) {
   if (channel == 14) return 2484;
   if (channel >= 1 && channel <= 13) return (uint16_t)(2407 + channel * 5);
 
-  if (channel >= 32) return (uint16_t)(5000 + channel * 5);
+  // 5 GHz channels run 32..177 (5180..5885 MHz). Upper bound matters: a
+  // corrupt or hostile packet with channel 200 would otherwise be written into
+  // the PCAP as 6000 MHz, which is not a Wi-Fi channel. Matches the WiGLE and
+  // ESP32Marauder convention, which returns 0 (unknown) outside the band.
+  if (channel >= 32 && channel <= 177) return (uint16_t)(5000 + channel * 5);
   return 0;
 }
 
@@ -340,7 +349,7 @@ static uint16_t pcapChannelFlags(uint16_t freqMHz) {
 #define MAX_X ESP32DIV_PKT_GRAPH_WIDTH
 #define MAX_Y 320
 
-arduinoFFT FFT = arduinoFFT();
+// FFT object is created inside spectraFftMagnitude(); see FftCompat.h.
 
 bool btnLeftPressed = false;
 bool btnRightPressed = false;
@@ -397,9 +406,8 @@ void do_sampling_FFT() {
 
   microseconds = micros();
 
-  FFT.Windowing(vReal, samples, FFT_WIN_TYP_HAMMING, FFT_FORWARD);
-  FFT.Compute(vReal, vImag, samples, FFT_FORWARD);
-  FFT.ComplexToMagnitude(vReal, vImag, samples);
+  // Version-agnostic call: works with arduinoFFT 1.x and 2.x (#22).
+  spectra_fft::spectraFftMagnitude(vReal, vImag, samples);
 
   // Original layout: mirrored waterfall centered at x=120 (full ~240px width with 256-pt FFT).
   unsigned int left_x = 120;
@@ -522,10 +530,15 @@ void wifi_promiscuous(void* buf, wifi_promiscuous_pkt_type_t type) {
   wifi_promiscuous_pkt_t* pkt = (wifi_promiscuous_pkt_t*)buf;
   wifi_pkt_rx_ctrl_t ctrl = (wifi_pkt_rx_ctrl_t)pkt->rx_ctrl;
 
-  if (type == WIFI_PKT_MGMT && (pkt->payload[0] == 0xA0 || pkt->payload[0] == 0xC0 )) deauths++;
-
   if (type == WIFI_PKT_MISC) return;
   if (ctrl.sig_len > SNAP_LEN) return;
+  // Check the payload length *before* reading payload[0]: a zero-length or
+  // truncated management frame would otherwise be read out of bounds.
+  if (type == WIFI_PKT_MGMT && ctrl.sig_len >= 1 &&
+      (pkt->payload[0] == 0xA0 || pkt->payload[0] == 0xC0)) {
+    // Saturating: a sustained flood must not wrap the counter to zero.
+    if (deauths < 0xFFFFFFFFu) deauths++;
+  }
 
   const uint16_t packetLength = (uint16_t)ctrl.sig_len;
   tmpPacketCounter++;
@@ -806,6 +819,28 @@ void ptmSetup() {
   redrawTouchButtonBar();
 }
 
+// Tear down everything ptmLoop() may have enabled.
+//
+// ptmLoop() has two exit branches that call pcapStop(), but neither is reached
+// on a *touch* exit (#274): featureExitButtonPressed() only becomes true after
+// runUI() has processed the tap, and the branch after runUI() tests
+// feature_exit_requested, which the touch path never sets. The dispatcher in
+// ESP32-DIV.ino then breaks out of the feature loop, leaving promiscuous mode
+// enabled and the pcap file open until the next capture starts.
+//
+// The dispatch calls this after its while loop instead, so cleanup no longer
+// depends on which branch wins. pcapStop() is idempotent, so the existing
+// branches in ptmLoop() can stay.
+void ptmTeardown() {
+  esp_wifi_set_promiscuous(false);
+  if (pcapPacketsWritten || pcapDropped) {
+    Serial.printf("[PCAP] PacketMonitor stopped. written=%lu dropped=%lu\n",
+                  (unsigned long)pcapPacketsWritten, (unsigned long)pcapDropped);
+  }
+  pcapStop();
+  s_ptmHwReady = false;
+}
+
 void ptmLoop() {
 
   if (!s_ptmHwReady) {
@@ -851,7 +886,7 @@ void ptmLoop() {
     uint8_t slotIdx;
 
     uint16_t drained = 0;
-    while (drained < 12 && xQueueReceive(pcapWriteQ, &slotIdx, 0) == pdTRUE) {
+    while (drained < PCAP_DRAIN_BUDGET && xQueueReceive(pcapWriteQ, &slotIdx, 0) == pdTRUE) {
       if (slotIdx < PCAP_POOL_SIZE) {
         PcapSlot& s = pcapPool[slotIdx];
         const size_t wroteHdr = pcapFile.write((const uint8_t*)&s.hdr, sizeof(s.hdr));
@@ -1627,7 +1662,7 @@ void snifferCallback(void* buf, wifi_promiscuous_pkt_type_t type) {
   }
   uint8_t* payload = packet->payload;
 
-  if (type == WIFI_PKT_MGMT) {
+  if (type == WIFI_PKT_MGMT && deauthFrameInspectable((uint16_t)packet->rx_ctrl.sig_len)) {
     uint8_t frameType = payload[0];
 
     if (frameType == 0xC0) {
@@ -1636,7 +1671,7 @@ void snifferCallback(void* buf, wifi_promiscuous_pkt_type_t type) {
 
       for (int i = 0; i < MAX_NETWORKS; i++) {
         if (memcmp(senderMAC, macList[i], 6) == 0) {
-          deauth[i]++;
+          saturatingIncrement(deauth[i]);
           deauthAlertIndex = i;
           deauthAlertPending = true;
           break;
@@ -2010,6 +2045,13 @@ static volatile bool bgScanRunning = false;
 static volatile bool fgWifiScanInProgress = false;
 static uint32_t bgBootMs = 0;
 
+// Set by pauseBackgroundWifiScan() while a foreground feature owns the radio.
+// Checked at the top of every background pass, so a feature that takes the
+// radio never races the background task's WiFi.mode()/scanDelete()/
+// scanNetworks() calls. That race is what rebooted the device during a manual
+// scan (#126, #130).
+static volatile bool bgScanPaused = false;
+
 /** Stop an in-flight scan started by the background task only — never abort foreground/manual scans. */
 static void stopBgWifiScanIfRunning() {
   if (fgWifiScanInProgress) return;
@@ -2030,6 +2072,12 @@ static void bgWifiScanTask(void* ) {
   for (;;) {
     const uint32_t now = millis();
     if (bgBootMs == 0) bgBootMs = now;
+
+    // A foreground feature owns the radio: do not touch it at all.
+    if (bgScanPaused) {
+      vTaskDelay(100 / portTICK_PERIOD_MS);
+      continue;
+    }
 
     const bool idleOk = (now - bgBootMs) > BG_BOOT_GRACE_MS;
     if (settings().autoWifiScan && idleOk && !feature_active && !in_sub_menu) {
@@ -2077,6 +2125,20 @@ static void bgWifiScanTask(void* ) {
       vTaskDelay(1000 / portTICK_PERIOD_MS);
     }
   }
+}
+
+// Stop the background scanner from touching the radio for the duration of a
+// foreground feature. Cancels any in-flight async scan first so the feature
+// starts from a clean driver state.
+void pauseBackgroundWifiScan() {
+  bgScanPaused = true;
+  stopBgWifiScanIfRunning();
+  fgWifiScanInProgress = true;
+}
+
+void resumeBackgroundWifiScan() {
+  fgWifiScanInProgress = false;
+  bgScanPaused = false;
 }
 
 void startBackgroundScanner() {
@@ -2129,7 +2191,7 @@ bool loadApListFromWifiCache(wifi_ap_record_t** ap_list, int* network_count,
   if (!wifiCacheValidForReuse() || !ap_list || !network_count || !compare_ap) {
     return false;
   }
-  const int n = WiFi.scanComplete();
+  const int n = clampApCount(WiFi.scanComplete(), ESP32DIV_MAX_WIFI_NETWORKS);
   if (n <= 0) return false;
 
   if (*ap_list) {
@@ -2635,6 +2697,10 @@ void runUI() {
 
 void wifiscanSetup() {
   pauseBackgroundRadioTasks();
+  // Also stop the Wi-Fi background scanner: it is a separate task that was
+  // still calling WiFi.mode()/scanDelete()/scanNetworks() while this feature
+  // scanned, which rebooted the device (#126, #130).
+  WifiScan::pauseBackgroundWifiScan();
   setTouchButtonInputEnabled(true);
   wifiScanUpdateNavLabels();
   featureClearContent(TFT_BLACK);
@@ -2675,6 +2741,17 @@ void wifiscanSetup() {
   }
 
   redrawTouchButtonBar();
+}
+
+// Hand the radio back to the background scanner when the feature exits.
+//
+// This originally also did `scanning = false`. There is no WifiScan::scanning:
+// the sketch has separate `scanning` flags in Deauther and ProbeRequestFlood,
+// but WifiScan tracks its state through feature_active. That line was an
+// invention of an earlier revision and produced an undefined reference at link
+// time. Resuming the background scanner is the whole job.
+void wifiscanTeardown() {
+  WifiScan::resumeBackgroundWifiScan();
 }
 
 void wifiscanLoop() {
@@ -2784,6 +2861,23 @@ static uint32_t cp_deauth_packet_count = 0;
 static uint32_t cp_deauth_success_count = 0;
 static unsigned long cp_last_deauth_time = 0;
 
+// Deauthentication frame layout (IEEE 802.11-2020, 9.3.3.13):
+//   0-1 frame control | 2-3 duration | 4-9 addr1 (DA) | 10-15 addr2 (SA)
+//   16-21 addr3 (BSSID) | 22-23 sequence control | 24-25 reason code
+// The 26-byte template already ends with the reason-code field (0x0001
+// unspecified-reason). Writing frame[26] wrote one byte past the array and
+// never touched the reason code (#253); write the field explicitly instead.
+}
+// --- end of the CaptivePortal section that owns cp_deauth_frame_default ---
+
+// Hoisted out of namespace CaptivePortal: DEAUTH_REASON_OFFSET is also used by
+// Deauther at the bottom of this file, where the CaptivePortal member was not
+// visible ("'DEAUTH_REASON_OFFSET' was not declared in this scope").
+static constexpr size_t DEAUTH_REASON_OFFSET = 24;
+static constexpr size_t DEAUTH_FRAME_LEN = 26;
+
+namespace CaptivePortal {
+
 static uint8_t cp_deauth_frame_default[26] = {
     0xC0, 0x00,
     0x00, 0x00,
@@ -2808,8 +2902,11 @@ void drawMainMenu();
 #define SSID_ADDR 0
 #define CRED_ADDR 32
 #define COUNT_ADDR 1248
-#define MAX_CREDS 20
 #define CRED_SIZE 64
+// 19, not 20: the 20th 64-byte record would start at 32 + 19*64 = 1248,
+// exactly on top of COUNT_ADDR, so the count byte would be overwritten by
+// credential data. Keep the credential area strictly below COUNT_ADDR.
+#define MAX_CREDS ((COUNT_ADDR - CRED_ADDR) / CRED_SIZE)
 
 String terminalBuffer[MAX_LINES];
 uint16_t colorBuffer[MAX_LINES];
@@ -2909,18 +3006,21 @@ void saveCredential(String username, String password, String ssid) {
   strncpy(cred.ssid, ssid.c_str(), 31);
   cred.ssid[31] = '\0';
 
-  int count = EEPROM.read(COUNT_ADDR);
-  Serial.printf("Before saving, credential count: %d\n", count);
+  // Normalize the stored count: an erased or corrupted EEPROM can read
+  // outside [0, MAX_CREDS], which would otherwise write past the
+  // credential area and into COUNT_ADDR.
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   if (count < MAX_CREDS) {
     int addr = CRED_ADDR + (count * CRED_SIZE);
     EEPROM.put(addr, cred);
     count++;
     EEPROM.write(COUNT_ADDR, count);
     EEPROM.commit();
-    Serial.println("Credential saved at address " + String(addr));
-    Serial.println("Username: " + String(cred.username));
-    Serial.println("Password: " + String(cred.password));
-    Serial.println("SSID: " + String(cred.ssid));
+    // Do not print captured credentials to serial: the log is often
+    // screen-recorded, streamed, or attached to bug reports. Only the
+    // slot index is logged; credentials stay in EEPROM / the on-device
+    // credential list.
+    Serial.printf("Credential saved at EEPROM slot %d\n", addr);
     Serial.printf("After saving, credential count: %d\n", count);
   } else {
     Serial.println("Credential storage full");
@@ -3088,19 +3188,21 @@ static void cpSendDeauthFrame() {
 
   esp_wifi_set_channel(cp_target_channel, WIFI_SECOND_CHAN_NONE);
 
-  memcpy(cp_deauth_frame, cp_deauth_frame_default, 26);
+  memcpy(cp_deauth_frame, cp_deauth_frame_default, DEAUTH_FRAME_LEN);
   memcpy(&cp_deauth_frame[10], cp_target_ap.bssid, 6);
   memcpy(&cp_deauth_frame[16], cp_target_ap.bssid, 6);
-  cp_deauth_frame[26] = 7;
-  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, 26);
+  cp_deauth_frame[DEAUTH_REASON_OFFSET] = 7;      // reason: class-3 frame from nonassociated STA
+  cp_deauth_frame[DEAUTH_REASON_OFFSET + 1] = 0;
+  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, DEAUTH_FRAME_LEN);
 
-  memcpy(cp_deauth_frame, cp_deauth_frame_default, 26);
+  memcpy(cp_deauth_frame, cp_deauth_frame_default, DEAUTH_FRAME_LEN);
   memcpy(&cp_deauth_frame[10], cp_target_ap.bssid, 6);
   memcpy(&cp_deauth_frame[16], cp_target_ap.bssid, 6);
 
   memset(&cp_deauth_frame[4], 0xFF, 6);
-  cp_deauth_frame[26] = 7;
-  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, 26);
+  cp_deauth_frame[DEAUTH_REASON_OFFSET] = 7;
+  cp_deauth_frame[DEAUTH_REASON_OFFSET + 1] = 0;
+  Deauther::wsl_bypasser_send_raw_frame(cp_deauth_frame, DEAUTH_FRAME_LEN);
 
   cp_deauth_packet_count += 2;
 }
@@ -3152,10 +3254,10 @@ static void handleLoginPost() {
   String username = server.arg("username");
   String password = server.arg("password");
   String remoteIp = server.client().remoteIP().toString();
-  Serial.println("Captured Credentials:");
-  Serial.println("Username: " + username);
-  Serial.println("Password: " + password);
-  Serial.println("SSID: " + String(custom_ssid));
+  // Never log the captured password (or username) to serial: the serial
+  // console is frequently mirrored to a screen recording or bug report.
+  // The capture is still saved to EEPROM and the SD CSV export.
+  Serial.println("Captured credentials from " + remoteIp);
   saveCredential(username, password, custom_ssid);
   if (cpAppendCaptureToSD(remoteIp, username, password, String(custom_ssid))) {
     Serial.println("[SD] Captive capture appended to /captive_portal/captured.csv");
@@ -3215,7 +3317,7 @@ void saveSSID(String ssid) {
 }
 
 void deleteCredential(int index) {
-  int count = EEPROM.read(COUNT_ADDR);
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   if (index < 0 || index >= count) {
     Serial.println("Invalid credential index: " + String(index));
     return;
@@ -3713,7 +3815,7 @@ void drawCredList() {
   tft.print("SSID");
   tft.drawFastHLine(0, 80, 245, UI_LINE);
 
-  int count = EEPROM.read(COUNT_ADDR);
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   Serial.printf("Reading %d credentials from EEPROM\n", count);
 
   int startIdx = credPage * kCredRowsPerPage;
@@ -3727,8 +3829,11 @@ void drawCredList() {
     for (int i = startIdx; i < min(count, startIdx + kCredRowsPerPage); i++) {
       Credential cred;
       EEPROM.get(CRED_ADDR + (i * CRED_SIZE), cred);
-      Serial.printf("Credential %d at address %d: User=%s, Pass=%s, SSID=%s\n",
-                    i, CRED_ADDR + (i * CRED_SIZE), cred.username, cred.password, cred.ssid);
+      // Log the slot and SSID only: passwords are never written to the
+      // serial console. The on-device list still shows them for the
+      // operator who captured them.
+      Serial.printf("Credential %d at address %d: SSID=%s\n",
+                    i, CRED_ADDR + (i * CRED_SIZE), cred.ssid);
 
       tft.setTextColor(WHITE, TFT_BLACK);
       tft.setCursor(0, yOffset);
@@ -3834,7 +3939,7 @@ void handleMainMenu(int x, int y) {
 }
 
 void handleCredList(int x, int y) {
-  int count = EEPROM.read(COUNT_ADDR);
+  int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
   int startIdx = credPage * kCredRowsPerPage;
   int yOffset = 80;
 
@@ -4032,7 +4137,7 @@ static void cportalUpdateNavLabels() {
                       s_clonePrevEn ? "Prev" : nullptr,
                       s_clonePickMode ? "Pick" : nullptr);
   } else if (currentScreen == CRED_LIST) {
-    const int count = EEPROM.read(COUNT_ADDR);
+    const int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
     const bool hasPrev = credPage > 0;
     const bool hasNext = count > (credPage + 1) * kCredRowsPerPage;
     setTouchNavLabels("Back", "Clear", "Exit", "Export", hasNext ? "Next" : (hasPrev ? "Prev" : nullptr));
@@ -4097,7 +4202,7 @@ static void cportalHandleCredNavButtons() {
   if (now - cportalLastBtnMs < cportalDebounceMs) {
     return;
   }
-  const int count = EEPROM.read(COUNT_ADDR);
+  const int count = clampCredCount((int)EEPROM.read(COUNT_ADDR), MAX_CREDS);
 
   const bool hasPrev = credPage > 0;
   const bool hasNext = count > (credPage + 1) * kCredRowsPerPage;
@@ -4155,8 +4260,8 @@ void cportalSetup() {
   runUI();
 
   EEPROM.begin(EEPROM_SIZE);
-  int count = EEPROM.read(COUNT_ADDR);
-  if (count > MAX_CREDS || count < 0) {
+  int count = (int)EEPROM.read(COUNT_ADDR);
+  if (count < 0 || count > MAX_CREDS) {
     Serial.println("Invalid credential count, resetting to 0");
     EEPROM.write(COUNT_ADDR, 0);
     EEPROM.commit();
@@ -4292,9 +4397,22 @@ static void deautherOpenTarget(int index) {
   drawAttackScreen();
 }
 
+// This override lets hand-built 802.11 frames through on cores that do not
+// export ieee80211_raw_frame_sanity_check. ESP32 core 2.0.17 exports it from
+// libnet80211.a, so defining it unconditionally is a duplicate-symbol link
+// failure there (#253). Only emit the stub on cores older than that.
+//   -DESP32DIV_NO_SANITY_STUB=1     force the stub off
+//   -DESP32DIV_FORCE_SANITY_STUB=1  force the stub on (if a core regresses)
+#if !defined(ESP32DIV_NO_SANITY_STUB) && \
+    (defined(ESP32DIV_FORCE_SANITY_STUB) || \
+     !defined(ESP_ARDUINO_VERSION_MAJOR) || \
+     (ESP_ARDUINO_VERSION_MAJOR == 2 && ESP_ARDUINO_VERSION_MINOR == 0 && \
+      defined(ESP_ARDUINO_VERSION_PATCH) && ESP_ARDUINO_VERSION_PATCH < 17) || \
+     (ESP_ARDUINO_VERSION_MAJOR == 2 && ESP_ARDUINO_VERSION_MINOR < 0))
 extern "C" int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3) {
     return 0;
 }
+#endif
 
 void wsl_bypasser_send_raw_frame(const uint8_t *frame_buffer, int size) {
     esp_err_t res = esp_wifi_80211_tx(WIFI_IF_AP, frame_buffer, size, false);
@@ -4313,7 +4431,8 @@ void wsl_bypasser_send_deauth_frame(const wifi_ap_record_t *ap_record, uint8_t c
     memcpy(deauth_frame, deauth_frame_default, sizeof(deauth_frame_default));
     memcpy(&deauth_frame[10], ap_record->bssid, 6);
     memcpy(&deauth_frame[16], ap_record->bssid, 6);
-    deauth_frame[26] = 7;
+    deauth_frame[DEAUTH_REASON_OFFSET] = 7;
+    deauth_frame[DEAUTH_REASON_OFFSET + 1] = 0;
 
     wsl_bypasser_send_raw_frame(deauth_frame, sizeof(deauth_frame));
 }
@@ -4412,7 +4531,10 @@ bool scanNetworks() {
     currentIndex = 0;
     drawScanScreen();
 
-    network_count = WifiScan::staWifiScanSync();
+    // Clamp to the fixed AP-list capacity used by the row drawing code and
+    // the other consumers: a raw scan can return more networks than those
+    // bounds assume.
+    network_count = clampApCount(WifiScan::staWifiScanSync(), ESP32DIV_MAX_WIFI_NETWORKS);
     if (network_count <= 0) {
         scanning = false;
         return false;
@@ -4745,6 +4867,27 @@ void runUI() {
       }
     }
     lastTouchCheck = millis();
+  }
+}
+
+// Teardown the dispatcher calls after deautherLoop()'s while loop.
+//
+// deautherLoop() returns as soon as it sees an exit and leaves attack_running
+// set and the radio in its current mode. Re-entering the feature then finds a
+// stale attack flag, which is the "Deauther stops immediately / will not
+// restart" symptom in #217, #190 and #164.
+void deautherTeardown() {
+  const bool wasRunning = attack_running;
+  attack_running = false;
+  last_packet_time = 0;
+  selected_ap_index = -1;
+  consecutive_failures = 0;
+  if (wasRunning) {
+    // Leave promiscuous mode off so the next feature starts from a clean
+    // radio. The Wi-Fi driver itself is left started on purpose: other
+    // features rely on the shared esp_wifi_start() from their own setup path,
+    // and stopping it here caused more harm than it fixed.
+    esp_wifi_set_promiscuous(false);
   }
 }
 
@@ -5102,7 +5245,10 @@ bool scanNetworks() {
     currentIndex = 0;
     drawScanScreen();
 
-    network_count = WifiScan::staWifiScanSync();
+    // Clamp to the fixed AP-list capacity used by the row drawing code and
+    // the other consumers: a raw scan can return more networks than those
+    // bounds assume.
+    network_count = clampApCount(WifiScan::staWifiScanSync(), ESP32DIV_MAX_WIFI_NETWORKS);
     if (network_count <= 0) {
         scanning = false;
         return false;

@@ -1,0 +1,104 @@
+/* menu-data.js — menu structure extracted from ESP32-DIV/ESP32-DIV.ino.
+ *
+ * Kept in sync by hand with the firmware arrays:
+ *   menu_items            (NUM_MENU_ITEMS = 8)
+ *   wifi_page0_items / wifi_page1_items
+ *   bluetooth_page0_items / bluetooth_page1_items
+ *   nrf_submenu_items, subghz_submenu_items, tools_submenu_items
+ *   other_submenu_items, rfid_submenu_items, gps_submenu_items,
+ *   ir_submenu_items, about_submenu_items
+ *
+ * This is display data for the browser preview only. It does not run
+ * firmware code and does not claim any feature works on hardware.
+ */
+
+export const MAIN_MENU = [
+  { label: 'WiFi', icon: 'wifi' },
+  { label: '2.4GHz', icon: 'jammer' },
+  { label: 'More', icon: 'dialog' },
+  { label: 'Settings', icon: 'setting' },
+  { label: 'Bluetooth', icon: 'spoofer' },
+  { label: 'SubGHz', icon: 'analyzer' },
+  { label: 'Tools', icon: 'stat' },
+  { label: 'About', icon: 'question' },
+];
+
+/* WiFi submenu is paged: 8 items, then 3. */
+export const WIFI_PAGES = [
+  [
+    'Packet Monitor',
+    'Beacon Spammer',
+    'WiFi Deauther',
+    'Probe Request Flood',
+    'Deauth Detector',
+    'WiFi Scanner',
+    'Captive Portal',
+    'Hidden SSID Revealer',
+  ],
+  ['WPS Scanner', 'ARP Scanner', 'Karma Attack'],
+];
+
+export const BLUETOOTH_PAGES = [
+  [
+    'BLE Jammer',
+    'BLE Spoofer',
+    'Sour Apple',
+    'AirTag Spoofer',
+    'AirTag Sniffer',
+    'Sniffer',
+    'BLE Scanner',
+    'BLE Rubber Ducky',
+  ],
+  ['Skimmer Detect'],
+];
+
+export const SUBMENUS = {
+  '2.4GHz': [
+    'Scanner',
+    'Proto Kill',
+    'ESB Sniffer',
+    'ESB Replay',
+    'MouseJack Scan',
+    'MouseJack Inject',
+    'Back to Main Menu',
+  ],
+  More: ['IR Remote', 'RFID/NFC', 'GPS', 'Main Menu'],
+  SubGHz: [
+    'Replay Attack',
+    'SubGHz Jammer',
+    'De Bruijn / Brute',
+    'Jamming Detector',
+    'Saved Profile',
+    'Back to Main Menu',
+  ],
+  Tools: [
+    'Serial Monitor',
+    'Update Firmware',
+    'Touch Calibrate',
+    'SD File Manager',
+    'Back to Main Menu',
+  ],
+  'RFID/NFC': [
+    'Card Reader',
+    'Card Clone',
+    'Erase',
+    'Dump',
+    'Decode Access',
+    'Jam Reader',
+    'Tag Disrupt',
+    'Disrupt Emulate',
+    'Back to Main Menu',
+  ],
+  GPS: ['Wardriver', 'Satellite Scanner', 'Back to Main Menu'],
+  'IR Remote': ['Record', 'Saved Profile', 'Universal Controller', 'Back to Main Menu'],
+  About: ['Back to Main Menu'],
+  Settings: ['Brightness', 'Theme', 'Accent', 'Touch Calibrate', 'Back to Main Menu'],
+};
+
+/* Status-bar counters are simulated: the preview has no radio. */
+export const PREVIEW_STATUS = {
+  battery: null, // null => "N/A", matching a board with no battery ADC pin
+  wifiDevices: 0,
+  bleDevices: 0,
+  tempC: 41,
+};

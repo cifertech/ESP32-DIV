@@ -34,7 +34,7 @@
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
 
-#include "arduinoFFT.h"
+#include "FftCompat.h"
 #include "ELECHOUSE_CC1101_SRC_DRV.h"
 #include "utils.h"
 #include "shared.h"
@@ -139,6 +139,11 @@ namespace SavedProfile {
 namespace subjammer {
   void subjammerSetup();
   void subjammerLoop();
+  /* Stops the CC1101 transmit task and returns the radio to idle. Called from
+   * the exit paths in ESP32-DIV.ino; defined in subghz.cpp. Without this
+   * declaration the sketch does not compile ("'subjammerTeardown' is not a
+   * member of 'subjammer'"). */
+  void subjammerTeardown();
 }
 namespace SubBrute {
   void subBruteSetup();
@@ -147,12 +152,15 @@ namespace SubBrute {
 namespace jammingdetector {
   void Setup();
   void Loop();
+  /* Stops the detector and returns the radio to idle. See subjammerTeardown. */
+  void Teardown();
 }
 
 /* ───────────── WiFi namespaces ───────────── */
 namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
+  void ptmTeardown();
 }
 namespace BeaconSpammer {
   void beaconSpamSetup();
@@ -165,6 +173,7 @@ namespace DeauthDetect {
 namespace WifiScan {
   void wifiscanSetup();
   void wifiscanLoop();
+  void wifiscanTeardown();
   // Background WiFi scanner: runs when no feature is active, caching results.
   void startBackgroundScanner();
   // Last known WiFi network count from background/foreground scans.
@@ -181,6 +190,7 @@ namespace CaptivePortal {
 namespace Deauther {
   void deautherSetup();
   void deautherLoop();
+  void deautherTeardown();
 }
 namespace ProbeRequestFlood {
   void probeRequestFloodSetup();

@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Run every host-side check in the repository.
+#
+# These are host checks only: no ESP32 toolchain, no hardware, no radio.
+# Passing them does not validate firmware behaviour on a device.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+failures=0
+run() {
+  local name="$1"
+  shift
+  echo
+  echo "━━━ $name ━━━"
+  if "$@"; then
+    echo "PASS: $name"
+  else
+    echo "FAIL: $name"
+    failures=$((failures + 1))
+  fi
+}
+
+run "C++ firmware helpers" ./tests/run_tests.sh
+run "Touch mapping + deauth guard (extracted shapes)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror -IESP32-DIV \
+  tests/firmware_logic/touch_deauth.cpp -o /tmp/spectra_touch_deauth
+run "Touch mapping + deauth guard (run)" /tmp/spectra_touch_deauth
+run "Upstream issue fixes (fuel gauge, RF_CH tables, deauth layout)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror -IESP32-DIV \
+  tests/firmware_logic/issue_fixes.cpp -o /tmp/spectra_issue_fixes
+run "Upstream issue fixes (run)" /tmp/spectra_issue_fixes
+run "Jammer channel tables in band (issue #259)" python3 tools/check_jammer_tables.py
+run "Deauth frame geometry (issue #253)" python3 tools/check_deauth_frames.py
+run "Teardown paths, radio serialisation, capture pool (#126, #217, #274, #275)" \
+  python3 tools/check_packet_monitor.py
+run "BleCompat 1.x callbacks (issue #97)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/blemock_v1/nimble -IESP32-DIV \
+  tests/firmware_logic/ble_v1.cpp -o /tmp/spectra_ble_v1
+run "BleCompat 1.x callbacks (run)" /tmp/spectra_ble_v1
+run "BleCompat 2.x callbacks (issue #97)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/blemock_v2/nimble -IESP32-DIV \
+  tests/firmware_logic/ble_v2.cpp -o /tmp/spectra_ble_v2
+run "BleCompat 2.x callbacks (run)" /tmp/spectra_ble_v2
+run "FftCompat 1.x (issue #22)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/fftmock_v1 -IESP32-DIV \
+  tests/firmware_logic/fft_v1.cpp -o /tmp/spectra_fft_v1
+run "FftCompat 1.x (run)" /tmp/spectra_fft_v1
+run "FftCompat 2.x (issue #22)" \
+  g++ -std=c++17 -O1 -Wall -Wextra -Werror \
+  -Itests/firmware_logic/fftmock_v2 -IESP32-DIV \
+  tests/firmware_logic/fft_v2.cpp -o /tmp/spectra_fft_v2
+run "FftCompat 2.x (run)" /tmp/spectra_fft_v2
+run "Battery sentinel (extracted from utils.cpp)" \
+  python3 tests/firmware_logic/extract_test.py
+run "EEPROM layout (extracted from wifi.cpp)" \
+  python3 tests/firmware_logic/eeprom_test.py
+run "SpectraSurvey scheduler + mock sketch" ./tools/SpectraSurvey/run_tests.sh
+run "Python tools" python3 -m unittest tests.test_tools
+run "Dependency manifest vs sketch API" python3 tools/audit_dependencies.py
+run "Web installer bundle" python3 tools/make_web_installer.py --self-test
+run "Namespace calls declared" python3 tools/check_namespace_calls.py
+run "Namespace calls (self-test)" python3 tools/check_namespace_calls.py --self-test
+run "Third-party includes covered" python3 tools/check_includes_covered.py
+run "Third-party includes (self-test)" python3 tools/check_includes_covered.py --self-test
+run "Channel to frequency plan" python3 tools/check_channel_freq.py
+run "Channel to frequency (self-test)" python3 tools/check_channel_freq.py --self-test
+run "Dashboard server" python3 -m unittest tests.test_web_server
+run "Device preview (module)" node tests/js/device_preview_test.mjs
+run "Device preview (single file)" node tests/js/single_file_preview_test.mjs
+
+echo
+if command -v python3 >/dev/null; then
+  run "LLM red-team pipeline" bash -c \
+    'cd integrations/llm-redteam && python3 -m unittest discover -s tests'
+fi
+
+echo
+echo "══════════════════════════════════════"
+if [ "$failures" -eq 0 ]; then
+  echo "All host checks passed."
+else
+  echo "$failures check group(s) failed."
+fi
+exit "$failures"

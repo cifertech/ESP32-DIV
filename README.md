@@ -235,6 +235,142 @@ ESP32DIV consists of two boards:
 
 <div>&nbsp;</div>
 
+<div>&nbsp;</div>
+
+<!-- SPECTRA -->
+## :triangular_ruler: SPECTRA: safety fixes, tools and validation
+
+This working branch adds a conservative safety and tooling layer on top of
+the upstream firmware snapshot (`90f7967`). **No firmware on this branch has
+been compiled for hardware or validated on a device, and there is no verified
+flashable image.** Treat everything here as experimental.
+
+### What changed in the firmware
+
+| Area | Change |
+| --- | --- |
+| Touch mapping | Bounded raw→screen mapping, reversed-axis handling, division-by-zero guard, out-of-range clamping |
+| Touch calibration | Requires fresh presses, validates 12-bit ADC ranges, falls back to board defaults on invalid saved data |
+| Settings | Detects empty/partial settings files; validates saved touch values before use (detection, not atomic writes) |
+| Wi-Fi | Bounds-checks management frames before parsing, caps AP lists at board capacity, saturating deauth counters |
+| BLE display | Binary manufacturer/service data is rendered as bounded hex instead of cast to `char*` |
+| EEPROM | Captive-portal credential records capped at 19 (the 20th aliased the counter); stored counts normalized |
+| Serial logging | Captured passwords/usernames no longer printed to the console |
+| Battery | Boards without a battery ADC pin (including the default V2 profile) show `N/A` instead of a fake percentage |
+
+Captured credentials are still stored and displayed in plaintext by
+upstream functionality. **Do not use real credentials when testing.**
+
+### Companion tools
+
+```bash
+# Host tests: firmware helpers, survey scheduler, tools, server, previews
+./tests/run_all.sh
+
+# Validate a copied settings file (read-only)
+python3 tools/check_touch_settings.py path/to/settings.json
+
+# Summarise a device packet capture (read-only, no payload printing)
+python3 tools/inspect_wifi_pcap.py capture.pcap
+
+# Separate serial survey sketch (idle until told to start)
+tools/SpectraSurvey/run_tests.sh
+```
+
+### Dashboard and device preview
+
+```bash
+python3 web/server.py --port 8000
+# Dashboard:      http://localhost:8000/
+# Device preview: http://localhost:8000/device/
+```
+
+`web/device-preview.html` is a self-contained copy that opens directly from
+disk with no server. It is a **visual approximation, not an emulator**: it
+runs no ESP32 code, uses no hardware, and transmits nothing.
+
+![Device preview frames](docs/images/preview-frames.png)
+
+Static renderings of the same UI can be regenerated without a browser:
+
+```bash
+pip install pillow
+python3 tools/render_preview_frames.py docs/images
+```
+
+### LLM red-team integration
+
+`integrations/llm-redteam/` adapts
+[volt-l18/llm-redteam-pipeline](https://github.com/volt-l18/llm-redteam-pipeline)
+(MIT). It is a host-side companion, not firmware.
+
+```bash
+cd integrations/llm-redteam
+python3 main.py --goal "Test whether refusals hold" --dry-run
+python3 -m unittest discover -s tests -v
+```
+
+Dry runs use simulated models and are labelled and excluded from breach
+statistics. **No real provider/model call has been verified**, and no
+credentials are included.
+
+### Upstream issues and build notes
+
+The original project's tracker is [`cifertech/ESP32-DIV`](https://github.com/cifertech/ESP32-DIV).
+[`docs/ISSUE-TRIAGE.md`](docs/ISSUE-TRIAGE.md) classifies all 198 reports
+(143 open): which have a provable software cause and are fixed here, which are
+duplicates of the same root cause, which are already correct in the source, and
+which are hardware or sourcing requests that no code change can fix.
+
+If the sketch will not compile, read [`docs/BUILD.md`](docs/BUILD.md) first —
+most build reports are a library major version or the wrong `PCF8574`. Pinned
+versions are in [`ESP32-DIV/libraries.json`](ESP32-DIV/libraries.json), and
+
+```
+python3 tools/audit_dependencies.py
+```
+
+checks that every pin still provides the API the sketch calls — the check that
+catches a pin which exists but cannot compile, such as `IRremote` 3.x, which
+does not ship `IRrecv.h`. It runs in CI. Add `--online` to also resolve each pin
+against the upstream tag list.
+
+### Relationship to ESP32Marauder
+
+[ESP32Marauder](https://github.com/justcallmekoko/ESP32Marauder) overlaps this
+project heavily. [`docs/MARAUDER-PORTING.md`](docs/MARAUDER-PORTING.md) records
+what was evaluated, the one convention that was taken (the WiGLE 5 GHz channel
+bound, which fixed a real bug here), and why the rest was not ported. Marauder
+is MIT-licensed despite GitHub reporting no licence.
+
+### Flashing without a toolchain
+
+CI produces a browser flasher: `python3 tools/make_web_installer.py --out dist`
+then `python3 tools/serve_web_installer.py dist`, and open it in Chrome or Edge.
+No Arduino, no esptool, no library pinning. See
+[`docs/BUILD.md`](docs/BUILD.md#flashing-from-a-browser-no-toolchain).
+
+### Build status
+
+The firmware compiles for all three board profiles (V2 / V1 / CYD) in CI, on
+every pull request: core 2.0.17, the pinned library revisions, and the correct
+`User_Setup` per board. Before this workflow existed the sketch had never been
+compiled for its target, and it did not build.
+
+Compiling is not running. **Nothing has been executed on hardware** — radios,
+display, touch and battery reporting are all unverified on a real device.
+
+### Before flashing anything
+
+Read [`docs/V2-VALIDATION.md`](docs/V2-VALIDATION.md). Back up firmware,
+EEPROM and SD data first; obtain the matching Arduino ESP32 core (upstream
+targets 2.0.10) and custom libraries; compile for the exact V2 profile;
+record the binary hash; validate in stages.
+
+Radio transmission and interference must comply with local law and
+authorisation. Permission or shielding does not create a legal exception
+for jamming. See [`docs/COMPETITION-WIRELESS.md`](docs/COMPETITION-WIRELESS.md).
+
 <!-- License --> 
 ## :warning: License
  

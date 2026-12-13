@@ -1,0 +1,26 @@
+name: Dependency audit
+
+# Verifies that every pin in ESP32-DIV/libraries.json resolves to a real tag
+# on GitHub. Deliberately not part of the pull-request workflow: it needs
+# network access and the GitHub API, so a hiccup there would redden unrelated
+# PRs. The offline half of the same tool runs on every PR in host-tests.yml.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays, to catch a pin retagged or deleted upstream
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-pins:
+    name: Every pinned version exists upstream
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Audit dependency pins against GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/audit_dependencies.py --online
