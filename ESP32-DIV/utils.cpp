@@ -9,6 +9,7 @@
 #include "Battery.h"
 #include "FuelGauge.h"
 #include "I2cBus.h"
+#include "OuiLookup.h"
 #include "config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -907,6 +908,118 @@ void updateStatusBar() {
     lastBatteryVoltage = batteryVoltage;
     lastStatusBarUpdate = currentMillis;
   }
+}
+
+
+/*──────────────────── OUI vendor lookup ────────────────────*/
+/* The IEEE registry is ~39,000 rows and changes quarterly. Embedded it would
+ * cost a large slice of the app partition for data that cannot be updated
+ * without reflashing, so it stays on the SD card and is streamed.
+ *
+ * Streaming matters: reading 3.6 MB into RAM to answer one lookup would fail
+ * on a classic ESP32 and is pointless for a single answer. The file is walked
+ * line by line and stops at the first match.
+ *
+ * Cost is one pass over the file per lookup. A scan showing 50 networks would
+ * read it 50 times, so callers should cache per prefix (see ouiCachedVendor).
+ */
+#define OUI_CSV_PATH "/oui.csv"
+
+static File s_ouiFile;
+static bool s_ouiOpen = false;
+
+/* Small cache: scan lists show the same few prefixes repeatedly (one vendor's
+ * mesh nodes), so a handful of entries removes most of the re-reads without
+ * the memory cost of a real table. */
+namespace {
+constexpr uint8_t kOuiCacheSlots = 8;
+struct OuiCacheEntry {
+  uint32_t prefix;
+  char name[oui::kNameMax];
+  bool valid;
+};
+OuiCacheEntry s_ouiCache[kOuiCacheSlots];
+uint8_t s_ouiCacheNext = 0;
+}  // namespace
+
+bool ouiVendorForPrefix(uint32_t prefix, char* out, size_t outSize) {
+  if (!out || outSize == 0) return false;
+  out[0] = '\0';
+
+  for (uint8_t i = 0; i < kOuiCacheSlots; i++) {
+    if (s_ouiCache[i].valid && s_ouiCache[i].prefix == prefix) {
+      strncpy(out, s_ouiCache[i].name, outSize - 1);
+      out[outSize - 1] = '\0';
+      return out[0] != '\0';
+    }
+  }
+
+  if (!isSDCardAvailable()) return false;
+
+  if (!s_ouiOpen) {
+    s_ouiFile = SD.open(OUI_CSV_PATH, FILE_READ);
+    if (!s_ouiFile) {
+      Serial.println("[OUI] /oui.csv not on SD; vendor names unavailable");
+      return false;
+    }
+    s_ouiOpen = true;
+  }
+
+  s_ouiFile.seek(0);
+
+  char line[512];
+  uint32_t found = 0;
+  char name[oui::kNameMax];
+  bool hit = false;
+
+  while (s_ouiFile.available()) {
+    const size_t n = s_ouiFile.readBytesUntil('\n', line, sizeof(line) - 1);
+    if (n == 0) continue;
+    line[n] = '\0';
+
+    if (oui::parseCsvLine(line, found, name, sizeof(name), true) && found == prefix) {
+      hit = true;
+      break;
+    }
+    yield();
+  }
+
+  if (!hit) {
+    /* Cache the miss too: without this, every unknown address re-reads the
+     * whole file, which is the worst case for a scan full of random MACs. */
+    name[0] = '\0';
+  }
+
+  OuiCacheEntry& e = s_ouiCache[s_ouiCacheNext];
+  s_ouiCacheNext = static_cast<uint8_t>((s_ouiCacheNext + 1) % kOuiCacheSlots);
+  e.prefix = prefix;
+  e.valid = true;
+  strncpy(e.name, name, sizeof(e.name) - 1);
+  e.name[sizeof(e.name) - 1] = '\0';
+
+  if (hit) {
+    strncpy(out, name, outSize - 1);
+    out[outSize - 1] = '\0';
+  }
+  return hit;
+}
+
+void ouiResetCache() {
+  if (s_ouiOpen) {
+    s_ouiFile.close();
+    s_ouiOpen = false;
+  }
+  for (uint8_t i = 0; i < kOuiCacheSlots; i++) {
+    s_ouiCache[i].valid = false;
+    s_ouiCache[i].name[0] = '\0';
+  }
+  s_ouiCacheNext = 0;
+}
+
+bool ouiVendorForMac(const char* macText, char* out, size_t outSize) {
+  uint32_t prefix = 0;
+  if (!oui::parseMacPrefix(macText, prefix)) return false;
+  return ouiVendorForPrefix(prefix, out, outSize);
 }
 
 #if HAS_PCF8574_BUTTONS

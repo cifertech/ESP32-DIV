@@ -101,8 +101,7 @@ buttons now work. `tools/` cannot test this: it needs the board.
   project has its own (`docs/index.html`), built from this repository's HEAD by
   CI rather than from committed binaries, which is a stronger guarantee: the
   site can only ever serve code from a commit.
-- **The SD card pack** (`.zip`, 2.6 MB). Contents unknown, no licence. Not
-  imported.
+- **The SD card pack** (`.zip`, 2.6 MB). Inventoried below; not imported.
 
 ## The broader pattern
 
@@ -128,3 +127,82 @@ meter) and the BLE threat signatures, all of which this project lacks. Note that
 its README credits ProtoPirate (licence unclear), Flipper Zero (GPL-3.0) and
 colonelpanichacks/flock-you, so the effective licence of a future source drop
 may not be uniform across files. Check per file, not per repository.
+
+
+## The SD card pack, in detail
+
+The pack is the one part of KILAZ with real, inspectable content. It holds
+exactly three things:
+
+| Item | Size | What it is |
+|---|---|---|
+| `oui.csv` | 3.6 MB | IEEE MAC registry export, 38,851 MA-L rows |
+| `oui.bin` | 932 KB | A pre-built form of the same data for the vendor's own firmware |
+| `subghz/Automotive/` | 65 files | Flipper-format `.sub` captures of car key fobs |
+
+### `oui.csv` — acted on
+
+This is IEEE registration-authority data, not KILAZ's work: KILAZ downloaded it
+from `standards-oui.ieee.org`, as its own credits say. IEEE publishes it for
+exactly this use.
+
+It is **not copied into this repository**, for two reasons that have nothing to
+do with KILAZ: 3.6 MB of data that changes quarterly does not belong in git, and
+redistributing a registry snapshot carries IEEE's terms rather than this
+project's. Instead the firmware reads it from the SD card at `/oui.csv`.
+
+What *was* taken is the idea and the format knowledge: that a vendor lookup is
+worth having in the scan detail screen, that the file is 38k rows and must be
+streamed rather than loaded, and that the name column contains commas inside
+quotes. All of that is verified against the real file by
+`tools/check_oui_parser.py`, which parses all 38,851 rows and cross-checks the
+count against an independent Python field-splitter.
+
+Anyone can obtain the same file:
+
+```
+curl -O https://standards-oui.ieee.org/oui/oui.csv
+# copy to the SD card root as /oui.csv
+```
+
+Without it the firmware omits the Vendor line entirely rather than printing
+"Unknown", so the screen never claims a lookup that did not run.
+
+### `oui.bin` — not used
+
+A vendor-specific binary. Its header (`OUIB`, then a count) is a custom format
+with no documentation and no licence. Reading someone's undocumented binary
+format to save CSV parsing is not worth the reverse-engineering or the licence
+question; the CSV works and is auditable. Left alone.
+
+### `subghz/Automotive/` — deliberately not imported
+
+65 `.sub` files covering 12 brands, each a 25-block RAW capture of a key fob
+button press, labelled with the button mapping (`l` lock, `u` unlock, `rs`
+remote start, `t` trunk, `p` panic). The pack's own README says "for Research
+Purposes Only".
+
+These are **not firmware**. Adding them to this repository would mean shipping a
+library of recorded car-door signals, which is a different act from shipping
+code: it is a collection of specific working credentials for specific vehicles,
+not a capability. It would also be redistributing data of unstated provenance —
+captures whose copyright nobody has asserted and whose legality varies by
+jurisdiction.
+
+Worth being precise about what this firmware would even do with them: it does
+**not** read Flipper `.sub` files. SubGHz `Saved Profile` works from its own
+format — `/subghz/profiles_current.bin` plus numbered archives — so the captures
+in this pack are not loadable here today. Importing them would mean writing a
+`.sub` reader first, which is a separate piece of work and not what "extract the
+tools" asked for.
+
+Anyone who wants these captures can put them on their own card and use them with
+a tool that reads the format. The repository does not need to be the
+distribution channel, and `docs/COMPETITION-WIRELESS.md` already explains why
+transmitting them is the operator's responsibility.
+
+If `.sub` import is wanted later, it is a small, well-specified reader:
+`Frequency:`, `Preset:`, `Protocol: RAW`, then `RAW_Data:` lines of alternating
+signed microsecond durations. It belongs in `subghz.cpp` next to the existing
+profile loader, with host tests on the parser, and it needs no data from KILAZ —
+only the format, which Flipper documents publicly.

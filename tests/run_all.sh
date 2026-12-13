@@ -33,6 +33,7 @@ run "Upstream issue fixes (fuel gauge, RF_CH tables, deauth layout)" \
 run "Upstream issue fixes (run)" /tmp/spectra_issue_fixes
 run "Jammer channel tables in band (issue #259)" python3 tools/check_jammer_tables.py
 run "Menu arrays match declared sizes (Fox Hunt)" python3 tools/check_menu_arrays.py
+run "OUI parser vs registry format" python3 tools/check_oui_parser.py
 run "Deauth frame geometry (issue #253)" python3 tools/check_deauth_frames.py
 run "Teardown paths, radio serialisation, capture pool (#126, #217, #274, #275)" \
   python3 tools/check_packet_monitor.py
@@ -65,6 +66,7 @@ run "Python tools" python3 -m unittest tests.test_tools
 run "Dependency manifest vs sketch API" python3 tools/audit_dependencies.py
 run "Web installer bundle" python3 tools/make_web_installer.py --self-test
 run "Namespace calls declared" python3 tools/check_namespace_calls.py
+run "C++ includes cover namespaced calls" python3 tools/check_cpp_includes.py
 run "Namespace calls (self-test)" python3 tools/check_namespace_calls.py --self-test
 run "Third-party includes covered" python3 tools/check_includes_covered.py
 run "Third-party includes (self-test)" python3 tools/check_includes_covered.py --self-test
