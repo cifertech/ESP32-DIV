@@ -422,6 +422,15 @@ and [esp8266_deauther](https://github.com/SpacehuhnTech/esp8266_deauther) — th
 last with a "do not redistribute as a jammer" clause worth reading before
 reuse. `docs/MARAUDER-PORTING.md` records the licence check for each.
 
+**Kilaz Edition** ([ICBizLabs/ESP32-DIV-KILAZ](https://github.com/ICBizLabs/ESP32-DIV-KILAZ))
+is a popular redistribution for V2 boards. It ships **no source at all** — only
+compiled `.bin` images — and states no licence, so nothing in it can be copied
+or audited. Its README documents one real board difference, and that was worth
+acting on: some V2.1 boards wire the button expander to GPIO 8/9 instead of the
+core default. `Wire.begin()` with no arguments cannot reach them, and the
+existing address auto-detect cannot help, because an address scan runs on
+whatever bus was already opened. See [`docs/KILAZ-REVIEW.md`](docs/KILAZ-REVIEW.md).
+
 ### Flashing without a toolchain
 
 CI produces a browser flasher: `python3 tools/make_web_installer.py --out dist`
