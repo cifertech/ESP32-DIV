@@ -109,4 +109,114 @@ const PAGE = "https://deoviron3d.github.io/ESP32-DIV/";
     "/ESP32-DIV/firmware/ESP32-DIV-cyd-v1.7.2-merged.bin", "upstream path unchanged");
 }
 
+
+/* —— Regression: two bugs seen on the live site, 2026-12-13 ——
+ *
+ * 1. A locally built image was declared "isn't on this site yet" because the
+ *    warning's visibility ignored the mode. The install button was hidden on
+ *    a site whose image was present.
+ * 2. Every version label still read "v1.7.2" (the release fallback) while the
+ *    page served "v1.7.2-dev.54de8b3". The label named firmware that was not
+ *    being served.
+ *
+ * These are behavioural, so they run docs/main.js against a DOM shim rather
+ * than testing the resolver alone.
+ */
+{
+  const nodes = new Map();
+  const mk = (tag) => ({
+    tagName: tag, dataset: {}, style: { removeProperty() {}, setProperty() {} },
+    hidden: true, textContent: "", attributes: {}, listeners: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute(k, v) { this.attributes[k] = v; },
+    removeAttribute(k) { delete this.attributes[k]; },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    addEventListener(t, f) { (this.listeners[t] ||= []).push(f); },
+    querySelector() { return null; }, querySelectorAll() { return []; },
+    appendChild() {}, remove() {}, focus() {},
+  });
+  const byId = (id) => { if (!nodes.has(id)) nodes.set(id, mk(id)); return nodes.get(id); };
+  /* Record every write to the warning's hidden flag. Asserting only on the
+   * final value would miss a stale write that a later correct one repairs,
+   * and would miss the reverse: the false warning the live site showed. */
+  const hiddenWrites = [];
+  Object.defineProperty(byId("fw-stale-warn"), "hidden", {
+    get() { return this._h ?? true; },
+    set(v) { hiddenWrites.push(v); this._h = v; },
+  });
+  const board = mk("button");
+  board.dataset = { board: "v2", chip: "ESP32-S3", size: "1.7 MB", esptool: "esp32s3" };
+  const picker = mk("div");
+  picker.querySelector = () => board;
+  picker.querySelectorAll = () => [board];
+  const versionEls = [mk("span"), mk("span"), mk("span")];
+
+  const saved = {
+    document: globalThis.document, window: globalThis.window,
+    fetch: globalThis.fetch, FirmwareSource: globalThis.FirmwareSource,
+  };
+  const define = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+
+  define("document", {
+    getElementById: (id) => (id === "board-picker" ? picker : byId(id)),
+    querySelector: () => null,
+    querySelectorAll: (sel) => (sel === "[data-repo-version]" ? versionEls : []),
+    createElement: mk,
+  });
+  define("window", {
+    location: {
+      hostname: "deoviron3d.github.io", pathname: "/ESP32-DIV/", protocol: "https:",
+      href: "https://deoviron3d.github.io/ESP32-DIV/",
+    },
+    addEventListener() {}, innerWidth: 1280,
+  });
+  define("navigator", { serial: {} });
+  define("requestAnimationFrame", () => {});
+  globalThis.URL.createObjectURL = () => "blob:test";
+  globalThis.URL.revokeObjectURL = () => {};
+
+  const BUILD = { version: "v1.7.2-dev.54de8b3", commit: "54de8b38b1bc2fc703fe161f4155a4b5cf433561" };
+  /* The stale check (upstream's release-tag name) 404s and answers LAST;
+   * the local image exists. Without the sequence guard the stale result
+   * overwrites the good one and hides the install button -- this exact
+   * ordering is what the live site hit. */
+  define("fetch", async (url) => {
+    const u = String(url);
+    if (u.includes("build.json")) return new Response(JSON.stringify(BUILD), { status: 200 });
+    /* Upstream's release-tag name: this check is the stale one. */
+    if (u.endsWith("firmware/ESP32-DIV-v2-v1.7.2-merged.bin")) {
+      await new Promise((r) => setTimeout(r, 120));
+      return new Response(null, { status: 404 });
+    }
+    if (u.startsWith("firmware/")) return new Response(null, { status: 200 });
+    if (u.includes("api.github.com")) {
+      return new Response(JSON.stringify({ stargazers_count: 0, forks_count: 0 }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  });
+
+  const mod = await import(`${ROOT}docs/firmware-source.js`);
+  define("FirmwareSource", mod.default ?? saved.FirmwareSource);
+  await import(`${ROOT}docs/main.js`);
+  /* The stale check deliberately answers after 120 ms. Waiting less than
+   * that means the bug never gets a chance to write and the test passes
+   * without the fix -- which is exactly how the first version of this test
+   * lied. Wait past the slowest branch, including the 2.5 s build.json
+   * timeout used on a real site. */
+  await new Promise((r) => setTimeout(r, 400));
+
+  check(byId("fw-stale-warn").hidden === true,
+    "a present local image must not be reported as missing");
+  check(!hiddenWrites.includes(false),
+    `a stale check must never flash the "not on this site" warning, writes were ${JSON.stringify(hiddenWrites)}`);
+  check(byId("install-btn").style.display === "",
+    "the install button must be visible when the image is present");
+  check(byId("dl-btn").href === "firmware/esp32-div-v2-merged.bin",
+    `download must point at the local image, got ${byId("dl-btn").href}`);
+  check(versionEls.every((el) => el.textContent === "v1.7.2-dev.54de8b3"),
+    `version labels must name the build served, got ${versionEls.map((e) => e.textContent)}`);
+
+  for (const [k, v] of Object.entries(saved)) if (v !== undefined) define(k, v);
+}
+
 console.log(`OK: ${checks} checks passed (firmware source resolution)`);
