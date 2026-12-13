@@ -314,6 +314,18 @@ Dry runs use simulated models and are labelled and excluded from breach
 statistics. **No real provider/model call has been verified**, and no
 credentials are included.
 
+### Upstream issues and build notes
+
+The original project's tracker is [`cifertech/ESP32-DIV`](https://github.com/cifertech/ESP32-DIV).
+[`docs/ISSUE-TRIAGE.md`](docs/ISSUE-TRIAGE.md) classifies all 198 reports
+(143 open): which have a provable software cause and are fixed here, which are
+duplicates of the same root cause, which are already correct in the source, and
+which are hardware or sourcing requests that no code change can fix.
+
+If the sketch will not compile, read [`docs/BUILD.md`](docs/BUILD.md) first —
+most build reports are a library major version or the wrong `PCF8574`. Pinned
+versions are in [`ESP32-DIV/libraries.json`](ESP32-DIV/libraries.json).
+
 ### Before flashing anything
 
 Read [`docs/V2-VALIDATION.md`](docs/V2-VALIDATION.md). Back up firmware,

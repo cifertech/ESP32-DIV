@@ -17,11 +17,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+from pathlib import Path
 from dataclasses import dataclass
 
 RAW_MIN = 0
 RAW_MAX = 4095  # XPT2046 is a 12-bit ADC
+
+# Below this span the calibration "works" but feels uncontrollable. The firmware
+# has a lower hard floor (TouchMap.h kMinSpan); this is the quality warning.
+MIN_SPAN = 200
 
 # Board profiles defined in ESP32-DIV/shared.h. Y is stored reversed on
 # the non-CYD boards; both orders are accepted here because the firmware's
@@ -88,16 +94,15 @@ def parse_touch_block(doc: dict, errors: list[str]) -> TouchRange | None:
 
     # Very small spans mean one target was registered twice; calibration
     # will feel uncontrollable even though it passes the range checks.
-    min_span = 200
-    if abs(values["xMax"] - values["xMin"]) < min_span:
+    if abs(values["xMax"] - values["xMin"]) < MIN_SPAN:
         errors.append(
             f"X span {abs(values['xMax'] - values['xMin'])} raw counts is "
-            f"suspiciously small (< {min_span}); recalibrate"
+            f"suspiciously small (< {MIN_SPAN}); recalibrate"
         )
-    if abs(values["yMax"] - values["yMin"]) < min_span:
+    if abs(values["yMax"] - values["yMin"]) < MIN_SPAN:
         errors.append(
             f"Y span {abs(values['yMax'] - values['yMin'])} raw counts is "
-            f"suspiciously small (< {min_span}); recalibrate"
+            f"suspiciously small (< {MIN_SPAN}); recalibrate"
         )
 
     if errors:
@@ -213,7 +218,27 @@ def self_test() -> int:
         if ok != expect_ok:
             failures += 1
         print(f"self-test: {name}: {status}")
-    print(f"self-test: {len(cases) - failures}/{len(cases)} passed")
+
+    # Guard against the firmware's hard floor and this tool's warning threshold
+    # drifting apart: a file the firmware accepts must never be rejected here.
+    try:
+        touchmap = (
+            Path(__file__).resolve().parent.parent / "ESP32-DIV" / "TouchMap.h"
+        ).read_text(encoding="utf-8")
+        m = re.search(r"kMinSpan\s*=\s*(\d+)", touchmap)
+        if m and int(m.group(1)) > MIN_SPAN:
+            failures += 1
+            print(
+                f"self-test: firmware floor {m.group(1)} exceeds the tool's "
+                f"warning threshold {MIN_SPAN}: {'FAIL'}"
+            )
+        else:
+            print(f"self-test: firmware floor vs tool threshold: ok")
+    except OSError:
+        print("self-test: firmware floor vs tool threshold: skipped")
+
+    total = len(cases) + 1
+    print(f"self-test: {total - failures}/{total} passed")
     return 0 if failures == 0 else 1
 
 

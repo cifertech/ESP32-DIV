@@ -79,7 +79,12 @@ static inline TouchCalibration touchCalibrateFromSamples(
   // A degenerate span means the two targets read the same value: the panel is
   // not reporting position and the calibration must be rejected rather than
   // saved as a range that maps everything to one pixel.
-  constexpr int kMinSpan = 40;  // raw counts; below this the panel is broken
+  //
+  // 40 counts is the hard floor — below it the panel is reporting noise, not
+  // position. tools/check_touch_settings.py warns separately at 200 counts,
+  // which is the threshold for "usable but unpleasant". Keep this floor at or
+  // below that warning so a saved file always passes the host tool.
+  constexpr int kMinSpan = 40;  // raw counts
   if ((xHigh - xLow) < kMinSpan || (yHigh - yLow) < kMinSpan) {
     return c;
   }
