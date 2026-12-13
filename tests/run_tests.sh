@@ -12,7 +12,7 @@ OUT="${OUT:-/tmp/spectra_tests}"
 echo "== compiling host tests =="
 "$CXX" -std=c++17 -O1 -g -Wall -Wextra -Werror \
   -I../ESP32-DIV \
-  test_main.cpp -o "$OUT"
+  test_main.cpp ../ESP32-DIV/FoxHunt.cpp -o "$OUT"
 
 echo "== running host tests =="
 "$OUT"

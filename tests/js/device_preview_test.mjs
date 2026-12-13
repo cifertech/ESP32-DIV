@@ -62,7 +62,26 @@ const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS } = await import(
 check(MAIN_MENU.length === 8, 'main menu has 8 items (firmware NUM_MENU_ITEMS)');
 check(MAIN_MENU[0].label === 'WiFi', 'first main item is WiFi');
 check(MAIN_MENU[7].label === 'About', 'last main item is About');
-check(WIFI_PAGES[0].length === 8 && WIFI_PAGES[1].length === 3, 'WiFi pages 8+3');
+// The page split is read from the firmware, not hard-coded: hard-coding it
+// meant adding a menu entry required editing the test as well, and the test
+// silently passed while the preview disagreed with the sketch.
+const { readFileSync } = await import('node:fs');
+const sketch = readFileSync(new URL(`${ROOT}ESP32-DIV/ESP32-DIV.ino`, 'file:'), 'utf8');
+const declared = (name) => {
+  const m = sketch.match(new RegExp(`${name}\\s*=\\s*(\\d+)\\s*;`));
+  return m ? Number(m[1]) : -1;
+};
+const page0 = declared('WIFI_PAGE0_FEATURES');
+const page1 = declared('WIFI_PAGE1_FEATURES');
+check(page0 > 0 && page1 > 0, 'WiFi page counts found in the sketch');
+check(
+  WIFI_PAGES[0].length === page0 && WIFI_PAGES[1].length === page1,
+  `WiFi pages match firmware (${page0}+${page1})`,
+);
+check(
+  WIFI_PAGES.flat().includes('Fox Hunt'),
+  'Fox Hunt is reachable from the WiFi submenu',
+);
 check(BLUETOOTH_PAGES[0].length === 8 && BLUETOOTH_PAGES[1].length === 1, 'BT pages 8+1');
 check(SUBMENUS['2.4GHz'].length === 7, '2.4GHz submenu length');
 check(SUBMENUS.More.length === 4, 'More submenu length');

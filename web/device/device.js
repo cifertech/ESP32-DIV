@@ -13,6 +13,7 @@ import {
   PREVIEW_STATUS,
 } from './menu-data.js';
 import { createWifiDashboard } from './wifi-dashboard.js';
+import { createFoxHunt } from './fox-hunt.js';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -33,6 +34,32 @@ function startDashboardTimer() {
     dashboard.step();
     if (state.feature === 'Karma Attack') render();
   }, 1200);
+}
+
+/* Fox Hunt advances faster than Karma because the firmware redraws it every
+ * 200 ms and hops channels every 250 ms; a slower tick would hide the trend. */
+const hunt = createFoxHunt();
+let huntTimer = null;
+
+function stopHuntTimer() {
+  if (huntTimer !== null) {
+    clearInterval(huntTimer);
+    huntTimer = null;
+  }
+}
+
+function startHuntTimer() {
+  stopHuntTimer();
+  huntTimer = setInterval(() => {
+    hunt.step();
+    if (state.feature === 'Fox Hunt') render();
+  }, 700);
+}
+
+/* Both live screens are driven by timers; only one can be visible. */
+function stopDatabaseTimers() {
+  stopDashboardTimer();
+  stopHuntTimer();
 }
 
 const BOOT_STEPS = [
@@ -256,12 +283,14 @@ function openFeature(name) {
   state.feature = name;
   state.selected = 0;
   state.items = [];
-  // The Karma screen is the one feature with a running simulation behind it.
+  // Two features have a running simulation behind them.
+  stopDatabaseTimers();
   if (name === 'Karma Attack') {
     dashboard.reset();
     startDashboardTimer();
-  } else {
-    stopDashboardTimer();
+  } else if (name === 'Fox Hunt') {
+    hunt.reset();
+    startHuntTimer();
   }
   render();
 }
@@ -324,6 +353,10 @@ function renderFeature() {
 
   if (state.feature === 'Karma Attack') {
     return renderKarma(panel);
+  }
+
+  if (state.feature === 'Fox Hunt') {
+    return renderFoxHunt(panel);
   }
 
   if (state.feature === 'Touch Calibrate') {
@@ -422,6 +455,92 @@ function renderKarma(panel) {
   });
   controls.append(toggle, add);
   panel.append(controls);
+
+  const back = el('div', 'feature-back', '\u25c0 Back');
+  click(back, () => goBack());
+  panel.append(back);
+  return panel;
+}
+
+/* The live Fox Hunt screen, laid out like FoxHuntScreen.cpp.
+ *
+ * TARGET (the MAC), a big SIGNAL readout with bars, the trend arrow, and the
+ * channel/hits/best footer. The firmware cannot give a bearing -- one antenna
+ * -- so the trend is the only directional information, and it is shown the
+ * same way here: an arrow and a word, not a compass.
+ */
+function renderFoxHunt(panel) {
+  const d = hunt;
+  const rssi = d.rssi;
+  const trendWord = {
+    warmer: 'WARMER >>',
+    colder: '<< COLDER',
+    same: 'HOLDING',
+    searching: 'SEARCHING',
+    cold: 'SEARCHING',
+  }[d.trend] || 'SEARCHING';
+
+  panel.classList.add('foxhunt');
+  panel.append(el('div', 'fox-live', d.started ? 'HUNTING' : 'IDLE'));
+
+  const target = el('div', 'fox-block');
+  target.append(el('div', 'fox-label', 'TARGET'));
+  target.append(el('div', 'fox-mac', d.targetMac));
+  panel.append(target);
+
+  const signal = el('div', 'fox-block');
+  signal.append(el('div', 'fox-label', 'SIGNAL'));
+
+  const readout = el('div', 'fox-readout');
+  const value = el('span', 'fox-dbm', rssi === null ? '--' : String(rssi));
+  if (rssi !== null && d.close) value.classList.add('close');
+  readout.append(value);
+  if (rssi !== null) readout.append(el('span', 'fox-unit', 'dBm'));
+
+  const bars = el('span', 'fox-bars');
+  for (let i = 0; i < 4; i++) {
+    const b = el('i', i < d.bars ? 'lit' : '');
+    b.style.height = `${(i + 1) * 4}px`;
+    bars.append(b);
+  }
+  readout.append(bars);
+  signal.append(readout);
+  panel.append(signal);
+
+  panel.append(el('div', `fox-trend trend-${d.trend}`, trendWord));
+
+  const footer = el('div', 'fox-footer');
+  footer.append(el('span', 'fox-stat', `ch ${d.channel}`));
+  footer.append(el('span', 'fox-stat', `hits ${d.hits}`));
+  footer.append(
+    el('span', 'fox-stat', d.best === null ? 'best --' : `best ${d.best} dBm`),
+  );
+  panel.append(footer);
+
+  if (d.close) panel.append(el('div', 'fox-close-note', 'VERY CLOSE'));
+
+  const controls = el('div', 'karma-controls');
+  const toggle = el(
+    'button',
+    d.started ? 'karma-btn stop' : 'karma-btn',
+    d.started ? 'Stop' : 'Start',
+  );
+  toggle.type = 'button';
+  click(toggle, () => {
+    d.start();
+    render();
+  });
+  controls.append(toggle);
+  panel.append(controls);
+
+  const note = el('div', 'fox-note');
+  note.append(
+    el('div', 'fox-note-line', 'Simulated walk toward the target.'),
+  );
+  note.append(
+    el('div', 'fox-note-line dim', 'No radio. MAC is RFC 7042 documentation.'),
+  );
+  panel.append(note);
 
   const back = el('div', 'feature-back', '\u25c0 Back');
   click(back, () => goBack());

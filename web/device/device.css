@@ -413,3 +413,51 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .karma-btn.ghost { background: transparent; color: var(--screen-fg); border-color: var(--line); }
 .karma-btn:hover { filter: brightness(1.15); }
 .karma-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+/* ── Fox Hunt ───────────────────────────────────────────────────────
+ * Matches FoxHuntScreen.cpp: target, a large signal readout with bars, the
+ * trend arrow, and a channel/hits/best footer. The trend is the only
+ * directional information the device can offer (one antenna, no bearing),
+ * so it is the largest element after the number itself. */
+.feature-panels.foxhunt { display: flex; flex-direction: column; gap: 4px; }
+
+.fox-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: #7f8ea8;
+}
+.feature-panels.foxhunt .fox-live { color: #7f8ea8; }
+
+.fox-block { display: flex; flex-direction: column; gap: 1px; }
+.fox-label { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); }
+.fox-mac { font-size: 9px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
+
+.fox-readout { display: flex; align-items: flex-end; gap: 4px; margin-top: 1px; }
+.fox-dbm { font-size: 26px; font-weight: 700; line-height: 1; color: var(--screen-fg); }
+.fox-dbm.close { color: var(--accent); }
+.fox-unit { font-size: 7px; color: var(--muted); padding-bottom: 3px; }
+
+.fox-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; margin-left: auto; padding-bottom: 2px; }
+.fox-bars i { display: block; width: 4px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.fox-bars i.lit { background: var(--accent); opacity: 1; }
+
+.fox-trend {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.fox-trend.trend-warmer { color: var(--accent); }
+.fox-trend.trend-colder { color: #ffb020; }
+.fox-trend.trend-same { color: var(--screen-fg); }
+
+.fox-footer { display: flex; gap: 6px; font-size: 7px; color: var(--muted); }
+.fox-stat { white-space: nowrap; }
+
+.fox-close-note {
+  align-self: flex-start; font-size: 8px; font-weight: 700; letter-spacing: 0.1em;
+  color: var(--accent); border: 1px solid var(--accent); border-radius: 2px;
+  padding: 1px 5px;
+}
+
+.fox-note { margin-top: auto; padding-top: 3px; border-top: 1px solid var(--line); }
+.fox-note-line { font-size: 6px; line-height: 1.4; color: var(--muted); }
+.fox-note-line.dim { color: #5a6478; }

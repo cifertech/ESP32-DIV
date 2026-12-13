@@ -153,3 +153,59 @@ activity is not evidence that a hardware problem was fixed.**
 4. **Add a checker.** Every fix in this project is paired with a tool that
    fails when the fix is reverted; a ported unit should get the same treatment
    or it will silently drift.
+
+## Fox Hunt (second port, 2026-12)
+
+The "if you want to port further" list above said to prefer dependency-free
+units. `FoxHuntTarget` is the best example found so far: 32 lines of `.cpp`,
+zero includes beyond its own header, and no reference to Marauder's state
+machine, UI, or storage.
+
+### What was taken
+
+Four functions, kept in `ESP32-DIV/FoxHunt.h` with the MIT notice:
+
+| Function | Why it is here |
+|---|---|
+| `macMatches` | Frame-to-target comparison. Needed by every hunt. |
+| `targetIsStale` | `now - lastSeen > timeout`, done in unsigned arithmetic so `millis()` wraparound is handled. The wrap is the part that is easy to get wrong and hard to notice: a naive `now > lastSeen + timeout` reports a target that is present as gone once every 49 days. |
+| `nextChannel` | Hops 1..13 and wraps. |
+| `shouldUpdateChannel` | Not called; kept because it documents the Bluetooth exclusion. |
+
+### What was written here, not taken
+
+- **The screen** (`FoxHuntScreen.cpp`). Marauder's hunt is one branch of a
+  much larger `WiFiScan` state machine; there is nothing self-contained to
+  lift. This screen uses this project's own `drawStatusBar`,
+  `featureClearContent`, and touch-nav conventions.
+- **Trend hysteresis** (`trendFrom`). Marauder shows a raw RSSI. While walking,
+  a raw number that moves 1-2 dB is noise, and displaying it as movement is
+  worse than not displaying it, so a change only counts at 3 dB.
+- **RSSI thresholds** (`rssiBars`, `isClose`). Written to match this project's
+  existing status-bar bar count.
+- **The MAC parser** (`parseMac`). Marauder receives its target from its own
+  UI. This one accepts `:`/`-`/bare hex and rejects broadcast, null, and
+  mixed-separator input, because a target of `FF:FF:FF:FF:FF:FF` would match
+  every frame and produce a hunt that is always "very close".
+
+### Why Fox Hunt needed a checker
+
+Adding a 4th item to a 3-slot array is valid C. The extra initialiser is
+silently discarded, so the menu entry vanishes with no diagnostic — and the CI
+compile matrix would not fail. `tools/check_menu_arrays.py` compares every
+`*_items` / `*_icons` initialiser against its declared constant. It is
+negative-tested: reverting the constant to 3 fails with
+"4 entries but WIFI_PAGE1_FEATURES = 3".
+
+The preview's menu is hand-maintained in `web/device/menu-data.js`, which is a
+second place to forget. `tests/js/device_preview_test.mjs` now reads
+`WIFI_PAGE0_FEATURES` / `WIFI_PAGE1_FEATURES` out of the sketch and compares,
+instead of asserting the literal `8+3` it used to assert.
+
+### What this does not claim
+
+The hunt has never run against a real transmitter. The channel hop, the
+promiscuous callback and the drawing calls compile for all three board
+profiles, and the pure logic is covered by host tests, but "it finds the AP in
+the next room" is untested. The browser preview is a scripted walk, not a
+measurement, and says so on the screen.

@@ -428,6 +428,56 @@ def karma_screen() -> Image.Image:
     return img
 
 
+def fox_hunt_screen() -> Image.Image:
+    """The Fox Hunt screen (FoxHuntScreen.cpp), as a still.
+
+    Mid-walk: the target is close, the trend says warmer. A still cannot show
+    the number climbing, so the arrow and the word are the point -- they are
+    the only directional information the device can give, because one antenna
+    cannot resolve a bearing.
+    """
+    img = Image.new("RGB", (SCREEN_W, SCREEN_H), C["screen_bg"])
+    d = ImageDraw.Draw(img)
+    status_bar(d)
+
+    f6, f7, f8 = font(6), font(7), font(8)
+    f26 = font(26, bold=True)
+
+    d.text((8, 30), "TARGET", font=f6, fill=C["screen_ui"])
+    d.text((8, 40), "00:00:5E:00:53:AA", font=f8, fill=C["accent"])
+
+    d.text((8, 62), "SIGNAL", font=f6, fill=C["screen_ui"])
+    d.text((10, 74), "-46", font=f26, fill=C["accent"])
+    d.text((10 + d.textlength("-46", font=f26) + 3, 92), "dBm", font=f7,
+           fill=C["screen_ui"])
+
+    # Signal bars: 4 of 4.
+    bx = SCREEN_W - 42
+    for i in range(4):
+        h = 6 + i * 5
+        d.rectangle([bx + i * 8, 96 - h, bx + i * 8 + 6, 96],
+                    fill=C["accent"])
+
+    d.text((8, 128), "WARMER  >>", font=font(10, bold=True), fill=C["accent"])
+
+    d.text((8, 152), "ch 9   hits 112", font=f7, fill=C["screen_ui"])
+    d.text((8, 164), "best -42 dBm", font=f7, fill=C["screen_ui"])
+
+    d.rounded_rectangle([8, 182, 78, 196], radius=2, outline=C["accent"])
+    d.text((13, 185), "VERY CLOSE", font=f7, fill=C["accent"])
+
+    d.text((8, 214), "Simulated walk toward the target.", font=f6,
+           fill=C["screen_ui"])
+    d.text((8, 224), "No radio. MAC is RFC 7042 documentation.", font=f6,
+           fill="#5a6478")
+
+    d.rounded_rectangle([6, 250, 118, 268], radius=3, fill="#8a2330")
+    d.text((46, 254), "Stop", font=f8, fill="#ffffff")
+
+    d.text((6, 290), "\u25c0 Back", font=f8, fill=C["screen_fg"])
+    return img
+
+
 def feature_screen(name: str) -> Image.Image:
     img = Image.new("RGB", (SCREEN_W, SCREEN_H), C["screen_bg"])
     d = ImageDraw.Draw(img)
@@ -519,6 +569,8 @@ def main() -> int:
                                  "Touch Calibrate · preview only")),
         ("10-karma-live", compose(karma_screen(),
                                   "Karma WiFi · live dashboard")),
+        ("11-fox-hunt", compose(fox_hunt_screen(),
+                                "Fox Hunt · live signal")),
     ]
 
     for name, img in frames:

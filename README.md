@@ -64,6 +64,7 @@ ESP32-DIV is an open-source, multi-band wireless toolkit built on the **ESP32-S3
 | WPS Scanner | Detects access points with WPS enabled |
 | ARP Scanner | Maps all devices on a network with IP and MAC after joining |
 | Karma Attack | Listens for probe requests and impersonates saved networks to auto-connect devices |
+| Fox Hunt | Locks onto one MAC, hops channels, and shows whether you are walking toward it or away |
 
 </details>
 <details>
@@ -305,6 +306,17 @@ The counters come from a deterministic script in
 dashboard reports zero, and the beacon rate does not change between ticks
 (it was computed in a getter, so it used to flicker on every repaint).
 
+**Fox Hunt** has a live screen too: *WiFi → Next page → Fox Hunt → Start*. It
+walks from −88 dBm to −31 dBm, hopping channels, with the trend arrow following
+the firmware's 3 dB hysteresis rule. The MAC shown is the RFC 7042
+documentation prefix, so it cannot name a real device.
+
+![Live Fox Hunt screen](docs/images/11-fox-hunt.png)
+
+`tests/js/fox_hunt_test.mjs` checks the simulation against `FoxHunt.h`, and
+`tests/js/fox_hunt_nav_test.mjs` checks the screen is actually reachable — a
+correct screen behind a dead menu item is still a broken feature.
+
 #### Boot screen and menu
 
 These are the firmware's own pixels, not a redraw. The boot logo is
@@ -382,9 +394,33 @@ against the upstream tag list.
 
 [ESP32Marauder](https://github.com/justcallmekoko/ESP32Marauder) overlaps this
 project heavily. [`docs/MARAUDER-PORTING.md`](docs/MARAUDER-PORTING.md) records
-what was evaluated, the one convention that was taken (the WiGLE 5 GHz channel
+what was evaluated, the convention that was taken (the WiGLE 5 GHz channel
 bound, which fixed a real bug here), and why the rest was not ported. Marauder
 is MIT-licensed despite GitHub reporting no licence.
+
+**Fox Hunt** is the second thing taken from Marauder: four small pure functions
+(`FoxHuntTarget.{h,cpp}`) that decide whether a frame matches a target MAC,
+whether that target has gone stale, and which channel to hop to next. The
+copyright notice is kept in `ESP32-DIV/FoxHunt.h`. The screen around them, the
+trend hysteresis, the RSSI bar thresholds and the MAC parser are written here,
+not ported.
+
+### Why not Bruce
+
+[Bruce](https://github.com/BruceDevices/firmware) is the firmware this question
+usually starts with, and it is worth being explicit about why none of its code
+is in this repository: **Bruce is AGPL-3.0**, and its RF module contains
+GPL-3.0 code from Flipper Zero and Momentum. Copying any of it into an
+MIT-licensed project would relicense the whole project, and every downstream
+user with it. That is a decision for the maintainer, not a side effect of a
+feature request, so Bruce's *behaviour* was studied and none of its *source*
+was copied.
+
+The same reasoning rules out most of the ecosystem. The MIT-licensed
+alternatives are Marauder, [Ghost_ESP](https://github.com/Spooks4576/Ghost_ESP)
+and [esp8266_deauther](https://github.com/SpacehuhnTech/esp8266_deauther) — the
+last with a "do not redistribute as a jammer" clause worth reading before
+reuse. `docs/MARAUDER-PORTING.md` records the licence check for each.
 
 ### Flashing without a toolchain
 

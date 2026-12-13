@@ -12,6 +12,7 @@
 
 #include "Battery.h"
 #include "BleDisplay.h"
+#include "FoxHunt.h"
 #include "TouchMap.h"
 #include "WifiHelpers.h"
 
@@ -173,12 +174,91 @@ static void testWifiHelpers() {
   CHECK(kCredAddr + 20 * kCredSize > kCountAddr);  // old MAX_CREDS overran
 }
 
+// ── FoxHunt ────────────────────────────────────────────────────────────
+// Ported from ESP32Marauder (MIT). The helpers are small, but each one has a
+// failure mode that is silent in the field: a bad parse makes every packet
+// match, a wrong staleness test hides a target that has gone, and a missing
+// hysteresis makes the display flicker while walking.
+static void testFoxHunt() {
+  uint8_t mac[6] = {0, 0, 0, 0, 0, 0};
+
+  // Accepted spellings, all meaning the same address.
+  const uint8_t want[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
+  CHECK(foxhunt::parseMac("AA:BB:CC:DD:EE:FF", mac));
+  CHECK(std::memcmp(mac, want, 6) == 0);
+  CHECK(foxhunt::parseMac("aa-bb-cc-dd-ee-ff", mac));
+  CHECK(std::memcmp(mac, want, 6) == 0);
+  CHECK(foxhunt::parseMac("aabbccddeeff", mac));
+  CHECK(std::memcmp(mac, want, 6) == 0);
+
+  // Single-digit groups still count as hex digits.
+  CHECK(foxhunt::parseMac("a:b:c:d:e:f:1:2:3:4:5:6", mac));
+  const uint8_t shortGroups[6] = {0xAB, 0xCD, 0xEF, 0x12, 0x34, 0x56};
+  CHECK(std::memcmp(mac, shortGroups, 6) == 0);
+
+  // Rejections must leave the output untouched, so a half-parsed value can
+  // never be used as a target.
+  uint8_t sentinel[6] = {9, 9, 9, 9, 9, 9};
+  CHECK(!foxhunt::parseMac(nullptr, sentinel));
+  CHECK(!foxhunt::parseMac("", sentinel));
+  CHECK(!foxhunt::parseMac("AA:BB:CC", sentinel));               // too short
+  CHECK(!foxhunt::parseMac("AA:BB:CC:DD:EE:FF:00", sentinel));   // too long
+  CHECK(!foxhunt::parseMac("GG:BB:CC:DD:EE:FF", sentinel));      // not hex
+  CHECK(!foxhunt::parseMac("AA:BB-CC:DD:EE:FF", sentinel));      // mixed sep
+  CHECK(!foxhunt::parseMac("AA BB CC DD EE FF", sentinel));      // spaces
+  CHECK(!foxhunt::parseMac("1:2:3:4:5:6", sentinel));            // 3 bytes only
+  CHECK(!foxhunt::parseMac("FF:FF:FF:FF:FF:FF", sentinel));      // broadcast
+  CHECK(!foxhunt::parseMac("00:00:00:00:00:00", sentinel));      // null MAC
+  for (int i = 0; i < 6; i++) CHECK_EQ(sentinel[i], 9);
+
+  // Marauder helpers.
+  uint8_t a[6] = {1, 2, 3, 4, 5, 6}, b[6] = {1, 2, 3, 4, 5, 6};
+  CHECK(foxhunt::macMatches(a, b));
+  b[5] = 7;
+  CHECK(!foxhunt::macMatches(a, b));             // last octet matters
+  CHECK(!foxhunt::macMatches(nullptr, b));
+  CHECK(!foxhunt::macMatches(a, nullptr));
+
+  CHECK(foxhunt::targetIsStale(10000, 5000, 3000));
+  CHECK(!foxhunt::targetIsStale(6000, 5000, 3000));
+  CHECK(!foxhunt::targetIsStale(8000, 5000, 3000));          // boundary
+  CHECK(!foxhunt::targetIsStale(5, 0xFFFFFF00u, 3000));      // millis wrap
+
+  CHECK_EQ(foxhunt::nextChannel(1, 11), 2);
+  CHECK_EQ(foxhunt::nextChannel(11, 11), 1);                 // wraps to 1
+  CHECK_EQ(foxhunt::nextChannel(0, 11), 1);
+  CHECK_EQ(foxhunt::nextChannel(5, 0), 0);                   // no channels
+
+  // Trend hysteresis: 2 dB of wobble is noise, 3 dB is a real move.
+  CHECK(foxhunt::trendFrom(-70, -50) == foxhunt::Trend::Warmer);
+  CHECK(foxhunt::trendFrom(-50, -70) == foxhunt::Trend::Colder);
+  CHECK(foxhunt::trendFrom(-70, -71) == foxhunt::Trend::Same);
+  CHECK(foxhunt::trendFrom(-70, -68) == foxhunt::Trend::Same);
+  CHECK(foxhunt::trendFrom(0, -50) == foxhunt::Trend::Cold);
+
+  // Bar count is monotonic in signal strength and bounded.
+  CHECK_EQ(foxhunt::rssiBars(-30), 4);
+  CHECK_EQ(foxhunt::rssiBars(-65), 3);
+  CHECK_EQ(foxhunt::rssiBars(-75), 2);
+  CHECK_EQ(foxhunt::rssiBars(-85), 1);
+  CHECK_EQ(foxhunt::rssiBars(-95), 0);
+  CHECK_EQ(foxhunt::rssiBars(0), 0);
+  for (int rssi = -100; rssi <= 0; rssi++) {
+    const uint8_t bars = foxhunt::rssiBars((int8_t)rssi);
+    CHECK(bars <= 4);
+  }
+
+  CHECK(foxhunt::isClose(-50));
+  CHECK(!foxhunt::isClose(-60));
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
   testBattery();
   testBleDisplay();
   testWifiHelpers();
+  testFoxHunt();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

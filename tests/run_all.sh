@@ -21,6 +21,7 @@ run() {
 }
 
 run "C++ firmware helpers" ./tests/run_tests.sh
+run "Fox Hunt screen type-checks (compile gate)" ./tests/run_foxhunt_screen.sh
 run "Touch mapping + deauth guard (extracted shapes)" \
   g++ -std=c++17 -O1 -Wall -Wextra -Werror -IESP32-DIV \
   tests/firmware_logic/touch_deauth.cpp -o /tmp/spectra_touch_deauth
@@ -30,6 +31,7 @@ run "Upstream issue fixes (fuel gauge, RF_CH tables, deauth layout)" \
   tests/firmware_logic/issue_fixes.cpp -o /tmp/spectra_issue_fixes
 run "Upstream issue fixes (run)" /tmp/spectra_issue_fixes
 run "Jammer channel tables in band (issue #259)" python3 tools/check_jammer_tables.py
+run "Menu arrays match declared sizes (Fox Hunt)" python3 tools/check_menu_arrays.py
 run "Deauth frame geometry (issue #253)" python3 tools/check_deauth_frames.py
 run "Teardown paths, radio serialisation, capture pool (#126, #217, #274, #275)" \
   python3 tools/check_packet_monitor.py
@@ -75,6 +77,8 @@ run "Degraded page (no build.json)" node tests/js/degraded_page_test.mjs
 run "Preview artwork matches firmware" node tests/js/preview_artwork_test.mjs
 run "Navy theme palette" node tests/js/theme_test.mjs
 run "Live WiFi dashboard" node tests/js/wifi_dashboard_test.mjs
+run "Live Fox Hunt screen" node tests/js/fox_hunt_test.mjs
+run "Fox Hunt reachable from the menu" node tests/js/fox_hunt_nav_test.mjs
 run "Fork configuration" node tests/js/fork_config_test.mjs
 
 echo
