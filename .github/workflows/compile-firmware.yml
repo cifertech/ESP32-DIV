@@ -93,6 +93,8 @@ jobs:
           # crankyoldgit's library ships. Both provide IRrecv.h and IRsend.h.
           clone crankyoldgit/IRremoteESP8266       v2.8.6
           clone adafruit/Adafruit-PN532            1.3.4
+          # Transitive: Adafruit_PN532.h includes Adafruit_I2CDevice.h.
+          clone adafruit/Adafruit_BusIO            1.17.4
           clone bblanchon/ArduinoJson              v7.4.3
           ls libraries
 
