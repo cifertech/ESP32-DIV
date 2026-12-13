@@ -14,5 +14,6 @@
 ESP32-DIV/libraries/
 __pycache__/
 compile.log
+dist/
 integrations/llm-redteam/data/
 venv/

@@ -60,6 +60,7 @@ run "EEPROM layout (extracted from wifi.cpp)" \
 run "SpectraSurvey scheduler + mock sketch" ./tools/SpectraSurvey/run_tests.sh
 run "Python tools" python3 -m unittest tests.test_tools
 run "Dependency manifest vs sketch API" python3 tools/audit_dependencies.py
+run "Web installer bundle" python3 tools/make_web_installer.py --self-test
 run "Namespace calls declared" python3 tools/check_namespace_calls.py
 run "Namespace calls (self-test)" python3 tools/check_namespace_calls.py --self-test
 run "Third-party includes covered" python3 tools/check_includes_covered.py

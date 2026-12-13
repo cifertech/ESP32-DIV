@@ -39,14 +39,20 @@ jobs:
       matrix:
         profile:
           - name: V2 (ESP32-S3)
+            id: v2
+            boot_offset: "0x0"
             flag: BOARD_ESP32_DIV_V2
             fqbn: esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi
             setup: User_Setup v2.h
           - name: V1 (classic ESP32)
+            id: v1
+            boot_offset: "0x1000"
             flag: BOARD_ESP32_DIV_V1
             fqbn: esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs
             setup: User_Setup v1.h
           - name: CYD (classic ESP32)
+            id: cyd
+            boot_offset: "0x1000"
             flag: BOARD_CYD
             fqbn: esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs
             setup: User_Setup cyd.h
@@ -145,6 +151,7 @@ jobs:
             --libraries ESP32-DIV/libraries \
             --warnings default \
             --build-property "compiler.cpp.extra_flags=-D${{ matrix.profile.flag }}" \
+            --output-dir build-out \
             ESP32-DIV 2>&1 | tee compile.log
           rc=${PIPESTATUS[0]}
 
@@ -163,4 +170,77 @@ jobs:
           tail -12 compile.log
 
       - name: Report binary size
-        run: grep -E 'Sketch uses|Global variables use' compile.log || true
+        run: |
+          grep -E 'Sketch uses|Global variables use' compile.log || true
+          ls -l build-out
+
+      # The four parts a web installer needs. They are merged into a single
+      # image by the package job, because esptool is needed for that and it is
+      # cheaper to do it once than in all three matrix legs.
+      - name: Upload firmware parts
+        uses: actions/upload-artifact@v4
+        with:
+          name: parts-${{ matrix.profile.id }}
+          path: |
+            build-out/ESP32-DIV.ino.bootloader.bin
+            build-out/ESP32-DIV.ino.partitions.bin
+            build-out/ESP32-DIV.ino.bin
+          retention-days: 30
+          if-no-files-found: error
+
+  package:
+    name: Merge flash images and build web installer
+    needs: [compile]
+    if: always() && needs.compile.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install esptool
+        run: pip install --disable-pip-version-check "esptool>=4.5"
+
+      - name: Fetch firmware parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: parts-*
+          path: parts
+
+      - name: Merge each profile into a single image
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # The bootloader offset differs by chip family: 0x0 on the S3,
+          # 0x1000 on classic ESP32. Everything else is at a fixed offset.
+          declare -A CHIP=( [v2]=esp32s3 [v1]=esp32 [cyd]=esp32 )
+          declare -A BOOT=( [v2]=0x0 [v1]=0x1000 [cyd]=0x1000 )
+          for id in v2 v1 cyd; do
+            d="parts/parts-$id"
+            echo "::group::merge $id"
+            ls -l "$d"
+            esptool.py --chip "${CHIP[$id]}" merge_bin \
+              --output "dist/esp32-div-$id-merged.bin" \
+              --flash-mode dio --flash-freq 80m --flash-size 16MB \
+              "${BOOT[$id]}" "$d/ESP32-DIV.ino.bootloader.bin" \
+              0x8000 "$d/ESP32-DIV.ino.partitions.bin" \
+              0x10000 "$d/ESP32-DIV.ino.bin"
+            echo "::endgroup::"
+          done
+          ls -l dist
+
+      - name: Generate installer manifests and pages
+        run: python3 tools/make_web_installer.py --parts parts --out dist
+
+      - name: Verify the generated site
+        run: python3 tools/make_web_installer.py --verify dist
+
+      - name: Upload web installer bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-installer
+          path: dist/
+          retention-days: 30
