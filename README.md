@@ -287,17 +287,37 @@ python3 web/server.py --port 8000
 ```
 
 `web/device-preview.html` is a self-contained copy that opens directly from
-disk with no server. It is a **visual approximation, not an emulator**: it
-runs no ESP32 code, uses no hardware, and transmits nothing.
+disk with no server. It runs no ESP32 code, uses no hardware, and transmits
+nothing.
+
+#### Boot screen and menu
+
+These are the firmware's own pixels, not a redraw. The boot logo is
+`bitmap_icon_cifer` (150x150) and the loader is `bitmap_icon_skull_loading_1`
+(100x120), decoded straight out of `ESP32-DIV/icon.h`; the text is what
+`displayLogo()` prints, with `ESP32DIV_VERSION` read from `shared.h`. The menu
+cells use the same 16x16 bitmaps the firmware passes to `tft.drawBitmap()`.
+
+| Boot loader | Boot logo | Main menu |
+| --- | --- | --- |
+| ![Boot loader](docs/images/01-boot-loading.png) | ![Boot logo](docs/images/02-boot-logo.png) | ![Main menu](docs/images/04-main-menu.png) |
 
 ![Device preview frames](docs/images/preview-frames.png)
 
-Static renderings of the same UI can be regenerated without a browser:
+The status bar values (`N/A`, `41°C`) are placeholders, and the
+`preview · not firmware` line is added by the renderer so a screenshot cannot
+be mistaken for a photograph of a working device.
+
+Regenerate without a browser:
 
 ```bash
 pip install pillow
 python3 tools/render_preview_frames.py docs/images
 ```
+
+`tests/js/preview_artwork_test.mjs` fails if the renderer stops drawing the
+firmware's real bitmaps, or if the README links a file the renderer does not
+write.
 
 ### LLM red-team integration
 

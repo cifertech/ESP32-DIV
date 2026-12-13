@@ -98,6 +98,9 @@ jobs:
       - name: Degraded page (no build.json)
         run: node tests/js/degraded_page_test.mjs
 
+      - name: Preview artwork matches firmware
+        run: node tests/js/preview_artwork_test.mjs
+
       - name: Fork configuration
         run: node tests/js/fork_config_test.mjs
 
