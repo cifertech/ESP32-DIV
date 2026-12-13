@@ -28,6 +28,22 @@ jobs:
           python-version: '3.11'
       - name: Install PlatformIO
         run: python -m pip install platformio==6.1.18
+      - name: Apply ESP-IDF compatibility patch
+        shell: bash
+        run: |
+          python - <<'PYCODE'
+          from pathlib import Path
+          path = Path('src/wifi/wifiMng.c')
+          source = path.read_text()
+          old = """/* Enable send management frames */
+          extern int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3){
+              return 0;
+          }
+          """
+          if source.count(old) != 1:
+              raise SystemExit('Upstream sanity-check override changed; review patch')
+          path.write_text(source.replace(old, '/* Use the ESP-IDF implementation. */\n'))
+          PYCODE
       - name: Build ESP32-S3 firmware
         shell: bash
         run: |
