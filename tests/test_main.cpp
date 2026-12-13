@@ -13,6 +13,9 @@
 #include "Battery.h"
 #include "BleDisplay.h"
 #include "FoxHunt.h"
+#include "FlipperIR.h"
+#include "IrTiming.h"
+#include "StationTracker.h"
 #include "shared.h"   // board selection: BOARD_ESP32_DIV_V2 etc.
 #include "I2cBus.h"
 #include "Eapol.h"
@@ -316,12 +319,12 @@ static void testI2cBus() {
 // data frame from an AP as radiotap delivers it.
 static void buildKeyFrame(uint8_t* buf, size_t& len, uint16_t keyInfo,
                           bool qos = true, uint8_t descriptor = 2) {
-  memset(buf, 0, 128);
+  memset(buf, 0, 160);
   // Frame control: version 0, type 2 (data), subtype 8 (QoS data) => 0x0088.
-  // Stored big-endian, as it appears on the wire.
+  // IEEE 802.11 frame control is little-endian on the wire.
   const uint16_t fc = qos ? 0x0088 : 0x0008;
-  buf[0] = (uint8_t)(fc >> 8);
-  buf[1] = (uint8_t)(fc & 0xFF);
+  buf[0] = (uint8_t)(fc & 0xFF);
+  buf[1] = (uint8_t)(fc >> 8);
   // addr1 receiver (the AP), addr2 transmitter, addr3 BSSID.
   for (int i = 0; i < 6; i++) buf[4 + i] = (uint8_t)(0xA0 + i);
   for (int i = 0; i < 6; i++) buf[10 + i] = (uint8_t)(0xB0 + i);
@@ -342,8 +345,62 @@ static void buildKeyFrame(uint8_t* buf, size_t& len, uint16_t keyInfo,
   len = hdr + eapol::kSnapLen + 4 + 95;
 }
 
+static void testStationTracker() {
+  uint8_t frame[40]{};
+  const uint8_t ap[6]={0x10,1,2,3,4,5};
+  const uint8_t sta[6]={0x20,6,7,8,9,10};
+  memcpy(frame+4,ap,6); memcpy(frame+10,sta,6); memcpy(frame+16,ap,6);
+  station_tracker::Event event{};
+  for (size_t i=0; i<28; ++i) CHECK(!station_tracker::parse(frame,i,event));
+  CHECK(station_tracker::parse(frame,28,event)); CHECK(!event.response);
+  CHECK_EQ(event.station[0],0x20); CHECK_EQ(event.bssid[0],0x10);
+  station_tracker::Table table; table.reset();
+  table.observe(event, 6, 1234);
+  CHECK(table.at(0)); CHECK_EQ(table.at(0)->requests,1); CHECK_EQ(table.at(0)->lastSeenMs,1234);
+  frame[0]=0x10; memcpy(frame+4,sta,6); memcpy(frame+10,ap,6);
+  CHECK(station_tracker::parse(frame,30,event)); CHECK(event.response && event.accepted);
+  table.observe(event, 6, 1300); CHECK_EQ(table.at(0)->accepted,1);
+  frame[26]=1; CHECK(station_tracker::parse(frame,30,event)); CHECK(!event.accepted);
+  table.observe(event, 6, 1400); CHECK_EQ(table.at(0)->rejected,1);
+  frame[1]=0x40; CHECK(!station_tracker::parse(frame,30,event)); frame[1]=0;
+  frame[22]=1; CHECK(!station_tracker::parse(frame,30,event)); frame[22]=0;
+  frame[0]=0x20; memcpy(frame+4,ap,6); memcpy(frame+10,sta,6);
+  CHECK(!station_tracker::parse(frame,33,event)); CHECK(station_tracker::parse(frame,34,event)); CHECK(event.reassociation);
+  frame[0]=0x80; CHECK(!station_tracker::parse(frame,40,event));
+  frame[0]=0; frame[4]|=1; CHECK(!station_tracker::parse(frame,40,event));
+  CHECK(!station_tracker::parse(nullptr,40,event));
+}
+
+static void testPmkidExtraction() {
+  uint8_t buf[160]; size_t len;
+  buildKeyFrame(buf, len, 0x008A);
+  buf[1] = 0x02; // From DS: transmitter is AP, receiver is station
+  const size_t e = eapol::kQosHeaderLen + eapol::kSnapLen;
+  buf[e+2]=0; buf[e+3]=117; // 95-byte fixed body plus 22-byte KDE
+  buf[e+97]=0; buf[e+98]=22;
+  buf[e+99]=0xdd; buf[e+100]=20;
+  buf[e+101]=0; buf[e+102]=0x0f; buf[e+103]=0xac; buf[e+104]=4;
+  for (int i=0; i<16; ++i) buf[e+105+i]=(uint8_t)(i+1);
+  len=e+121;
+  eapol::Pmkid found{};
+  CHECK(eapol::extractPmkid(buf, len, found));
+  CHECK_EQ(found.value[0], 1); CHECK_EQ(found.value[15], 16);
+  CHECK_EQ(found.bssid[0], 0xB0); CHECK_EQ(found.station[0], 0xA0);
+  for (size_t cut=0; cut<len; ++cut) CHECK(!eapol::extractPmkid(buf, cut, found));
+  buf[e+100]=21; CHECK(!eapol::extractPmkid(buf,len,found)); buf[e+100]=20;
+  buf[e+104]=5; CHECK(!eapol::extractPmkid(buf,len,found)); buf[e+104]=4;
+  buf[e+102]=0; CHECK(!eapol::extractPmkid(buf,len,found)); buf[e+102]=0x0f;
+  buf[e+98]=23; CHECK(!eapol::extractPmkid(buf,len,found)); buf[e+98]=22;
+  buf[e+3]=116; CHECK(!eapol::extractPmkid(buf,len,found)); buf[e+3]=117;
+  buf[e+4]=254; CHECK(!eapol::extractPmkid(buf,len,found)); buf[e+4]=2;
+  buf[1]=1; CHECK(!eapol::extractPmkid(buf,len,found)); buf[1]=2;
+  buf[4] |= 1; CHECK(!eapol::extractPmkid(buf,len,found)); buf[4] &= 0xfe;
+  memset(buf+e+105,0,16); CHECK(!eapol::extractPmkid(buf,len,found));
+  CHECK(!eapol::extractPmkid(nullptr, len, found));
+}
+
 static void testEapol() {
-  uint8_t buf[128];
+  uint8_t buf[160];
   size_t len = 0;
   eapol::KeyFrame f;
 
@@ -371,6 +428,22 @@ static void testEapol() {
   CHECK_EQ(f.transmitter[0], 0xB0);
   CHECK_EQ(f.receiver[0], 0xA0);
 
+  // Real infrastructure frames use address 1 for To DS and address 2 for
+  // From DS. Address 3 is the BSSID only when neither DS bit is set.
+  buf[1] = 0x01;
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.bssid[0], 0xA0);
+  buf[1] = 0x02;
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.bssid[0], 0xB0);
+  buf[1] = 0x03;
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+  buf[1] = 0x04; // more fragments
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+  buf[1] = 0;
+  buf[22] = 1; // non-initial fragment
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
   // QoS frames put the payload 2 bytes later. Parsing a QoS frame with the
   // non-QoS offset is the classic silent-miss bug, so check both paths.
   buildKeyFrame(buf, len, 0x010A, /*qos=*/false);
@@ -392,12 +465,12 @@ static void testEapol() {
 
   // Not a data frame: a beacon must be rejected, not misparsed.
   buildKeyFrame(buf, len, 0x010A);
-  buf[0] = 0x00; buf[1] = 0x80;  // beacon
+  buf[0] = 0x80; buf[1] = 0x00;  // beacon
   CHECK(!eapol::parseKeyFrame(buf, len, f));
 
   // Null data frames have no body at all.
   buildKeyFrame(buf, len, 0x010A);
-  buf[0] = 0x00; buf[1] = 0x48;  // QoS null
+  buf[0] = 0xC8; buf[1] = 0x00;  // QoS null
   CHECK(!eapol::parseKeyFrame(buf, len, f));
 
   // Wrong EtherType (ARP, 0x0806) is data but not EAPOL.
@@ -636,6 +709,53 @@ static void testOuiLookup() {
   CHECK(!oui::equalsIgnoreCase("MA-L", "MA-L "));
 }
 
+static void testIrTiming() {
+  const uint16_t raw[] = {9000, 4500, 560, 560, 600};
+  ir_timing::Stats s = ir_timing::analyze(raw, 5);
+  CHECK_EQ(s.marks, 3); CHECK_EQ(s.spaces, 2); CHECK_EQ(s.totalUs, 15220);
+  CHECK_EQ(s.markMinUs, 560); CHECK_EQ(s.markMaxUs, 9000);
+  CHECK_EQ(s.spaceMinUs, 560); CHECK_EQ(s.spaceMaxUs, 4500);
+  s = ir_timing::analyze(nullptr, 5); CHECK_EQ(s.totalUs, 0); CHECK_EQ(s.marks, 0);
+  s = ir_timing::analyze(raw, 1); CHECK_EQ(s.spaces, 0); CHECK_EQ(s.spaceMinUs, 0);
+}
+
+static void testFlipperIr() {
+  flipper_ir::Signal s{};
+  flipper_ir::setName(s, "Power");
+  flipper_ir::field(s, "type: raw");
+  flipper_ir::field(s, "frequency: 38000");
+  flipper_ir::field(s, "data: 9000 4500 560 65535");
+  CHECK(flipper_ir::valid(s));
+  CHECK_EQ(s.count, 4); CHECK_EQ(s.khz, 38); CHECK_EQ(s.timings[3], 65535);
+  flipper_ir::setName(s, "parsed");
+  flipper_ir::field(s, "type: parsed");
+  flipper_ir::field(s, "frequency: 38000");
+  flipper_ir::field(s, "data: 1 2");
+  CHECK(!flipper_ir::valid(s));
+  const char* bad[] = {"data: 0", "data: 65536", "data: -1", "data: 1x", "data: 9999999999999", "data: "};
+  for (const char* line : bad) {
+    flipper_ir::setName(s, "X"); flipper_ir::field(s, "type: raw");
+    flipper_ir::field(s, "frequency: 38000"); flipper_ir::field(s, line);
+    CHECK(!flipper_ir::valid(s));
+  }
+  for (const char* line : {"frequency: 38001", "frequency: 19999", "frequency: 100001", "frequency: 4294967296"}) {
+    flipper_ir::setName(s, "X"); flipper_ir::field(s, "type: raw");
+    flipper_ir::field(s, line); flipper_ir::field(s, "data: 1");
+    CHECK(!flipper_ir::valid(s));
+  }
+  std::string longData = "data:";
+  for (size_t i = 0; i < flipper_ir::kMaxTimings; i++) longData += " 1";
+  flipper_ir::setName(s, "bounded"); flipper_ir::field(s, "type: raw");
+  flipper_ir::field(s, "frequency: 38000"); flipper_ir::field(s, longData.c_str());
+  CHECK(flipper_ir::valid(s)); CHECK_EQ(s.count, 512);
+  longData += " 1"; flipper_ir::setName(s, "too many");
+  flipper_ir::field(s, "type: raw"); flipper_ir::field(s, "frequency: 38000");
+  flipper_ir::field(s, longData.c_str()); CHECK(!flipper_ir::valid(s));
+  flipper_ir::setName(s, "dup"); flipper_ir::field(s, "type: raw");
+  flipper_ir::field(s, "frequency: 38000"); flipper_ir::field(s, "frequency: 38000");
+  flipper_ir::field(s, "data: 1"); CHECK(!flipper_ir::valid(s));
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
@@ -646,6 +766,10 @@ int main() {
   testI2cBus();
   testOuiLookup();
   testEapol();
+  testPmkidExtraction();
+  testStationTracker();
+  testFlipperIr();
+  testIrTiming();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

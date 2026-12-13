@@ -8,6 +8,11 @@
 #include <algorithm>
 #include <vector>
 #include "KeyboardUI.h"
+#include "FlipperIR.h"
+#include "IrTiming.h"
+#include "IrMacro.h"
+#include "TvCodes.h"
+#include "ir.h"
 #include "Touchscreen.h"
 #include "icon.h"
 #include "shared.h"
@@ -427,7 +432,7 @@ static void irDrawStaticStatusLines() {
   if (s_irStatusStaticDrawn) {
     return;
   }
-  irDrawStatusLineIfChanged(5, "Carrier: " + String(kKhz) + " kHz IR", UI_DIM_TEXT);
+  irDrawStatusLineIfChanged(5, "TX carrier: " + String(kKhz) + " kHz", UI_DIM_TEXT);
   s_irStatusStaticDrawn = true;
 }
 
@@ -437,7 +442,7 @@ static void irUpdateGraphHintLine() {
   } else {
     s_irStatusLineText[5] = "";
     s_irStatusLineColor[5] = 0;
-    irDrawStatusLineIfChanged(5, "Carrier: " + String(kKhz) + " kHz IR", UI_DIM_TEXT);
+    irDrawStatusLineIfChanged(5, "TX carrier: " + String(kKhz) + " kHz", UI_DIM_TEXT);
   }
 }
 
@@ -1155,6 +1160,20 @@ static void pollCapture() {
 
     const uint32_t newHash = stableHash();
 
+    if (!hadCapture || newHash != s_lastStableHash) {
+      const ir_timing::Stats timing = ir_timing::analyze(s_raw, s_rawLen);
+      char timingLine[80];
+      snprintf(timingLine, sizeof(timingLine), "Mark %u-%u us Space %u-%u us",
+               (unsigned)timing.markMinUs, (unsigned)timing.markMaxUs,
+               (unsigned)timing.spaceMinUs, (unsigned)timing.spaceMaxUs);
+      irPrint(String(timingLine), UI_TEXT, false);
+      Serial.printf("[IR] marks=%u min=%u max=%u spaces=%u min=%u max=%u total=%lu us\n",
+                    (unsigned)timing.marks, (unsigned)timing.markMinUs,
+                    (unsigned)timing.markMaxUs, (unsigned)timing.spaces,
+                    (unsigned)timing.spaceMinUs, (unsigned)timing.spaceMaxUs,
+                    (unsigned long)timing.totalUs);
+    }
+
     if (!hadCapture) {
       s_contentDirty = true;
       s_irGraphChromeDrawn = false;
@@ -1801,6 +1820,90 @@ static void deleteProfile(uint16_t idx) {
   updateDisplay();
 }
 
+// Import raw records from /ir/import.ir into the native capture format.
+// Parsed protocol records are intentionally skipped rather than guessed.
+struct ImportCounts { unsigned imported, skipped, errors; };
+static bool writeImported(const flipper_ir::Signal& signal) {
+  char path[40];
+  bool found = false;
+  for (unsigned i = 0; i < 10000; ++i) {
+    snprintf(path, sizeof(path), "/ir/ir_import_%04u.bin", i);
+    if (!SD.exists(path)) { found = true; break; }
+  }
+  if (!found) return false;
+  IrCaptureHeader h{};
+  h.magic = IR_MAGIC; h.version = 1; h.khz = signal.khz;
+  h.rawLen = signal.count;
+  h.decodeType = (uint8_t)decode_type_t::UNKNOWN;
+  memcpy(h.name, signal.name, sizeof(h.name));
+  File out = SD.open(path, FILE_WRITE);
+  if (!out) return false;
+  const size_t bytes = (size_t)signal.count * sizeof(uint16_t);
+  bool ok = out.write((const uint8_t*)&h, sizeof(h)) == sizeof(h) &&
+            out.write((const uint8_t*)signal.timings, bytes) == bytes;
+  out.close();
+  if (!ok) SD.remove(path);
+  return ok;
+}
+
+static void finishImportedSignal(flipper_ir::Signal& signal, bool haveName, ImportCounts& counts) {
+  if (!haveName) return;
+  if (!flipper_ir::valid(signal)) { ++counts.skipped; return; }
+  if (writeImported(signal)) ++counts.imported;
+  else ++counts.errors;
+}
+
+ImportCounts importFlipperRaw() {
+  ImportCounts counts{};
+  if (!isSDCardAvailable()) { ++counts.errors; return counts; }
+  File in = SD.open("/ir/import.ir", FILE_READ);
+  if (!in) { ++counts.errors; return counts; }
+  // Bound work and storage: avoid importing unbounded untrusted SD content.
+  if (in.size() > 262144) { in.close(); ++counts.errors; return counts; }
+  static char line[4096];
+  static flipper_ir::Signal signal;
+  signal.reset();
+  bool haveName = false, header = false, version = false, overflow = false;
+  size_t used = 0;
+  while (in.available()) {
+    const int c = in.read();
+    if (c < 0) break;
+    if (c != '\n') {
+      if (c != '\r') {
+        if (used + 1 < sizeof(line)) line[used++] = (char)c;
+        else overflow = true;
+      }
+      if (in.available()) continue;
+    }
+    line[used] = 0;
+    while (used && (line[used-1] == ' ' || line[used-1] == '\t')) line[--used] = 0;
+    if (overflow) {
+      if (haveName) signal.invalid = true;
+      else { ++counts.errors; break; }
+    } else if (!header) {
+      if (strcmp(line, "Filetype: IR signals file") == 0) header = true;
+      else if (line[0] && line[0] != '#') { ++counts.errors; break; }
+    } else if (!version) {
+      if (strcmp(line, "Version: 1") == 0) version = true;
+      else if (line[0] && line[0] != '#') { ++counts.errors; break; }
+    } else {
+      const char* name = flipper_ir::valueOf(line, "name");
+      if (name) {
+        finishImportedSignal(signal, haveName, counts);
+        flipper_ir::setName(signal, name);
+        haveName = true;
+      } else if (haveName) {
+        flipper_ir::field(signal, line);
+      }
+    }
+    used = 0; overflow = false;
+  }
+  if (!header || !version) ++counts.errors;
+  else finishImportedSignal(signal, haveName, counts);
+  in.close();
+  return counts;
+}
+
 static void runUI() {
 
   static const int ICON_NUM = 4;
@@ -1978,6 +2081,255 @@ void loop() {
 }
 
 }
+
+// Candidate TV-code sweep. The operator explicitly starts transmission.
+// NEC address/command sweep uses IRremoteESP8266's encodeNEC/sendNEC API.
+namespace IRBruteForce {
+static IRsend sender(IR_TX_PIN);
+static uint8_t address;
+static uint16_t nextCommand;
+static bool running;
+static uint32_t sentAt;
+static void draw(const char* status) {
+  irClearBody(FEATURE_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, FEATURE_BG);
+  tft.setCursor(10,40); tft.print("IR Brute Force - NEC");
+  tft.setCursor(10,70); tft.print(status);
+  tft.setCursor(10,100); tft.printf("Address: 0x%02X", (unsigned)address);
+  tft.setCursor(10,125);
+  if (nextCommand) tft.printf("Last command: 0x%02X", (unsigned)(nextCommand-1));
+  else tft.print("Last command: --");
+  tft.setTextFont(1);
+  tft.setCursor(10,160); tft.print("0-255 commands at one address");
+  tft.setCursor(10,178); tft.print("Commands may change settings.");
+  tft.setCursor(10,196); tft.print("Only test authorized equipment.");
+  setTouchNavLabels("Addr-", running ? "Stop" : "Start", "Exit", nullptr, "Addr+");
+  redrawTouchButtonBar();
+}
+void setup() {
+  address = 0; nextCommand = 0; running = false; sentAt = 0;
+  sender.begin(); draw("Choose address, then Start");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT) && !running) {
+    --address; nextCommand = 0; draw("Choose address, then Start");
+  }
+  if (isButtonPressedEdge(BTN_RIGHT) && !running) {
+    ++address; nextCommand = 0; draw("Choose address, then Start");
+  }
+  if (isButtonPressedEdge(BTN_DOWN)) {
+    if (running) { running = false; draw("Stopped"); }
+    else { nextCommand = 0; running = true; sentAt = millis() - 350; draw("Sending..."); }
+  }
+  if (running && (uint32_t)(millis() - sentAt) >= 350) {
+    sender.sendNEC(sender.encodeNEC(address, nextCommand), 32);
+    sentAt = millis(); ++nextCommand;
+    if (nextCommand == 256) { running = false; draw("Complete"); }
+    else draw("Sending...");
+  }
+  delay(20);
+}
+void exit() { running = false; }
+} // namespace IRBruteForce
+
+namespace IRTvPowerSweep {
+static IRsend sender(IR_TX_PIN);
+static size_t next;
+static bool running;
+static uint32_t sentAt;
+static void draw(const char* status) {
+  irClearBody(FEATURE_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, FEATURE_BG);
+  tft.setCursor(10,40); tft.print("TV-B-Gone (limited)");
+  tft.setCursor(10,70); tft.print(status);
+  tft.setCursor(10,100); tft.printf("Code %u / %u", (unsigned)next, (unsigned)tv_codes::count);
+  if (next && next <= tv_codes::count) {
+    tft.setCursor(10,125); tft.print(tv_codes::codes[next-1].label);
+  }
+  tft.setTextFont(1);
+  tft.setCursor(10,160); tft.print("Codes may trigger other actions.");
+  tft.setCursor(10,178); tft.print("Only test authorized equipment.");
+  setTouchNavLabels("Stop", nullptr, "Exit", nullptr, "Start");
+  redrawTouchButtonBar();
+}
+void setup() {
+  next = 0; running = false; sentAt = 0;
+  sender.begin();
+  draw("Press Start to transmit");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT) && running) {
+    running = false; draw("Stopped");
+  }
+  if (isButtonPressedEdge(BTN_RIGHT) && !running) {
+    next = 0; running = true; sentAt = millis() - 400; draw("Sending...");
+  }
+  if (running && (uint32_t)(millis() - sentAt) >= 400) {
+    const tv_codes::Code& c = tv_codes::codes[next];
+    switch (c.protocol) {
+      case tv_codes::Protocol::NEC: sender.sendNEC(c.value, c.bits); break;
+      case tv_codes::Protocol::Samsung: sender.sendSAMSUNG(c.value, c.bits); break;
+      case tv_codes::Protocol::Sony: sender.sendSony(c.value, c.bits); break;
+    }
+    sentAt = millis();
+    ++next;
+    if (next == tv_codes::count) { running = false; draw("Complete"); }
+    else draw("Sending...");
+  }
+  delay(20);
+}
+void exit() { running = false; }
+} // namespace IRTvPowerSweep
+
+namespace IRMacroSequencer {
+static ir_macro::Step steps[ir_macro::kMaxSteps];
+static size_t stepCount, nextStep;
+static bool ready, running, selectArmed, leftArmed;
+static uint32_t lastSendMs;
+static uint32_t waitMs;
+
+static bool validateStep(const ir_macro::Step& step) {
+  const String path = String("/ir/") + step.name;
+  IRSavedProfile::IrCaptureHeader h{};
+  return IRSavedProfile::readHeader(path, h) &&
+         IRSavedProfile::readRaw(path, h, IRSavedProfile::txRaw);
+}
+
+static bool loadMacro() {
+  stepCount = 0;
+  if (!isSDCardAvailable()) return false;
+  File file = SD.open("/ir/macro.txt", FILE_READ);
+  if (!file) return false;
+  if (file.size() > 4096) { file.close(); return false; }
+  char line[128];
+  size_t used = 0;
+  bool ok = true;
+  while (file.available()) {
+    int c = file.read();
+    if (c < 0) { ok = false; break; }
+    if (c != '\n') {
+      if (c != '\r') {
+        if (used + 1 >= sizeof(line)) { ok = false; break; }
+        line[used++] = (char)c;
+      }
+      if (file.available()) continue;
+    }
+    line[used] = 0;
+    ir_macro::Step step{};
+    ir_macro::LineResult result = ir_macro::parseLine(line, step);
+    if (result == ir_macro::LineResult::Invalid) { ok = false; break; }
+    if (result == ir_macro::LineResult::Step) {
+      if (stepCount == ir_macro::kMaxSteps) { ok = false; break; }
+      steps[stepCount++] = step;
+    }
+    used = 0;
+  }
+  file.close();
+  if (!ok || !stepCount) return false;
+  // Preflight every command so a typo or bad capture cannot start a partial macro.
+  for (size_t i = 0; i < stepCount; ++i) if (!validateStep(steps[i])) return false;
+  return true;
+}
+
+static void show(const char* status) {
+  irClearBody(FEATURE_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, FEATURE_BG);
+  tft.setCursor(10, 40); tft.print("IR Macro Sequencer");
+  tft.setCursor(10, 70); tft.print(status);
+  tft.setCursor(10, 100); tft.printf("Step %u / %u", (unsigned)nextStep, (unsigned)stepCount);
+  tft.setCursor(10, 130); tft.print("Source: /ir/macro.txt");
+  tft.setCursor(10, 160); tft.print("SELECT start; LEFT exit");
+  if (featureHasTouchNavBar()) {
+    setTouchNavLabels("Exit", nullptr, "Start", nullptr, nullptr);
+    redrawTouchButtonBar();
+  }
+}
+
+void setup() {
+  running = false; selectArmed = leftArmed = false;
+  nextStep = 0; waitMs = 0; lastSendMs = 0;
+  ready = loadMacro();
+  show(ready ? "Ready - select to send" : "Invalid macro or capture");
+}
+
+void loop() {
+  updateStatusBar();
+  if (featureHasTouchNavBar()) maintainTouchNavBar();
+  const bool select = isButtonPressed(BTN_SELECT);
+  const bool left = isButtonPressed(BTN_LEFT);
+  if (!select) selectArmed = true;
+  if (!left) leftArmed = true;
+  if (left && leftArmed) {
+    running = false;
+    feature_exit_requested = true;
+    return;
+  }
+  if (select && selectArmed) {
+    selectArmed = false;
+    if (ready && !running) {
+      // Revalidate at start in case the SD card was modified while waiting.
+      ready = loadMacro();
+      nextStep = 0;
+      if (ready) { running = true; waitMs = 0; lastSendMs = millis(); }
+      show(ready ? "Running - LEFT cancels" : "Invalid macro or capture");
+    }
+  }
+  if (running && (uint32_t)(millis() - lastSendMs) >= waitMs) {
+    const ir_macro::Step& step = steps[nextStep];
+    const String path = String("/ir/") + step.name;
+    IRSavedProfile::IrCaptureHeader h{};
+    if (!IRSavedProfile::readHeader(path, h) ||
+        !IRSavedProfile::readRaw(path, h, IRSavedProfile::txRaw)) {
+      running = false; ready = false; show("Capture read failed");
+      return;
+    }
+    IRSavedProfile::irsend.begin();
+    IRSavedProfile::irsend.sendRaw(IRSavedProfile::txRaw, h.rawLen, h.khz);
+    lastSendMs = millis(); waitMs = step.delayMs; ++nextStep;
+    if (nextStep >= stepCount) { running = false; show("Done"); }
+    else show("Running - LEFT cancels");
+  }
+  delay(20);
+}
+} // namespace IRMacroSequencer
+
+namespace IRFlipperImport {
+static bool exitArmed;
+void setup() {
+  exitArmed = false;
+  irClearBody(FEATURE_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, FEATURE_BG);
+  tft.setCursor(10, 40); tft.print("Flipper raw import");
+  tft.setCursor(10, 65); tft.print("Source: /ir/import.ir");
+  IRSavedProfile::ImportCounts result = IRSavedProfile::importFlipperRaw();
+  tft.setCursor(10, 95); tft.printf("Imported: %u", result.imported);
+  tft.setCursor(10, 120); tft.printf("Skipped: %u", result.skipped);
+  tft.setCursor(10, 145); tft.printf("Errors: %u", result.errors);
+  tft.setCursor(10, 175); tft.print("Raw only; duty not retained");
+  tft.setCursor(10, 200); tft.print("Use Saved Profile to send");
+  if (featureHasTouchNavBar()) {
+    setTouchNavLabels(nullptr, nullptr, "Exit", nullptr, nullptr);
+    redrawTouchButtonBar();
+  }
+}
+void loop() {
+  updateStatusBar();
+  if (featureHasTouchNavBar()) maintainTouchNavBar();
+  if (!featureExitButtonPressed()) exitArmed = true;
+  if (exitArmed && featureExitButtonPressed()) feature_exit_requested = true;
+  delay(20);
+}
+} // namespace IRFlipperImport
 
 namespace IRUniversalController {
 

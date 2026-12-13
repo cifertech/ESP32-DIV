@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Keep the KILAZ parity table honest.
 
-docs/FEATURE-PARITY-KILAZ.md claims this firmware has 38 of KILAZ's 87 listed
-features and lacks 44. That claim is checkable, so it is checked here instead of
-being maintained by hand. A hand-maintained count in a document is a number that
-is wrong within two releases and nobody notices.
+This checks menu-name overlap, not functional parity. Similar names and the
+explicit mappings below do not establish equivalent behavior or hardware support.
 
 The tool:
 
@@ -120,8 +118,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"firmware features found: {len(have)}")
     print(f"KILAZ features listed:   {len(kilaz)}")
-    print(f"present here:            {len(present)}")
-    print(f"absent:                  {len(absent)}")
+    print(f"menu-name matches:       {len(present)}")
+    print(f"no menu-name match:      {len(absent)}")
 
     doc = ROOT / "docs" / "FEATURE-PARITY-KILAZ.md"
     if not doc.is_file():
@@ -145,8 +143,8 @@ def main(argv: list[str] | None = None) -> int:
                         return int(nums[0])
         return None
 
-    present_stated = row_count("Genuinely present here (some under a different name)")
-    absent_stated = row_count("Genuinely absent")
+    present_stated = row_count("Menu-name matches (including approximate mappings)")
+    absent_stated = row_count("No menu-name match")
     if present_stated is None or absent_stated is None:
         print("error: could not find the count rows in the document")
         return 1
@@ -156,11 +154,11 @@ def main(argv: list[str] | None = None) -> int:
             r"(\|\s*Features KILAZ lists\s*\|[^|]*\|)",
             f"| Features KILAZ lists | {len(kilaz)} |", text)
         text = re.sub(
-            r"(\|\s*Genuinely present here \(some under a different name\)\s*\|[^|]*\|)",
-            f"| Genuinely present here (some under a different name) | {len(present)} |", text)
+            r"(\|\s*Menu-name matches \(including approximate mappings\)\s*\|[^|]*\|)",
+            f"| Menu-name matches (including approximate mappings) | {len(present)} |", text)
         text = re.sub(
-            r"(\|\s*\*\*Genuinely absent\*\*\s*\|[^|]*\|)",
-            f"| **Genuinely absent** | **{len(absent)}** |", text)
+            r"(\|\s*\*\*No menu-name match\*\*\s*\|[^|]*\|)",
+            f"| **No menu-name match** | **{len(absent)}** |", text)
         doc.write_text(text, encoding="utf-8")
         print(f"updated {doc.relative_to(ROOT)}")
         return 0
@@ -182,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     # Report anything newly present so the prose can be revisited.
-    print(f"OK: document agrees ({len(present)} present, {len(absent)} absent)")
+    print(f"OK: document agrees ({len(present)} matches, {len(absent)} unmatched)")
     return 0
 
 

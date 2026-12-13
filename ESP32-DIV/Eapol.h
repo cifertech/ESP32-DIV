@@ -37,8 +37,7 @@
  * M2 and M4 differ only in the Secure bit; without it every M4 reports as M2.
  * Anything else is not a handshake frame and is rejected rather than guessed.
  *
- * Deliberately *not* done here: no decryption, no PMKID extraction from RSN IE
- * (that needs peeking in a beacon's vendor IE and is a separate feature), no
+ * Deliberately *not* done here: no decryption, PMKID extraction is limited to a complete M1 KDE; no RSN IE support, no
  * storage of the passphrase or MIC. This only classifies frames and keeps
  * counts, which is what a status screen needs.
  *
@@ -92,10 +91,7 @@ struct KeyFrame {
    * authenticator on 1 and 3, the supplicant on 2 and 4. */
   uint8_t transmitter[6];
   uint8_t receiver[6];
-  /* addr3, which for a handshake frame is the BSSID on both directions. This
-   * is the key to group frames by network: transmitter alone would split one
-   * network into an AP entry and a station entry, and there would be nothing
-   * to correlate. */
+  /* BSSID selected from the 802.11 address fields according to DS flags. */
   uint8_t bssid[6];
 };
 
@@ -125,6 +121,15 @@ size_t dataHeaderLength(uint16_t frameControl);
  */
 bool parseKeyFrame(const uint8_t* data, size_t len, KeyFrame& out);
 
+// Extracts a PMKID KDE from a complete plaintext M1. The PMKID is not a
+// passphrase and its presence does not guarantee an offline audit will work.
+struct Pmkid {
+  uint8_t value[16];
+  uint8_t bssid[6];
+  uint8_t station[6];
+};
+bool extractPmkid(const uint8_t* data, size_t len, Pmkid& out);
+
 /* Human-readable message number for a screen, e.g. "M2". Returns "?" for
  * anything outside 1..4 so a bad parse is visible rather than blank. */
 const char* messageLabel(uint8_t message);
@@ -146,12 +151,9 @@ class Tracker {
   void setBssid(const uint8_t* bssid);
   bool hasBssid() const { return hasBssid_; }
 
-  /* True once the messages needed for an offline crack are present.
-   *
-   * Which pair: frame 1 carries ANonce, frame 2 carries SNonce + MIC, frame 3
-   * carries a MIC over data the station can verify. 1+2 is a complete
-   * HMAC handshake; 2+3 works because the MIC in 3 proves the same PTK.
-   * So either pair is enough and a lone 1 or lone 2 is not. */
+  /* True if the message-type mask has a candidate pair. This does not match
+   * client addresses or replay counters and does not verify capture contents;
+   * it must not be used to claim a handshake is actually crackable. */
   bool crackable() const;
 
   bool seen(uint8_t message) const;

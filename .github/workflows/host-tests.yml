@@ -112,9 +112,22 @@ jobs:
       - name: Fork configuration
         run: node tests/js/fork_config_test.mjs
 
+  full-host-suite:
+    name: Complete host suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: ./tests/run_all.sh
+
   all-green:
     name: All host checks
-    needs: [cpp-helpers, python-tools, llm-integration, previews]
+    needs: [cpp-helpers, python-tools, llm-integration, previews, full-host-suite]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All host-side checks passed. Hardware is still unvalidated."

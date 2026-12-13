@@ -64,23 +64,11 @@ Force a version with `-DSPECTRA_FFT_V1=1` or `-DSPECTRA_FFT_V2=1`.
 Both paths are covered by `tests/firmware_logic/fft_v1.cpp` and `fft_v2.cpp`
 against mock headers.
 
-### `IRremote` — pin 2.8.1, not 3.x
+### IR library
 
-The sketch uses the IRremote 2.x API:
-
-```cpp
-static IRrecv s_recv(kRecvPin);
-static decode_results s_results;
-if (s_recv.decode(&s_results)) { ... }
-```
-
-`IRrecv` and `decode_results` were removed in IRremote 3.0 — the 3.x tree does
-not even ship `IRrecv.h`, so a 3.x install fails with "IRrecv.h: No such file
-or directory". Install **2.8.1**.
-
-Note that 2.8.1's `library.properties` still reads `version=3.0.0`, so Library
-Manager advertises the 3.x line and will offer to "update" you into a build
-break. Do not accept it; select 2.8.1 explicitly.
+Use **IRremoteESP8266 2.8.6** from `crankyoldgit/IRremoteESP8266`, not
+Arduino-IRremote. Both libraries provide similarly named headers, but the
+sketch requires `IRremoteESP8266.h`. See the installation commands below.
 
 ### `NimBLE-Arduino` — 1.x and 2.x both work now (#97)
 
@@ -400,8 +388,8 @@ The offline form verifies that every entry parses, has a real `owner/repo`
 source, and — the check that matters — that the pinned **major version still
 contains the API the sketch actually calls**. That is the failure mode behind
 three of the build reports in the tracker: a pin that exists but cannot compile
-the sketch. `IRremote` 3.x is the clearest case, since it does not ship
-`IRrecv.h` at all.
+the sketch. For example, Arduino-IRremote is not a substitute for the pinned
+`IRremoteESP8266` library.
 
 The `--online` form resolves each pin against the GitHub tag list, so a pin to
 a deleted or renamed repository is caught rather than discovered by a user. It

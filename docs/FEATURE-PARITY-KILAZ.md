@@ -1,7 +1,7 @@
 # Feature parity: what KILAZ lists, and what you actually have
 
 This file answers one question honestly: of the 87 features in KILAZ's README,
-which does this firmware have, which does it genuinely lack, and which of
+which names overlap this firmware, what needs further verification, and which of
 KILAZ's claims should not be trusted as a shopping list.
 
 It exists because "make sure I have everything they have" is a request that
@@ -15,12 +15,15 @@ questionable legality in a competition setting.
 | | Count |
 |---|---|
 | Features KILAZ lists | 87 |
-| Genuinely present here (some under a different name) | 37 |
-| **Genuinely absent** | **50** |
+| Menu-name matches (including approximate mappings) | 44 |
+| **No menu-name match** | **43** |
 | Listed by KILAZ but not physically possible as described | 3 |
 
-The 50 absent ones are not all worth building. The sections below say why for
-each, because "you are missing 50 features" is a number, and a plan is not.
+These are **name-based screening counts, not verified feature parity**. A match
+can be partial or misleading: for example, an RF scanner is not necessarily a
+waterfall analyzer, and ARP discovery is not an ICMP ping sweep. Likewise, a
+missing menu name does not prove a capability is absent. Each feature must be
+checked against its description and tested on hardware before claiming parity.
 
 These counts are checked by `tools/check_feature_parity.py`, which reads the
 firmware's own submenu arrays and the captured KILAZ list. The first draft of
@@ -41,7 +44,7 @@ suggests. These are not gaps:
 | Bruteforce | **De Bruijn / Brute** (better: de Bruijn sequence rather than na&iuml;ve iteration) |
 | Brightness | **Settings → Brightness** |
 | Channel Analyzer | AP-per-channel counts already drawn by **WiFi Scanner**; a dedicated bar graph is a display change, not a new capability |
-| Ping Scanner | **ARP Scanner** (ARP is strictly better on a local network: no ICMP blocking, returns MACs) |
+| Ping Scanner | **ARP Scanner** (local ARP discovery, not an ICMP ping sweep) |
 | Skimmer Detect | **Bluetooth → Skimmer Detect** |
 | MouseJack Detect | **2.4GHz → MouseJack Scan** |
 | Proto Kill | **2.4GHz → Proto Kill** |
@@ -60,7 +63,8 @@ a file of beacons.
 **Status: handshake detection is now implemented** (`ESP32-DIV/Eapol.h`,
 `ESP32-DIV/Eapol.cpp`, wired into the promiscuous callback in `wifi.cpp`).
 It classifies EAPOL-Key frames as M1-M4 per BSSID in a fixed-size table, and
-reports whether the pair needed for an offline crack is present. This runs
+reports observed message types. These are aggregated by BSSID, not by client
+or replay counter, so they do not prove that a valid matching pair was captured. This runs
 whether or not PCAP logging is on, so it works without an SD card.
 
 Two details that decide whether this works at all, both of which bit during
@@ -76,23 +80,24 @@ implementation and are covered by tests:
   handshakes" rather than a parser bug. M2 and M4 also share their
   Ack/MIC/Install flags and differ only in the Secure bit (`0x0200`).
 
-Still absent, and the remaining work: writing a capture out in a form
-`hashcat`/`aircrack-ng` accepts — `.hccapx`/`.22000` from the collected frames,
-and PMKID extraction from the RSN information element in beacons. The detection
-above is what those need as input; without it there is nothing to export.
+Packet Monitor can write raw PCAP to SD when available, including data frames;
+external tools may be able to process a sufficiently complete capture. Direct
+`.hccapx`/`.22000` export is not implemented. Packet Monitor now also extracts
+PMKID KDEs from complete plaintext M1 frames, recording up to eight unique
+AP/station/value tuples and reporting them over Serial on exit. PMKID data is
+also present in any successfully saved raw PCAP; no separate PMKID file is
+created. RSN-element PMKIDs and active solicitation are not supported. Capture
+completeness and compatibility have not been validated on hardware.
 
-### 2. Drone / Remote ID detection — highest competition value
+### 2. Drone / Remote ID detection — partial Wi-Fi beacon support
 
-Not in this firmware at all. Remote ID is legally mandated broadcast telemetry
-(drone position, operator position, ID) on 2.4 GHz/5 GHz Wi-Fi and BLE. It is
-**passive receive only**, which makes it a strong defensive/educational
-demonstration and a clean rules-compliant feature.
-
-To build: parse the ASTM F3411 Remote ID beacon payloads from BLE extended
-advertisements and Wi-Fi NAN/Beacon frames. This is a well-specified public
-format. Note the 5 GHz problem: the ESP32-S3 has **no 5 GHz radio**, so only
-the 2.4 GHz and BLE bearers can be received. Say so on screen rather than
-implying full coverage.
+Packet Monitor now passively recognizes ASD-STAN/ASTM Remote ID message-pack
+beacons on its current 2.4 GHz channel. At capture teardown it decodes the most
+recent pack using the Apache-2.0 Open Drone ID core and reports it over Serial.
+This is not an on-screen detector, and it neither scans all channels
+simultaneously nor supports BLE, Wi-Fi NAN, 5 GHz, or proprietary drone
+protocols. Beacons and reported positions are unauthenticated and can be spoofed.
+The ESP32 has no 5 GHz radio. Hardware validation remains outstanding.
 
 ### 3. TPMS / weather / smart-meter decoders
 
@@ -105,28 +110,43 @@ To build: one shared demodulator plus per-protocol field layouts. Realistically
 each decoder is a small, self-contained parser, so this is a good "many small
 wins" area rather than one large feature.
 
-### 4. IR extras — cheapest wins on the list
+### 4. IR Remote — partially implemented
 
-**TV-B-Gone**, **HVAC controller**, and **Flipper `.ir` import**. This firmware
-has `IR Record`, `Saved Profile`, and a `Universal Controller`; the missing
-pieces are code tables and a file parser. `IRremoteESP8266` is already a
-dependency and already ships the code sets.
+The recorder already displays decoded protocol, bit count and waveform. It now
+also logs mark/space timing ranges for each new capture. The carrier shown is
+the **transmit setting**, not a measured receive frequency.
 
-Effort: low. No hardware change. `IR Brute Force`, `Macro Sequencer`, and a
-protocol analyser are all variations on the same transmit path.
+**Flipper Raw Import** reads `/ir/import.ir` and converts supported raw buttons
+into new, non-overwriting `/ir/ir_import_NNNN.bin` saved profiles. Use Saved
+Profile to replay them. The importer skips parsed-protocol buttons, raw signals
+with more than 512 timings or timing values above 65535 microseconds, and
+non-integer-kHz carrier frequencies outside 20–100 kHz. Duty cycle is not
+preserved. It reports imported, skipped and error counts. It is not a complete
+Flipper `.ir` implementation; target hardware and timing fidelity still require
+validation.
 
-### 5. Flipper `.sub` / `.ir` import
+**TV-B-Gone** now cycles 54 NEC, Samsung, and Sony candidate codes adapted
+from the MIT-licensed SkidBGone repository. They are not verified to work as
+power commands on every model, and this is not the hundreds-of-brands library
+claimed by KILAZ. **IR Brute Force** sweeps 256 NEC commands for a selected
+8-bit address, using the IRremoteESP8266 encoder; other protocols and extended
+addresses are not covered. Both require an explicit start and can be stopped.
+A preloaded HVAC controller remains unimplemented. **Macro Sequencer** reads `/ir/macro.txt`, preflights up to
+16 saved captures, and runs them with per-step delays. It cannot edit macros
+on-device; Left cancels between transmissions, not during a blocking IR frame. The existing universal remote is
+profile-driven; it does not imply those libraries are present.
 
-Listed twice by KILAZ as "Flipper Import" / "Flipper File". This firmware reads
-its own `/subghz/profiles_*.bin` and does **not** read Flipper formats. Both are
-public, documented text formats. Adding a reader means captures from the wider
-ecosystem work here, which is more valuable than any single decoder.
+### 5. Flipper `.sub` import
+
+The firmware reads its own `/subghz/profiles_*.bin`; Flipper `.sub` files are
+not implemented. The limited raw-only `.ir` conversion above does not change
+SubGHz support.
 
 ## Absent, but lower value or partly redundant
 
 | Feature | Assessment |
 |---|---|
-| Station Tracker | Partly covered: ARP Scanner lists hosts and MACs. A persistent per-station association history is new, and useful, but narrow. |
+| Station Tracker | Packet Monitor now records bounded association request/response observations per station and AP, reporting them on Serial at teardown. It is channel-dependent, tracks only twelve pairs, does not persist across sessions, and cannot prove a client remains associated. |
 | Rogue AP Scanner | Needs a user-maintained whitelist to be meaningful; a scan plus a stored list is a small addition. |
 | Pwnagotchi Detect | A beacon-fingerprint matcher. Novelty; low competition value. |
 | Camera Finder / WiFi Cam Detect | Pattern lists. The BLE side matches advertised names, so it reports what a device calls itself. Note this is a caution about the *method*, not a claim that nothing detects cameras: Wi-Fi cameras do emit traffic with recognisable characteristics, which is why KILAZ lists a separate traffic-pattern tool. |
@@ -134,13 +154,29 @@ ecosystem work here, which is more valuable than any single decoder.
 | BLE Fuzzer | Transmitting malformed BLE to unknown devices is a good way to break someone else's hardware. Low educational return. |
 | GATT Explorer | Useful for BLE work, moderate effort, no competition urgency. |
 | Android Spam / Flipper Spam | These exist to annoy people in crowds. Several competition rule sets treat deliberate disruption as disqualifying. |
-| Beacon Cloner | Rebroadcasts captured iBeacons. Fits the "replay" model already here, low value. |
+| Beacon Cloner | Implemented under Bluetooth page 2: scans for standard iBeacon manufacturer data, lets the operator select a result, and rebroadcasts its UUID, major, minor and TX-power field. It does not clone the source MAC or arbitrary BLE services. Hardware testing remains necessary. |
 | Freq Analyzer / Freq Scanner / Multi-Freq Scanner / FZ Analyzer | Four entries for roughly one feature: sweeping the CC1101 across bands. The existing SubGHz jammer already steps frequencies. This is naming, not capability. |
 | RAW Recorder | Overlaps `Replay Attack`. |
-| ProtoView / Protocol Analyzer | Timing analysis; meaningful for protocol work, moderate effort. |
+| ProtoView | SubGHz timing analysis remains a gap; IR Record includes a waveform and basic timing statistics. |
 | Rolling Flaws | Testing rolling-code weaknesses in *your own* fobs is legal; doing it to a stranger's car is not. Build only against your own hardware, and expect scrutiny. |
 | Tesla Charge Port, Car Key Analyzer, Genie Recorder, Garage Protocols, Doorbell Trigger/Brute, Security Sensors | Vehicle and building-access signals. See the legality section. |
-| Button Checker, Device Info, LED Control, Screen Timeout, WiFi Setup, SubGHz Region, License | Settings/diagnostics. Real but trivial; **Device Info** and **SubGHz Region** are worth adding eventually because regulatory limits differ by region. |
+| Screen Timeout, SubGHz Region, License | Settings/diagnostic gaps. Regional limits differ, so a SubGHz region selector needs a validated frequency policy, not merely a label. |
+
+**Device Info** is now available under Tools. It shows firmware, board and chip
+identification, CPU frequency, free heap, chip temperature and battery voltage
+when available. Fuel-gauge-derived voltage is explicitly marked as an estimate.
+**Button Checker** now shows physical PCF8574 navigation buttons separately
+from the touch-navigation controls. Hold Select for two seconds to exit. It
+reports when the PCF is not detected, but cannot diagnose electrical faults
+that present as an apparently valid input.
+
+**WiFi Setup** accepts a manually entered SSID and password and connects for the
+current session; it supports open networks. Credentials are not saved to flash
+by this feature, and the keyboard visibly displays the password while typing.
+Other radio tools may disconnect or replace the connection. It does not provide
+saved profiles or a network scan in this screen.
+
+Physical hardware behavior remains to be validated.
 | Multi-Channel 24 | Uses three NRF24 modules at once. Fleetingly useful; the hardware cost is a board change. |
 
 ## Three KILAZ claims that cannot work as described

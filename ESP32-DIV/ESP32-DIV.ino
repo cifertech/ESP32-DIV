@@ -92,7 +92,7 @@ const char *wifi_page1_items[WIFI_PAGE1_FEATURES] = {
 
 // Bluetooth submenu uses the same paged footer layout as WiFi.
 static constexpr int BT_PAGE0_FEATURES = 8;
-static constexpr int BT_PAGE1_FEATURES = 1;
+static constexpr int BT_PAGE1_FEATURES = 2;
 static int bluetooth_submenu_page = 0;
 
 const char *bluetooth_page0_items[BT_PAGE0_FEATURES] = {
@@ -106,7 +106,8 @@ const char *bluetooth_page0_items[BT_PAGE0_FEATURES] = {
     "BLE Rubber Ducky"};
 
 const char *bluetooth_page1_items[BT_PAGE1_FEATURES] = {
-    "Skimmer Detect"};
+    "Skimmer Detect",
+    "Beacon Cloner"};
 
 static FeatureUI::Button s_pagedFooterBtns[2];
 static int s_pagedFooterFocus = -1;  // 0=back, 1=page btn, -1=none
@@ -130,12 +131,15 @@ const char *subghz_submenu_items[subghz_NUM_SUBMENU_ITEMS] = {
     "Saved Profile",
     "Back to Main Menu"};
 
-const int tools_NUM_SUBMENU_ITEMS = 5;
+const int tools_NUM_SUBMENU_ITEMS = 8;
 const char *tools_submenu_items[tools_NUM_SUBMENU_ITEMS] = {
     "Serial Monitor",
     "Update Firmware",
     "Touch Calibrate",
     "SD File Manager",
+    "Device Info",
+    "Button Checker",
+    "WiFi Setup",
     "Back to Main Menu"};
 
 static constexpr uint8_t OTHER_LAYER_HOME = 0;
@@ -169,11 +173,15 @@ const char *gps_submenu_items[gps_NUM_SUBMENU_ITEMS] = {
     "Satellite Scanner",
     "Back to Main Menu"};
 
-const int ir_NUM_SUBMENU_ITEMS = 4;
+const int ir_NUM_SUBMENU_ITEMS = 8;
 const char *ir_submenu_items[ir_NUM_SUBMENU_ITEMS] = {
     "Record",
     "Saved Profile",
     "Universal Controller",
+    "Flipper Raw Import",
+    "Macro Sequencer",
+    "TV-B-Gone",
+    "IR Brute Force",
     "Back to Main Menu"};
 
 const int about_NUM_SUBMENU_ITEMS = 1;
@@ -240,7 +248,8 @@ const unsigned char *bluetooth_page0_icons[BT_PAGE0_FEATURES] = {
 };
 
 const unsigned char *bluetooth_page1_icons[BT_PAGE1_FEATURES] = {
-    bitmap_icon_Wireless_4
+    bitmap_icon_Wireless_4,
+    bitmap_icon_ble_jammer
 };
 
 const unsigned char *nrf_submenu_icons[nrf_NUM_SUBMENU_ITEMS] = {
@@ -267,6 +276,9 @@ const unsigned char *tools_submenu_icons[tools_NUM_SUBMENU_ITEMS] = {
     bitmap_icon_follow,
     bitmap_icon_undo,
     bitmap_icon_sdcard,
+    bitmap_icon_list,
+    bitmap_icon_list,
+    bitmap_icon_list,
     bitmap_icon_go_back
 };
 
@@ -299,6 +311,10 @@ const unsigned char *ir_submenu_icons[ir_NUM_SUBMENU_ITEMS] = {
     bitmap_icon_led,
     bitmap_icon_list,
     bitmap_icon_remote_control,
+    bitmap_icon_sdcard,
+    bitmap_icon_list,
+    bitmap_icon_remote_control,
+    bitmap_icon_key,
     bitmap_icon_go_back
 };
 
@@ -2067,6 +2083,30 @@ void handleWiFiSubmenuButtons() {
     }
 }
 
+static void runBeaconCloner() {
+    feature_active = true;
+    feature_exit_requested = false;
+    BeaconCloner::setup();
+    // The button used to enter the feature must be released before it exits.
+    while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+    while (!feature_exit_requested) {
+        BeaconCloner::loop();
+        if (featureExitButtonPressed()) feature_exit_requested = true;
+    }
+    BeaconCloner::exit();
+    feature_active = false;
+    feature_exit_requested = false;
+    in_sub_menu = true;
+    is_main_menu = false;
+    submenu_initialized = false;
+    setTouchButtonInputEnabled(false);
+    setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+    resetTouchNavHeldState();
+    displaySubmenu();
+    delay(200);
+    while (featureExitButtonPressed()) delay(20);
+}
+
 void handleBluetoothSubmenuButtons() {
     if (isButtonPressed(BTN_UP)) {
         current_submenu_index = (current_submenu_index - 1 + active_submenu_size) % active_submenu_size;
@@ -2352,6 +2392,11 @@ void handleBluetoothSubmenuButtons() {
         }
         if (bluetooth_submenu_page == 0 && current_submenu_index == 7) {
             runBleDuckyFeature();
+        }
+
+        if (bluetooth_submenu_page == 1 && current_submenu_index == 1) {
+            runBeaconCloner();
+            return;
         }
 
         if (bluetooth_submenu_page == 1 && current_submenu_index == 0) {
@@ -2672,6 +2717,8 @@ void handleBluetoothSubmenuButtons() {
                     }
                 } else if (bluetooth_submenu_page == 0 && current_submenu_index == 7) {
                     runBleDuckyFeature();
+                } else if (bluetooth_submenu_page == 1 && current_submenu_index == 1) {
+                    runBeaconCloner();
                 } else if (bluetooth_submenu_page == 1 && current_submenu_index == 0) {
                     current_submenu_index = 0;
                     in_sub_menu = true;
@@ -3598,7 +3645,10 @@ constexpr int TOOLS_IDX_UPDATE   = 1;
 constexpr int TOOLS_IDX_TOUCH    = 2;
 constexpr int TOOLS_IDX_SD_FILES = 3;
 constexpr int TOOLS_IDX_SETTINGS = -1;
-constexpr int TOOLS_IDX_BACK     = 4;
+constexpr int TOOLS_IDX_INFO     = 4;
+constexpr int TOOLS_IDX_BUTTONS  = 5;
+constexpr int TOOLS_IDX_WIFI     = 6;
+constexpr int TOOLS_IDX_BACK     = 7;
 
 static void runToolsFeatureExitCleanup() {
     in_sub_menu = true;
@@ -3639,6 +3689,147 @@ static void runToolsFeature(int idx, void (*setupFn)(), void (*loopFn)()) {
     runToolsFeatureExitCleanup();
 }
 
+// Diagnostics are observational only: no hardware configuration is changed.
+namespace DeviceInfo {
+static uint32_t lastRefresh;
+static bool exitArmed;
+
+static void draw() {
+    tft.fillRect(0, 25, 240, 240, UI_BG);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextSize(1);
+    tft.setTextFont(2);
+    tft.setTextColor(UI_TEXT, UI_BG);
+    tft.setCursor(12, 32); tft.print("Device Info");
+    tft.setTextFont(1);
+    tft.setCursor(12, 63); tft.print("Firmware: "); tft.print(ESP32DIV_VERSION);
+    tft.setCursor(12, 84); tft.print("Board: "); tft.print(ESP32DIV_BOARD_NAME);
+    tft.setCursor(12, 105); tft.print("Chip: "); tft.print(ESP.getChipModel());
+    tft.setCursor(12, 126); tft.printf("CPU: %u MHz", (unsigned)ESP.getCpuFreqMHz());
+    tft.setCursor(12, 147); tft.printf("Free heap: %lu bytes", (unsigned long)ESP.getFreeHeap());
+    const float temp = readInternalTemperature();
+    tft.setCursor(12, 168);
+    if (isfinite(temp)) tft.printf("Chip temp: %.1f C", temp);
+    else tft.print("Chip temp: unavailable");
+    const float voltage = readBatteryVoltage();
+    tft.setCursor(12, 189);
+    if (isfinite(voltage) && voltage > 0.0f) {
+#if ESP32DIV_HAS_FUEL_GAUGE
+        // The fuel gauge reports charge level; this voltage is an estimate.
+        tft.printf("Battery: ~%.2f V (est.)", voltage);
+#else
+        tft.printf("Battery: %.2f V", voltage);
+#endif
+    } else tft.print("Battery: unavailable");
+    if (!featureHasTouchNavBar()) {
+        tft.setCursor(12, 225); tft.print("LEFT / SELECT: exit");
+    }
+}
+
+void setup() {
+    exitArmed = false;
+    lastRefresh = millis();
+    tft.fillScreen(UI_BG);
+    currentBatteryVoltage = readBatteryVoltage();
+    drawStatusBar(currentBatteryVoltage, true);
+    draw();
+    if (featureHasTouchNavBar()) {
+        setTouchNavLabels("Exit", nullptr, nullptr, nullptr, nullptr);
+        redrawTouchButtonBar();
+    }
+}
+
+void loop() {
+    updateStatusBar();
+    if (featureHasTouchNavBar()) maintainTouchNavBar();
+    // The SELECT used to enter this screen must be released before it exits.
+    if (!isButtonPressed(BTN_SELECT) && !isButtonPressed(BTN_LEFT)) exitArmed = true;
+    if (exitArmed && (isButtonPressed(BTN_LEFT) || isButtonPressed(BTN_SELECT))) {
+        feature_exit_requested = true;
+        return;
+    }
+    if ((uint32_t)(millis() - lastRefresh) >= 2000) {
+        lastRefresh = millis();
+        draw();
+    }
+    delay(20);
+}
+} // namespace DeviceInfo
+
+// Tests the five configured navigation inputs, separately from touch controls.
+namespace ButtonChecker {
+static const int pins[5] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_SELECT};
+static const char* const names[5] = {"UP", "DOWN", "LEFT", "RIGHT", "SELECT"};
+static uint8_t previousPhysical, previousTouch;
+static bool exitArmed, holdingSelect;
+static uint32_t holdStart;
+
+static void drawRows(uint8_t physical, uint8_t touch) {
+    tft.fillRect(0, 90, 240, 125, UI_BG);
+    tft.setTextFont(2);
+    tft.setTextColor(UI_TEXT, UI_BG);
+    for (int i = 0; i < 5; ++i) {
+        tft.setCursor(12, 94 + 23 * i);
+        tft.printf("%-7s %s / %s", names[i],
+                   (physical & (1u << i)) ? "DOWN" : "----",
+                   (touch & (1u << i)) ? "DOWN" : "----");
+    }
+}
+
+void setup() {
+    previousPhysical = previousTouch = 0xff;
+    exitArmed = holdingSelect = false;
+    holdStart = 0;
+    tft.fillScreen(UI_BG);
+    drawStatusBar(readBatteryVoltage(), true);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextSize(1);
+    tft.setTextFont(2);
+    tft.setTextColor(UI_TEXT, UI_BG);
+    tft.setCursor(12, 30); tft.print("Button Checker");
+#if HAS_PCF8574_BUTTONS
+    tft.setCursor(12, 52);
+    tft.print(getPcf8574Address() ? "PCF buttons / touch" : "PCF not detected / touch");
+#else
+    tft.setCursor(12, 52); tft.print("No PCF buttons / touch");
+#endif
+    tft.setCursor(12, 74); tft.print("Input     Physical / Touch");
+    tft.setCursor(12, 225); tft.print("Hold SELECT 2s to exit");
+    if (featureHasTouchNavBar()) {
+        setTouchNavLabels("Left", "Down", "Select", "Up", "Right");
+        redrawTouchButtonBar();
+    }
+}
+
+void loop() {
+    updateStatusBar();
+    if (featureHasTouchNavBar()) maintainTouchNavBar();
+    uint8_t physical = 0, touch = 0;
+    for (int i = 0; i < 5; ++i) {
+        if (isPhysicalButtonPressed(pins[i])) physical |= (1u << i);
+        if (isTouchNavButtonPressed(pins[i])) touch |= (1u << i);
+    }
+    if (physical != previousPhysical || touch != previousTouch) {
+        drawRows(physical, touch);
+        previousPhysical = physical;
+        previousTouch = touch;
+    }
+    const bool selected = ((physical | touch) & (1u << 4)) != 0;
+    if (!selected) {
+        exitArmed = true;
+        holdingSelect = false;
+    } else if (exitArmed) {
+        if (!holdingSelect) {
+            holdingSelect = true;
+            holdStart = millis();
+        } else if ((uint32_t)(millis() - holdStart) >= 2000) {
+            feature_exit_requested = true;
+        }
+    }
+    delay(20);
+}
+} // namespace ButtonChecker
+
 static void launchToolsFeature(int idx) {
     switch (idx) {
         case TOOLS_IDX_TERMINAL:
@@ -3652,6 +3843,15 @@ static void launchToolsFeature(int idx) {
             break;
         case TOOLS_IDX_SD_FILES:
             runToolsFeature(idx, SdFileManager::setup, SdFileManager::loop);
+            break;
+        case TOOLS_IDX_INFO:
+            runToolsFeature(idx, DeviceInfo::setup, DeviceInfo::loop);
+            break;
+        case TOOLS_IDX_BUTTONS:
+            runToolsFeature(idx, ButtonChecker::setup, ButtonChecker::loop);
+            break;
+        case TOOLS_IDX_WIFI:
+            runToolsFeature(idx, WifiSetup::setup, WifiSetup::loop);
             break;
         default:
             break;
@@ -4036,6 +4236,80 @@ void handleOtherSubmenuButtons() {
                     displaySubmenu();
                     delay(200);
                 }
+            } else if (current_submenu_index == 6) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRBruteForce::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRBruteForce::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRBruteForce::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 5) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRTvPowerSweep::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRTvPowerSweep::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRTvPowerSweep::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 4) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRMacroSequencer::setup();
+                while (!feature_exit_requested) IRMacroSequencer::loop();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 3) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRFlipperImport::setup();
+                while (!feature_exit_requested) IRFlipperImport::loop();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
             } else if (current_submenu_index == 2) {
                 current_submenu_index = 2;
                 in_sub_menu = true;
@@ -4253,6 +4527,80 @@ void handleOtherSubmenuButtons() {
                     displaySubmenu();
                     delay(200);
                 }
+            } else if (current_submenu_index == 6) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRBruteForce::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRBruteForce::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRBruteForce::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 5) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRTvPowerSweep::setup();
+                while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+                while (!feature_exit_requested) {
+                    IRTvPowerSweep::loop();
+                    if (featureExitButtonPressed()) feature_exit_requested = true;
+                }
+                IRTvPowerSweep::exit();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 4) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRMacroSequencer::setup();
+                while (!feature_exit_requested) IRMacroSequencer::loop();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
+            } else if (current_submenu_index == 3) {
+                in_sub_menu = true;
+                feature_active = true;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(true);
+                IRFlipperImport::setup();
+                while (!feature_exit_requested) IRFlipperImport::loop();
+                feature_active = false;
+                feature_exit_requested = false;
+                setTouchButtonInputEnabled(false);
+                setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+                resetTouchNavHeldState();
+                submenu_initialized = false;
+                displaySubmenu();
+                delay(200);
+                while (featureExitButtonPressed()) delay(20);
             } else if (current_submenu_index == 2) {
                 current_submenu_index = 2;
                 in_sub_menu = true;
