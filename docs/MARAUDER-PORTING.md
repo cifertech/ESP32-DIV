@@ -88,6 +88,58 @@ Marauder offers something DIV does not. They are also the ones that cannot be
 ported responsibly here, because none of it can be compiled or run in this
 environment.
 
+## Tooling and process (this is where most of the value was)
+
+Marauder's CI is a full firmware release pipeline. Several ideas were portable;
+two were adopted outright.
+
+### Adopted: a per-board compile matrix
+
+`.github/workflows/build_parallel.yml` compiles the sketch for ~25 boards from a
+single-row-per-board matrix, each row carrying its own core version, library
+versions, and TFT setup file. It sets `fail-fast: false` so one broken board
+does not hide the other failures.
+
+This project had **no compile step at all** — the firmware had never been built
+for its target, which is the caveat attached to every claim in these docs. The
+new `.github/workflows/compile-firmware.yml` is the same shape scaled to three
+profiles (V2 / V1 / CYD).
+
+Two details worth keeping from their approach:
+
+- **Libraries are cloned by git ref, not installed from the library index.**
+  The index cannot express an exact tag for every entry, and several of this
+  project's pins (IRremoteESP8266, the CC1101 driver at 3.x) are not there at
+  the right version. Cloning into the sketch's `libraries/` folder pins
+  revisions exactly.
+- **TFT_eSPI setup selection is verified, not assumed.** Their workflow greps
+  the selected setup and fails the job with `::error::` if the expected file is
+  not active. `tools/test_tft_workflow_configuration.py` then tests the
+  workflow file itself, so the guard cannot be quietly deleted. The equivalent
+  here checks that the copied setup actually contains a `*_DRIVER` define and a
+  TFT pin map.
+
+### Adopted: a host-native unit test environment
+
+`platformio.ini` defines `[env:native]` with `build_src_filter` listing the
+specific source files that compile on a host, so pure logic is tested natively
+with Unity and coverage (`--coverage`, gcovr, Codecov). This project does the
+same thing more simply in `tests/run_all.sh`, which this work extended from 24
+to 29 check groups.
+
+### Considered, not adopted
+
+| Marauder tooling | Verdict here |
+|---|---|
+| `close_stale.yml` (`actions/stale`) | Not adopted. It closes issues after 132 days of inactivity, and this project's tracker is mostly hardware reports that stay valid for months. Auto-closing them would destroy the classification in `docs/ISSUE-TRIAGE.md`. |
+| `build_installer_manifests.yml` + `tools/installer_manifest.py` | Not adopted. It generates ESP Web Tools manifests so users flash from a browser. Genuinely good, but irrelevant until this firmware has been compiled and released at all. |
+| `nightly_build.yml` | Not adopted. Nightly builds of a sketch that has never built once would only produce noise. The compile matrix is the prerequisite. |
+| `tools/release_notes.py`, `recon_report.py` | Project-specific. |
+| Repository `FlashFiles/`, `PCBs/`, `mechanical/`, `schematics/` | Hardware artefacts for Marauder's own boards; not applicable. |
+
+The stale-issue policy is the one worth stating explicitly: **absence of
+activity is not evidence that a hardware problem was fixed.**
+
 ## If you want to port further
 
 1. **Check the licence header first.** MIT requires keeping the copyright

@@ -142,14 +142,45 @@ arduino-cli core install esp32:esp32@2.0.17
 Then install the libraries at the versions in
 [`libraries.json`](../ESP32-DIV/libraries.json):
 
+There are 12 entries. Several are not in the Arduino library index at the
+pinned version, so git is the reliable way:
+
 ```bash
-arduino-cli lib install "TFT_eSPI@2.5.43" "PCF8574@2.4.0" \
-  XPT2046_Touchscreen@1.4 RCSwitch@2.6.4 RF24@1.4.11 \
-  "NimBLE-Arduino" "arduinoFFT" "IRremote@2.8.1"
+cd ESP32-DIV && mkdir -p libraries && cd libraries
+g() { git clone --depth 1 --branch "$2" "https://github.com/$1.git" "$(basename "$1")"; }
+g Bodmer/TFT_eSPI                    V2.5.43
+g xreef/PCF8574_library              v2.4.0
+g PaulStoffregen/XPT2046_Touchscreen v1.4
+g h2zero/NimBLE-Arduino              1.4.3    # also provides NimBLEHIDDevice.h
+g sui77/rc-switch                    2.6.4
+g LSatan/SmartRC-CC1101-Driver-Lib   v3.0.2
+g kosme/arduinoFFT                   1.6.2
+g nRF24/RF24                         v1.4.11
+g crankyoldgit/IRremoteESP8266       v2.8.6
+g adafruit/Adafruit-PN532            1.3.4
+g bblanchon/ArduinoJson              v7.4.3
 ```
 
-`ELECHOUSE_CC1101_SRC_DRV` is **not** in the Arduino library index at the
-version you need — see step 2.
+Placing them in `ESP32-DIV/libraries/` makes Arduino build against exactly
+these revisions, with no dependency on whatever is installed globally.
+
+### `IRremoteESP8266`, not `IRremote` — they are different libraries
+
+`ir.cpp` includes `<IRremoteESP8266.h>`, which **only**
+`crankyoldgit/IRremoteESP8266` provides. `Arduino-IRremote` is a different
+library that also ships `IRrecv.h` and `IRsend.h`, so pinning the wrong one
+fails on a single missing header rather than looking like a wrong library.
+
+`tools/check_includes_covered.py` enforces this: it compares every
+angle-bracketed `#include` in the sketch against `libraries.json` and fails if a
+header has no owner.
+
+Four libraries were originally missing from `libraries.json` entirely —
+`IRremoteESP8266`, `Adafruit_PN532`, `ArduinoJson`, and NimBLE's HID header.
+The build would have failed on the first missing header; nothing in the
+repository noticed, because nothing compared includes against the manifest.
+
+`ELECHOUSE_CC1101_SRC_DRV` needs 3.0.2+ — see step 2.
 
 ### 2. The CC1101 driver: do not use the bundled zip
 
@@ -176,11 +207,16 @@ fail to compile.
 
 This repository ships the correct configuration for each board:
 
-| Board | File to copy |
-|---|---|
-| ESP32-DIV V2 | `Libraries/User_Setup v2.h` |
-| ESP32-DIV V1 | `Libraries/User_Setup v1.h` |
-| CYD | `Libraries/User_Setup cyd.h` |
+| Board | File to copy | Driver defined |
+|---|---|---|
+| ESP32-DIV V2 | `Libraries/User_Setup v2.h` | `ILI9341_DRIVER` |
+| ESP32-DIV V1 | `Libraries/User_Setup v1.h` | `ILI9341_DRIVER` |
+| CYD | `Libraries/User_Setup cyd.h` | `ILI9341_2_DRIVER` |
+
+Note the CYD uses `ILI9341_2_DRIVER`, not `ILI9341_DRIVER`. They are different
+drivers in TFT_eSPI, and using the wrong one renders incorrectly or not at all.
+Copying the file wholesale is why this works; hand-editing a stock setup is why
+it usually does not.
 
 Copy the one matching your board over
 `libraries/TFT_eSPI/User_Setup.h`, replacing the existing file. Do this after

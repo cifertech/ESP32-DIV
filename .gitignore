@@ -15,3 +15,6 @@ integrations/llm-redteam/data/
 .DS_Store
 .vscode/
 *.swp
+
+# Created by .github/workflows/compile-firmware.yml when it clones pinned libs
+ESP32-DIV/libraries/

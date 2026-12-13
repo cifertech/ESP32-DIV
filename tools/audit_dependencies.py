@@ -38,16 +38,19 @@ SRC = ROOT / "ESP32-DIV"
 # Each entry is (symbol, first_version_major, last_version_major). The sketch
 # may call any symbol; every one must be inside its range for the pin to work.
 API_REQUIREMENTS = {
-    "IRremote": {
-        "include": ["IRrecv.h"],
+    # ir.cpp uses crankyoldgit/IRremoteESP8266, NOT Arduino-IRremote. Both ship
+    # IRrecv.h and IRsend.h, so pinning the wrong one fails on a single missing
+    # header (IRremoteESP8266.h) rather than pointing at the wrong library.
+    # tools/check_includes_covered.py enforces the distinction.
+    "IRremoteESP8266": {
+        "include": ["IRremoteESP8266.h", "IRrecv.h", "IRsend.h"],
         "symbols": [
-            # Removed in 3.0 — the 3.x tree does not ship IRrecv.h at all.
-            ("IRrecv", 1, 2),
-            ("decode_results", 1, 2),
-            ("decode(", 1, 2),
+            ("IRrecv", 2, 2),
+            ("IRsend", 2, 2),
+            ("decode_results", 2, 2),
         ],
         "must_be_below_major": 3,
-        "why": "IRrecv and decode_results were removed in IRremote 3.0",
+        "why": "ir.cpp uses the IRremoteESP8266 2.x IRrecv/IRsend API",
     },
     "PCF8574": {
         "include": ["PCF8574.h"],
@@ -139,16 +142,22 @@ def check_api_usage(text: str, manifest: dict) -> list[str]:
     libs = manifest.get("libraries", [])
     versions = {lib["name"]: lib.get("version", "") for lib in libs}
 
-    # IRremote: the sketch uses the 2.x API, so a 3.x pin cannot compile.
-    req = API_REQUIREMENTS["IRremote"]
+    # The sketch uses the 2.x API, so a 3.x pin cannot compile.
+    req = API_REQUIREMENTS["IRremoteESP8266"]
     if any(sym in text for sym, _, _ in req["symbols"]):
-        version = versions.get("IRremote", "")
+        version = versions.get("IRremoteESP8266", "")
         major = parse_version(version)
         if major and major[0] >= req["must_be_below_major"]:
             errors.append(
-                f"IRremote: the sketch uses {req['symbols'][0][0]}/"
+                f"IRremoteESP8266: the sketch uses {req['symbols'][0][0]}/"
                 f"{req['symbols'][1][0]} but the pin is {version}; "
                 f"{req['why']}"
+            )
+        if "IRremoteESP8266" not in versions and "IRremote" in versions:
+            errors.append(
+                "IRremoteESP8266: the sketch includes <IRremoteESP8266.h> but "
+                "only Arduino-IRremote is pinned. They are different libraries; "
+                "Arduino-IRremote does not ship that header."
             )
 
     # PCF8574: the sketch needs the Mischianti API.

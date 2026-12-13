@@ -48,15 +48,33 @@
       "note": "1.x and 2.x both compile via FftCompat.h (#22)."
     },
     {
-      "name": "IRremote",
-      "source": "Arduino-IRremote/Arduino-IRremote",
-      "version": "2.8.1",
-      "note": "2.x is required: the sketch uses IRrecv and decode_results, both removed in IRremote 3.0. The 2.8.1 tag exists but its library.properties still says version=3.0.0, which is why Library Manager shows 3.x."
-    },
-    {
       "name": "RF24",
       "source": "nRF24/RF24",
       "version": "1.4.11"
+    },
+    {
+      "name": "IRremoteESP8266",
+      "source": "crankyoldgit/IRremoteESP8266",
+      "version": "2.8.6",
+      "note": "NOT Arduino-IRremote. ir.cpp includes <IRremoteESP8266.h>, which only this library ships; both libraries provide IRrecv.h and IRsend.h, so the wrong one fails at a single missing header. decode_results here has the value/bits/decode_type fields ir.cpp uses."
+    },
+    {
+      "name": "Adafruit_PN532",
+      "source": "adafruit/Adafruit-PN532",
+      "version": "1.3.4",
+      "note": "rfid.cpp only: constructed for software SPI with explicit SCK/MISO/MOSI/SS pins. Do not add SPI.begin(PN532_*) - on V2 those pins are swapped relative to the hardware SPI peripheral."
+    },
+    {
+      "name": "ArduinoJson",
+      "source": "bblanchon/ArduinoJson",
+      "version": "7.4.3",
+      "note": "Used by SettingsStore.cpp and ir.cpp. Pinned from 7.x; if the settings parser trips on a 7.x API change, 6.21.x is the fallback."
+    },
+    {
+      "name": "NimBLE-Arduino-HID",
+      "source": "h2zero/NimBLE-Arduino",
+      "version": "1.4.3",
+      "note": "Not a separate package: NimBLEHIDDevice.h ships inside NimBLE-Arduino, which ducky.cpp includes. Listed so the HID dependency is visible; installing it would duplicate the NimBLE library."
     }
   ]
 }

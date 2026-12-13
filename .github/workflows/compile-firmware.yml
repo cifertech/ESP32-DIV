@@ -1,0 +1,140 @@
+name: Compile firmware
+
+# Compiles the sketch for all three board profiles with the real ESP32
+# toolchain. This is the check that host tests cannot perform: the firmware had
+# never been compiled for its target, so every "it is untested" caveat in the
+# docs traced back to this missing step.
+#
+# The approach is adapted from ESP32Marauder's build_parallel.yml (MIT),
+# Copyright (c) 2020 Just Call Me Koko: install each library by git ref into
+# the sketch directory rather than through the library index, because that is
+# the only way to pin an exact revision, and select the TFT_eSPI setup file per
+# board. See docs/MARAUDER-PORTING.md.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * 1"   # Mondays; also catches upstream tag deletion
+  pull_request:
+    paths:
+      - "ESP32-DIV/**"
+      - "Libraries/**"
+      - ".github/workflows/compile-firmware.yml"
+      - "ESP32-DIV/libraries.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compile-firmware-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compile:
+    name: compile ${{ matrix.profile.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - name: V2 (ESP32-S3)
+            flag: BOARD_ESP32_DIV_V2
+            fqbn: esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi
+            setup: User_Setup v2.h
+          - name: V1 (classic ESP32)
+            flag: BOARD_ESP32_DIV_V1
+            fqbn: esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs
+            setup: User_Setup v1.h
+          - name: CYD (classic ESP32)
+            flag: BOARD_CYD
+            fqbn: esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs
+            setup: User_Setup cyd.h
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh \
+            | BINDIR=/usr/local/bin sh
+          arduino-cli version
+
+      - name: Install ESP32 core 2.0.17
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls \
+            https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.17
+          arduino-cli core list
+
+      # Libraries are cloned by git ref into the sketch directory. Arduino
+      # builds a sketch against libraries/ inside the sketch folder, so this
+      # pins exact revisions without depending on the library index, which
+      # cannot express an exact git tag for every entry.
+      - name: Install pinned libraries
+        run: |
+          cd ESP32-DIV
+          mkdir -p libraries
+          clone() {
+            echo "::group::$1 @ $2"
+            git clone --quiet --depth 1 --branch "$2" "https://github.com/$1.git" "libraries/$(basename "$1")"
+            echo "::endgroup::"
+          }
+          clone Bodmer/TFT_eSPI                    V2.5.43
+          clone xreef/PCF8574_library              v2.4.0
+          clone PaulStoffregen/XPT2046_Touchscreen v1.4
+          clone h2zero/NimBLE-Arduino              1.4.3   # also provides NimBLEHIDDevice.h
+          clone sui77/rc-switch                    2.6.4
+          clone LSatan/SmartRC-CC1101-Driver-Lib   v3.0.2
+          clone kosme/arduinoFFT                   1.6.2
+          clone nRF24/RF24                         v1.4.11
+          # NOT Arduino-IRremote: ir.cpp includes <IRremoteESP8266.h>, which only
+          # crankyoldgit's library ships. Both provide IRrecv.h and IRsend.h.
+          clone crankyoldgit/IRremoteESP8266       v2.8.6
+          clone adafruit/Adafruit-PN532            1.3.4
+          clone bblanchon/ArduinoJson              v7.4.3
+          ls libraries
+
+      # TFT_eSPI takes its pin map from inside the library, not from the sketch.
+      # This is the step most builds get wrong, so it is checked, not assumed.
+      - name: Select TFT_eSPI setup for ${{ matrix.profile.name }}
+        run: |
+          set -euo pipefail
+          dest="ESP32-DIV/libraries/TFT_eSPI/User_Setup.h"
+          cp "Libraries/${{ matrix.profile.setup }}" "$dest"
+          test -f "$dest"
+
+          # The selected setup must actually contain a driver define and the
+          # pin map. A silently-empty or wrong file compiles to a blank screen.
+          grep -qE '^#define [A-Z0-9_]+_DRIVER' "$dest" \
+            || { echo "::error::No *_DRIVER define in $dest"; exit 1; }
+          grep -qE '^#define TFT_(MISO|MOSI|SCLK|CS|DC)' "$dest" \
+            || { echo "::error::No TFT pin map in $dest"; exit 1; }
+
+          # User_Setup_Select.h must not also pull in a stock setup, or the
+          # sketch gets two conflicting configurations.
+          sel="ESP32-DIV/libraries/TFT_eSPI/User_Setup_Select.h"
+          if [ -f "$sel" ]; then
+            if grep -qE '^\s*#include\s*<User_Setup\.h>' "$sel"; then
+              echo "::error::User_Setup_Select.h includes the stock User_Setup.h"
+              exit 1
+            fi
+          fi
+          echo "Selected ${{ matrix.profile.setup }}:"
+          grep -E '^#define [A-Z0-9_]+_DRIVER' "$dest"
+
+      - name: Build ${{ matrix.profile.name }}
+        run: |
+          arduino-cli compile \
+            --fqbn "${{ matrix.profile.fqbn }}" \
+            --warnings default \
+            --build-property "compiler.cpp.extra_flags=-D${{ matrix.profile.flag }}" \
+            ESP32-DIV
+
+      - name: Report size
+        run: |
+          arduino-cli compile \
+            --fqbn "${{ matrix.profile.fqbn }}" \
+            --build-property "compiler.cpp.extra_flags=-D${{ matrix.profile.flag }}" \
+            --show-properties 2>/dev/null | grep -E '^upload\.maximum_size' || true
