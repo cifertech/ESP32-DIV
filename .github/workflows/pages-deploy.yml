@@ -45,6 +45,22 @@ jobs:
       # token other than GITHUB_TOKEN (a PAT with Pages write, or an App with
       # administration:write). With the default token it fails, so this
       # checks first and says what to do instead of surfacing a 404 later.
+      - name: Check Pages is enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+            echo "Pages is configured for ${{ github.repository }}"
+            exit 0
+          fi
+          echo "::error title=Pages not enabled::Enable it once: Settings -> Pages -> Source: GitHub Actions. See docs/PAGES.md."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      # Same matrix as compile-firmware.yml. Kept in sync deliberately: that
+      # workflow proves the sketch compiles, this one produces the images a
+      # visitor will flash, and they must be the same build configuration.
       - name: Check the fork configuration is consistent
         run: |
           set -euo pipefail
@@ -63,22 +79,6 @@ jobs:
           print(f"fork identity agrees: {owner}/{repo}")
           PY
 
-      - name: Check Pages is enabled
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
-            echo "Pages is configured for ${{ github.repository }}"
-            exit 0
-          fi
-          echo "::error title=Pages not enabled::Enable it once: Settings -> Pages -> Source: GitHub Actions. See docs/PAGES.md."
-          exit 1
-
-      - uses: actions/checkout@v4
-
-      # Same matrix as compile-firmware.yml. Kept in sync deliberately: that
-      # workflow proves the sketch compiles, this one produces the images a
-      # visitor will flash, and they must be the same build configuration.
       - name: Install arduino-cli
         run: |
           curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh \
