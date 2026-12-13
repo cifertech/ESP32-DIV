@@ -2743,14 +2743,15 @@ void wifiscanSetup() {
   redrawTouchButtonBar();
 }
 
-// Defined further down (near the background scanner). Forward-declared here
-// because wifiscanTeardown below uses it and C++ requires a declaration first.
-extern bool scanning;
-
 // Hand the radio back to the background scanner when the feature exits.
+//
+// This originally also did `scanning = false`. There is no WifiScan::scanning:
+// the sketch has separate `scanning` flags in Deauther and ProbeRequestFlood,
+// but WifiScan tracks its state through feature_active. That line was an
+// invention of an earlier revision and produced an undefined reference at link
+// time. Resuming the background scanner is the whole job.
 void wifiscanTeardown() {
   WifiScan::resumeBackgroundWifiScan();
-  scanning = false;
 }
 
 void wifiscanLoop() {
