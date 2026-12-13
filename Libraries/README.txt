@@ -11,7 +11,7 @@ When using Arduino IDE for uploading the code, make sure to install the correct 
 	NimBLE-Arduino@^1.4.3       https://github.com/h2zero/NimBLE-Arduino/archive/refs/tags/1.4.3.zip
 	Adafruit PN532@^1.3.4       https://github.com/adafruit/Adafruit-PN532/archive/refs/tags/1.3.4.zip
 	rc-switch@^2.6.4            https://github.com/sui77/rc-switch/archive/refs/tags/2.6.4.zip
-  XPT2046 Touchscreen@^1.4    https://github.com/PaulStoffregen/XPT2046_Touchscreen/archive/refs/tags/v1.4.zip
+  	XPT2046 Touchscreen@^1.4    https://github.com/PaulStoffregen/XPT2046_Touchscreen/archive/refs/tags/v1.4.zip
 	ArduinoJson@^7.2.0          https://github.com/bblanchon/ArduinoJson/archive/refs/tags/v7.2.0.zip
 	PCF8574 library@^2.4.0      https://github.com/xreef/PCF8574_library/archive/refs/tags/v2.4.0.zip
 	arduinoFFT@^1.6.1           https://github.com/kosme/arduinoFFT/archive/refs/tags/v1.6.1.zip
@@ -23,3 +23,8 @@ Dependancies can either be installed directly via the Arduino IDE app's Library 
   MacOS:   ~/Documents/Arduino/libraries/
   Windows: ~\<YourUsername>\Documents\Arduino\libraries\
   Linux:   ~/Arduino/libraries/
+
+Place `platform.txt` into the correct directory depending on your OS and the board version installed, when prompted, replace the original file with the new one:
+MacOS:		~/Library/Arduino15/packages/esp32/hardware/esp32/2.0.1X/
+Windows:	%LOCALAPPDATA%\Local\Arduino15\packages\esp21\hardware\esp32\2.0.1X\
+Linux:		~/.arduino15/packages/esp32/hardware/esp32/2.0.1X/  (.arduino15 is hidden by default, enable `Show Hidden Files` to view it)
