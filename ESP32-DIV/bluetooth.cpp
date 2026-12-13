@@ -5,6 +5,7 @@
 #include "freertos/task.h"
 #include "icon.h"
 #include "BleDisplay.h"
+#include "IBeacon.h"
 #include "shared.h"
 #include "utils.h"
 
@@ -9633,3 +9634,114 @@ void exit() {
   sniffer.stop();
 }
 }
+
+// Re-broadcast an iBeacon payload selected by the operator. This clones the
+// manufacturer payload, not the source radio address or other BLE services.
+namespace BeaconCloner {
+static constexpr size_t kCapacity = 8;
+static ibeacon::Data hits[kCapacity];
+static size_t count, selected;
+static bool transmitting, initialized;
+static BLEScan* scanner;
+static BLEAdvertising* advertiser;
+
+static void draw(const char* status) {
+  bleClearBody(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, TFT_BLACK);
+  tft.setCursor(10, 40); tft.print("Beacon Cloner");
+  tft.setCursor(10, 65); tft.print(status);
+  tft.setTextFont(1);
+  tft.setCursor(10, 90); tft.printf("iBeacon %u / %u", count ? (unsigned)(selected + 1) : 0, (unsigned)count);
+  if (count) {
+    const ibeacon::Data& d = hits[selected];
+    tft.setCursor(10, 112); tft.print("UUID:");
+    tft.setCursor(10, 128);
+    for (unsigned i=4; i<20; ++i) {
+      tft.printf("%02X", d.manufacturer[i]);
+      if (i==7 || i==9 || i==11 || i==13) tft.print("-");
+    }
+    tft.setCursor(10, 152); tft.printf("Major: %u", (unsigned)ibeacon::major(d));
+    tft.setCursor(10, 170); tft.printf("Minor: %u", (unsigned)ibeacon::minor(d));
+    tft.setCursor(10, 188); tft.printf("TX power: %d dBm", (int)(int8_t)d.manufacturer[24]);
+  }
+  tft.setCursor(10, 215); tft.print("Only use authorized beacons");
+  setTouchNavLabels("Scan", "Next", "Exit", nullptr, transmitting ? "Stop" : "Clone");
+  redrawTouchButtonBar();
+}
+
+static void stopAdvertising() {
+  if (advertiser) advertiser->stop();
+  transmitting = false;
+}
+static void scan() {
+  stopAdvertising();
+  count = selected = 0;
+  draw("Scanning for 4 seconds...");
+  scanner->stop();
+  scanner->setAdvertisedDeviceCallbacks(nullptr);
+  scanner->clearResults();
+  scanner->setActiveScan(false);
+  BLEScanResults results = scanner->start(4, false);
+  for (int i=0; i<results.getCount() && count<kCapacity; ++i) {
+    BLEAdvertisedDevice device = results.getDevice(i);
+    if (!device.haveManufacturerData()) continue;
+    const std::string data = device.getManufacturerData();
+    ibeacon::Data beacon{};
+    if (!ibeacon::parse((const uint8_t*)data.data(), data.size(), beacon)) continue;
+    bool duplicate = false;
+    for (size_t j=0; j<count; ++j) {
+      if (!memcmp(hits[j].manufacturer, beacon.manufacturer, ibeacon::kManufacturerLength)) {
+        duplicate = true; break;
+      }
+    }
+    if (!duplicate) hits[count++] = beacon;
+  }
+  scanner->clearResults();
+  draw(count ? "Select and press Clone" : "No iBeacons found");
+}
+static void toggle() {
+  if (transmitting) { stopAdvertising(); draw("Stopped"); return; }
+  if (!count || !advertiser) { draw("Scan first"); return; }
+  scanner->stop();
+  BLEAdvertisementData adv;
+  adv.setFlags(0x06);
+  adv.setManufacturerData(std::string((const char*)hits[selected].manufacturer, ibeacon::kManufacturerLength));
+  advertiser->stop();
+  advertiser->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
+  advertiser->setAdvertisementData(adv);
+  advertiser->setMinInterval(0x00a0);
+  advertiser->setMaxInterval(0x00a0);
+  transmitting = advertiser->start();
+  draw(transmitting ? "Broadcasting clone" : "Broadcast failed");
+}
+void setup() {
+  initialized = false; transmitting = false; count = selected = 0;
+  scanner = nullptr; advertiser = nullptr;
+  if (!bleRequireStackOrExit()) return;
+  pauseBackgroundRadioTasks();
+  setTouchButtonInputEnabled(true);
+  scanner = BLEDevice::getScan();
+  advertiser = BLEDevice::getAdvertising();
+  if (!scanner || !advertiser) { feature_exit_requested = true; return; }
+  scanner->stop(); advertiser->stop();
+  initialized = true;
+  draw("Press Scan");
+}
+void loop() {
+  if (!initialized) { feature_exit_requested = true; return; }
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) scan();
+  if (isButtonPressedEdge(BTN_DOWN) && count) {
+    stopAdvertising(); selected = (selected + 1) % count; draw("Select and press Clone");
+  }
+  if (isButtonPressedEdge(BTN_RIGHT)) toggle();
+  delay(20);
+}
+void exit() {
+  stopAdvertising();
+  if (scanner) { scanner->stop(); scanner->setAdvertisedDeviceCallbacks(nullptr); scanner->clearResults(); }
+  initialized = false; scanner = nullptr; advertiser = nullptr;
+}
+} // namespace BeaconCloner

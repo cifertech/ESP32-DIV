@@ -221,3 +221,5 @@ namespace WifiSetup {
   void setup();
   void loop();
 }
+
+namespace BeaconCloner { void setup(); void loop(); void exit(); }

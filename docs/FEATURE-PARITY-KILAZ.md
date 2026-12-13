@@ -15,8 +15,8 @@ questionable legality in a competition setting.
 | | Count |
 |---|---|
 | Features KILAZ lists | 87 |
-| Menu-name matches (including approximate mappings) | 41 |
-| **No menu-name match** | **46** |
+| Menu-name matches (including approximate mappings) | 42 |
+| **No menu-name match** | **45** |
 | Listed by KILAZ but not physically possible as described | 3 |
 
 These are **name-based screening counts, not verified feature parity**. A match
@@ -149,7 +149,7 @@ SubGHz support.
 | BLE Fuzzer | Transmitting malformed BLE to unknown devices is a good way to break someone else's hardware. Low educational return. |
 | GATT Explorer | Useful for BLE work, moderate effort, no competition urgency. |
 | Android Spam / Flipper Spam | These exist to annoy people in crowds. Several competition rule sets treat deliberate disruption as disqualifying. |
-| Beacon Cloner | Rebroadcasts captured iBeacons. Fits the "replay" model already here, low value. |
+| Beacon Cloner | Implemented under Bluetooth page 2: scans for standard iBeacon manufacturer data, lets the operator select a result, and rebroadcasts its UUID, major, minor and TX-power field. It does not clone the source MAC or arbitrary BLE services. Hardware testing remains necessary. |
 | Freq Analyzer / Freq Scanner / Multi-Freq Scanner / FZ Analyzer | Four entries for roughly one feature: sweeping the CC1101 across bands. The existing SubGHz jammer already steps frequencies. This is naming, not capability. |
 | RAW Recorder | Overlaps `Replay Attack`. |
 | ProtoView | SubGHz timing analysis remains a gap; IR Record includes a waveform and basic timing statistics. |
