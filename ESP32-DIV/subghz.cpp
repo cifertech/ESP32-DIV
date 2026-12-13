@@ -441,6 +441,11 @@ static void subghzSetBruteNavLabels() {
 }
 
 namespace replayat { void replayHandleNavButtons(); }
+// Forward-declared at file scope: jammingdetector's teardown calls this, and it
+// is defined inside namespace replayat far below, so without a declaration the
+// build fails with "'replayBeepStop' was not declared in this scope". It stays
+// in the replayat namespace so it keeps access to the buzzer statics.
+namespace replayat { void replayBeepStop(); }
 namespace subjammer { void subjammerHandleNavButtons(); }
 namespace SavedProfile { void profileHandleNavButtons(); }
 namespace SubBrute { void bruteHandleNavButtons(); }
@@ -597,7 +602,7 @@ static void replayBeep(uint16_t hz = 2200, uint16_t ms = 60) {
 // path: without this the tone only stops when ReplayAttackLoop runs
 // replayBeepPoll(), so a beep followed by a mode change or exit left the buzzer
 // sounding forever (#117).
-static void replayBeepStop() {
+void replayBeepStop() {
   #ifdef BUZZER_PIN
   if (!buzzerArmed) return;
   ledcWriteTone(BUZZER_LEDC_CH, 0);
@@ -4230,7 +4235,7 @@ static void handleInput() {
 // Single implementation for both exit paths, so they cannot drift apart.
 static void releaseJammerAndRadio() {
   jamActive = false;
-  replayBeepStop();
+  replayat::replayBeepStop();
   ELECHOUSE_cc1101.setSidle();
   restoreSdAfterSharedSpi();
 }

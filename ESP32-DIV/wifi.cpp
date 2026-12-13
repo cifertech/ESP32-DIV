@@ -2743,6 +2743,10 @@ void wifiscanSetup() {
   redrawTouchButtonBar();
 }
 
+// Defined further down (near the background scanner). Forward-declared here
+// because wifiscanTeardown below uses it and C++ requires a declaration first.
+extern bool scanning;
+
 // Hand the radio back to the background scanner when the feature exits.
 void wifiscanTeardown() {
   WifiScan::resumeBackgroundWifiScan();
@@ -2862,8 +2866,16 @@ static unsigned long cp_last_deauth_time = 0;
 // The 26-byte template already ends with the reason-code field (0x0001
 // unspecified-reason). Writing frame[26] wrote one byte past the array and
 // never touched the reason code (#253); write the field explicitly instead.
+}
+// --- end of the CaptivePortal section that owns cp_deauth_frame_default ---
+
+// Hoisted out of namespace CaptivePortal: DEAUTH_REASON_OFFSET is also used by
+// Deauther at the bottom of this file, where the CaptivePortal member was not
+// visible ("'DEAUTH_REASON_OFFSET' was not declared in this scope").
 static constexpr size_t DEAUTH_REASON_OFFSET = 24;
 static constexpr size_t DEAUTH_FRAME_LEN = 26;
+
+namespace CaptivePortal {
 
 static uint8_t cp_deauth_frame_default[26] = {
     0xC0, 0x00,
