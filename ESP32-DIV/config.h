@@ -139,6 +139,11 @@ namespace SavedProfile {
 namespace subjammer {
   void subjammerSetup();
   void subjammerLoop();
+  /* Stops the CC1101 transmit task and returns the radio to idle. Called from
+   * the exit paths in ESP32-DIV.ino; defined in subghz.cpp. Without this
+   * declaration the sketch does not compile ("'subjammerTeardown' is not a
+   * member of 'subjammer'"). */
+  void subjammerTeardown();
 }
 namespace SubBrute {
   void subBruteSetup();
@@ -147,6 +152,8 @@ namespace SubBrute {
 namespace jammingdetector {
   void Setup();
   void Loop();
+  /* Stops the detector and returns the radio to idle. See subjammerTeardown. */
+  void Teardown();
 }
 
 /* ───────────── WiFi namespaces ───────────── */
