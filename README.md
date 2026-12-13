@@ -35,6 +35,10 @@ Host tests cover logic and mocked screens, not real radio or peripheral behavior
 
 Use these tools only on systems you own or are explicitly authorized to test. Radio transmission and interference must comply with local law; authorization alone does not make jamming lawful. See [wireless safety guidance](docs/COMPETITION-WIRELESS.md).
 
+## Security
+
+Web OTA and WiGLE upload are disabled pending secure replacements. See [security guidance](SECURITY.md) for credential storage and remaining risks.
+
 ## License and credits
 
 Based on [CiferTech/ESP32-DIV](https://github.com/cifertech/ESP32-DIV). The project is distributed under the [MIT License](LICENSE); third-party components have their own licenses and attribution in [docs/third-party](docs/third-party) and their source directories.

@@ -27,6 +27,7 @@ struct OnScreenKeyboardConfig {
   const char* middleLabel;
   const char* okLabel;
 
+  bool maskInput = false;  // Hide sensitive values on the display.
   bool enableShuffle;
   bool requireNonEmpty;
   const char* emptyErrorMsg;

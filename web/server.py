@@ -186,10 +186,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return
         try:
             payload = run_simulation(goal, strategy, max_turns)
-        except Exception as exc:  # noqa: BLE001 - surface a clean error
+        except Exception:  # Do not return internal paths or exception details to clients
             self._send_json(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
-                {"error": f"simulation failed: {exc}"},
+                {"error": "simulation failed"},
             )
             return
         finally:
