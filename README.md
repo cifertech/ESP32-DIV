@@ -429,7 +429,18 @@ or audited. Its README documents one real board difference, and that was worth
 acting on: some V2.1 boards wire the button expander to GPIO 8/9 instead of the
 core default. `Wire.begin()` with no arguments cannot reach them, and the
 existing address auto-detect cannot help, because an address scan runs on
-whatever bus was already opened. See [`docs/KILAZ-REVIEW.md`](docs/KILAZ-REVIEW.md).
+whatever bus was already opened.
+
+Its SD card pack was a second source of value. The firmware now shows the
+**vendor** next to a scanned MAC, read from the IEEE registry CSV on SD at
+`/oui.csv` — the file is streamed line by line rather than loaded, because 39,000
+rows will not fit in RAM on a classic ESP32. Download it with
+`curl -O https://standards-oui.ieee.org/oui/oui.csv` and drop it on the card.
+Without it the Vendor line is omitted, never shown as "Unknown".
+
+The 65 automotive `.sub` captures in the same pack were **not** imported: they
+are recorded car-door signals rather than code, and this firmware does not read
+the `.sub` format anyway. See [`docs/KILAZ-REVIEW.md`](docs/KILAZ-REVIEW.md).
 
 ### Flashing without a toolchain
 

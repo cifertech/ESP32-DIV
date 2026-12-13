@@ -2494,6 +2494,21 @@ void displayWiFiDetails() {
   tft.print("BSSID: "); tft.print(bssid);
   y += 20;
 
+  /* Vendor from the OUI registry on SD. Omitted entirely when the file is
+   * absent rather than shown as "Unknown", so the screen does not claim a
+   * lookup that never ran. */
+  char vendor[oui::kNameMax];
+  if (ouiVendorForMac(bssid.c_str(), vendor, sizeof(vendor)) && vendor[0]) {
+    /* "Vendor: " consumes 8 columns of a 240px screen at text size 1, which
+     * leaves 39 for the name. Cutting there at a word boundary keeps the
+     * distinguishing part readable instead of ending mid-word. */
+    char shortName[40];
+    oui::shortenForDisplay(vendor, shortName, sizeof(shortName), 39);
+    tft.setCursor(10, y);
+    tft.print("Vendor: "); tft.print(shortName);
+    y += 20;
+  }
+
   tft.setCursor(10, y);
   tft.print("RSSI: "); tft.print(rssi); tft.print(" dBm");
   y += 20;

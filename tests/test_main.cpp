@@ -15,6 +15,7 @@
 #include "FoxHunt.h"
 #include "shared.h"   // board selection: BOARD_ESP32_DIV_V2 etc.
 #include "I2cBus.h"
+#include "OuiLookup.h"
 #include "TouchMap.h"
 #include "WifiHelpers.h"
 
@@ -303,6 +304,101 @@ static void testI2cBus() {
   CHECK(!i2cbus::samePair({8, 9}, {-1, -1}));
 }
 
+// ── OuiLookup ──────────────────────────────────────────────────────────
+// Vendor lookup exists to put a manufacturer next to a MAC. The tricky part is
+// not the lookup, it is the CSV: IEEE names contain commas inside quotes, and
+// a naive split shifts every column by one, which looks up the wrong
+// assignment and confidently returns the wrong vendor.
+static void testOuiLookup() {
+  uint32_t prefix = 0;
+  char name[oui::kNameMax];
+
+  // The OUI is the first six hex digits. A 48-bit accumulator overflows a
+  // uint32_t and discards exactly the bytes wanted, so this is checked with a
+  // value whose high bytes are non-zero.
+  CHECK(oui::parseMacPrefix("AA:BB:CC:DD:EE:FF", prefix));
+  CHECK_EQ(prefix, 0xAABBCC);
+  CHECK(oui::parseMacPrefix("aa-bb-cc-dd-ee-ff", prefix));
+  CHECK_EQ(prefix, 0xAABBCC);
+  CHECK(oui::parseMacPrefix("aabbccddeeff", prefix));
+  CHECK_EQ(prefix, 0xAABBCC);
+
+  // A prefix alone, or any non-MAC text, must not produce a vendor.
+  CHECK(!oui::parseMacPrefix("AA:BB:CC", prefix));
+  CHECK(!oui::parseMacPrefix("AABBCC", prefix));
+  CHECK(!oui::parseMacPrefix("AA:BB:CC:DD:EE:FF:00", prefix));
+  CHECK(!oui::parseMacPrefix("GG:BB:CC:DD:EE:FF", prefix));
+  CHECK(!oui::parseMacPrefix("", prefix));
+  CHECK(!oui::parseMacPrefix(nullptr, prefix));
+
+  // Quoted name containing commas (the common IEEE case).
+  CHECK(oui::parseCsvLine("MA-L,286FB9,\"Nokia Shanghai Bell Co., Ltd.\",addr",
+                          prefix, name, sizeof(name), true));
+  CHECK_EQ(prefix, 0x286FB9);
+  CHECK(std::strcmp(name, "Nokia Shanghai Bell Co., Ltd.") == 0);
+
+  // Unquoted name.
+  CHECK(oui::parseCsvLine("MA-L,08EA44,Extreme Networks Headquarters,addr",
+                          prefix, name, sizeof(name), true));
+  CHECK(std::strcmp(name, "Extreme Networks Headquarters") == 0);
+
+  // Doubled quotes mean one literal quote.
+  CHECK(oui::parseCsvLine("MA-L,123456,\"Acme \"\"Ltd\"\" Inc\",addr",
+                          prefix, name, sizeof(name), true));
+  CHECK(std::strcmp(name, "Acme \"Ltd\" Inc") == 0);
+
+  // CRLF: the shipped registry export uses it.
+  CHECK(oui::parseCsvLine("MA-L,ABCDEF,Vendor Co,addr\r", prefix, name,
+                          sizeof(name), true));
+  CHECK(std::strcmp(name, "Vendor Co") == 0);
+
+  // MA-M / MA-S assign a sub-range of a 24-bit prefix, so treating them as a
+  // flat OUI would be wrong. They are skipped unless explicitly allowed.
+  CHECK(!oui::parseCsvLine("MA-M,0A1B2C,\"Some Vendor\",addr", prefix, name,
+                           sizeof(name), true));
+  CHECK(oui::parseCsvLine("MA-M,0A1B2C,\"Some Vendor\",addr", prefix, name,
+                          sizeof(name), false));
+
+  // The header row must not parse as a record.
+  CHECK(!oui::parseCsvLine("Registry,Assignment,Organization Name,Organization Address",
+                           prefix, name, sizeof(name), false));
+
+  // Assignment must be exactly six hex digits.
+  CHECK(!oui::parseCsvLine("MA-L,12345,Name,addr", prefix, name, sizeof(name), true));
+  CHECK(!oui::parseCsvLine("MA-L,1234567,Name,addr", prefix, name, sizeof(name), true));
+
+  // Truncation is bounded and always terminated.
+  char small[8];
+  CHECK(oui::parseCsvLine("MA-L,123456,AVeryLongVendorNameHere,addr",
+                          prefix, small, sizeof(small), true));
+  CHECK_EQ(std::strlen(small), 7u);
+
+  // Display shortening: raw truncation turned "Technologies" into "Tec",
+  // which reads as corruption. Cuts land on word boundaries and are marked.
+  char shown[40];
+  oui::shortenForDisplay("Fiberhome Telecommunication Technologies Co.,LTD",
+                         shown, sizeof(shown), 30);
+  CHECK(std::strcmp(shown, "Fiberhome Telecommunication..") == 0);
+  oui::shortenForDisplay("Tianjin Changdatong Technology Co.,LTD",
+                         shown, sizeof(shown), 24);
+  CHECK(std::strcmp(shown, "Tianjin Changdatong..") == 0);
+  oui::shortenForDisplay("Extreme Networks Headquarters", shown, sizeof(shown), 30);
+  CHECK(std::strcmp(shown, "Extreme Networks Headquarters") == 0);   // fits
+  oui::shortenForDisplay("AVeryLongSingleTokenNameHere", shown, sizeof(shown), 12);
+  CHECK(std::strcmp(shown, "AVeryLongS..") == 0);                    // no boundary
+  oui::shortenForDisplay("", shown, sizeof(shown), 30);
+  CHECK_EQ(std::strlen(shown), 0u);
+  for (size_t w = 4; w < 50; w++) {
+    oui::shortenForDisplay("Fiberhome Telecommunication Technologies Co.,LTD",
+                           shown, 12, w);
+    CHECK(std::strlen(shown) <= 11);   // never overruns the buffer
+  }
+
+  CHECK(oui::equalsIgnoreCase("MA-L", "ma-l"));
+  CHECK(!oui::equalsIgnoreCase("MA-L", "MA-M"));
+  CHECK(!oui::equalsIgnoreCase("MA-L", "MA-L "));
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
@@ -311,6 +407,7 @@ int main() {
   testWifiHelpers();
   testFoxHunt();
   testI2cBus();
+  testOuiLookup();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
