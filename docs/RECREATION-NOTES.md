@@ -69,6 +69,27 @@ Same caveats as the original, unchanged:
 - Captured credentials are still stored and displayed in plaintext by
   upstream functionality.
 
+## Rendered previews
+
+`docs/images/preview-frames.png` shows nine frames of the device preview
+(boot spinner, logo, version, main menu with two selections, both Wi-Fi
+pages, Bluetooth, and Touch Calibrate). `docs/images/dashboard.png` shows
+the dashboard with a simulated and a live session imported, plus the
+simulation endpoint output.
+
+These are **static renderings**, produced by
+`tools/render_preview_frames.py` (Pillow), which re-draws the same menu
+data and colour tokens as `web/device/`. They are documentation images, not
+screenshots of hardware. Re-render with:
+
+```bash
+pip install pillow
+python3 tools/render_preview_frames.py docs/images
+```
+
+The interactive versions are the real implementation:
+`python3 web/server.py --port 8000` → `/` and `/device/`.
+
 ## Reproducing the checks
 
 ```bash

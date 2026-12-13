@@ -289,6 +289,15 @@ python3 web/server.py --port 8000
 disk with no server. It is a **visual approximation, not an emulator**: it
 runs no ESP32 code, uses no hardware, and transmits nothing.
 
+![Device preview frames](docs/images/preview-frames.png)
+
+Static renderings of the same UI can be regenerated without a browser:
+
+```bash
+pip install pillow
+python3 tools/render_preview_frames.py docs/images
+```
+
 ### LLM red-team integration
 
 `integrations/llm-redteam/` adapts
