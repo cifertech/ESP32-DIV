@@ -96,9 +96,15 @@ export const SUBMENUS = {
 };
 
 /* Status-bar counters are simulated: the preview has no radio. */
+/* What drawStatusBar() reads. The preview scans nothing and has no SD card,
+ * so the counts stay 0 and sdMounted stays false; battery is null because the
+ * default V2 profile configures no battery ADC pin, which is the same reason
+ * the real device prints "N/A". tempC is a placeholder -- the device reads
+ * its internal sensor, which the preview cannot do. */
 export const PREVIEW_STATUS = {
-  battery: null, // null => "N/A", matching a board with no battery ADC pin
+  battery: null,
   wifiDevices: 0,
   bleDevices: 0,
   tempC: 41,
+  sdMounted: false,
 };

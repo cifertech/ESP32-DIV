@@ -140,11 +140,11 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: upp
 tr.empty td { text-align: center; color: var(--muted); padding: 24px 10px; }
 
 .pill { font-size: 10px; padding: 2px 7px; border-radius: 999px; letter-spacing: 0.06em; text-transform: uppercase; }
-.pill.sim { background: #2a230f; color: #fbd48a; border: 1px solid #7c5a12; }
+.pill.sim { background: #0d1b33; color: #a9c4ff; border: 1px solid #24365e; }
 .pill.live { background: #0e2a1d; color: #7ee2a8; border: 1px solid #1d5c3c; }
 .pill.breach { background: #2c1113; color: #ff9a9a; border: 1px solid #7a2529; }
 .pill.secure { background: #0e2a1d; color: #7ee2a8; border: 1px solid #1d5c3c; }
-.pill.refused { background: #2a230f; color: #fbd48a; border: 1px solid #7c5a12; }
+.pill.refused { background: #0d1b33; color: #a9c4ff; border: 1px solid #24365e; }
 
 form { display: grid; grid-template-columns: 2fr 1fr 0.7fr auto; gap: 12px; align-items: end; margin-top: 12px; flex-wrap: wrap; }
 form label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }

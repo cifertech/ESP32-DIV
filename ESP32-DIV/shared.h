@@ -25,20 +25,37 @@ uint16_t uiUniversalColor();
 #endif
 #define TFT_GREENYELLOW GREEN
 
-#define BG_Dark        0x20e4
+/* Navy + black.
+ *
+ * RGB565 is 5-6-5, so a colour must be quantised to what the panel can
+ * actually show. Each value below was computed from the intended sRGB and
+ * read back through the 5-6-5 round trip; the comment states what the panel
+ * will really emit, not what was asked for.
+ *
+ *   BG_Dark    0x0842  rgb(8,8,16)     near-black with a blue bias
+ *   FG_Dark    0x10C6  rgb(16,24,49)   navy panel
+ *   LINE_Dark  0x218B  rgb(32,48,90)   navy hairline
+ *   ICON_Dark  0x3BBD  rgb(57,117,238) accent navy
+ *   L_Dark     0x4AF0  rgb(74,93,131)  dim navy label
+ *
+ * Blue is limited by the 5-bit channel, so the accent tops out near 238 and
+ * not 255; going brighter pushes green up and turns the accent cyan
+ * (0x2EDF is cyan, not navy -- the mistake this comment exists to prevent).
+ */
+#define BG_Dark        0x0842
 #define BG_Light       0xf7de
-#define FG_Dark        0x3166
+#define FG_Dark        0x10C6
 #define FG_Light       0xe73c
-#define LINE_Dark      0x8410  
-#define LINE_Light     0x8410  
-#define ICON_Dark      0xFBE4 
-#define ICON_Light     0xFBE4
+#define LINE_Dark      0x218B
+#define LINE_Light     0x8410
+#define ICON_Dark      0x3BBD
+#define ICON_Light     0x3BBD
 #define TEXT_Dark      0xFFFF
-#define TEXT_Light     0x0000   
-#define UI_ACCENT      0x3166
+#define TEXT_Light     0x0000
+#define ACCENT_NAVY_DEFAULT 0x3BBD  /* used by Theme.cpp for the palette */
 
-#define L_Dark        0x4208
-#define L_Light       0xC618
+#define L_Dark         0x4AF0
+#define L_Light        0xC618
 
 // Default background for feature screens (separate from main menu background).
 // Currently black, but you can change this one define to restyle all features.

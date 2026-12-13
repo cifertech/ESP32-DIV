@@ -24,20 +24,26 @@ SCALE = 3
 
 # Colour tokens, copied from web/device/device.css.
 C = {
-    "bg": "#07090d",
-    "panel": "#0f1319",
-    "line": "#1e2430",
-    "screen_bg": "#0a0c10",
+    # Navy + black, equal to ESP32-DIV/shared.h after the 5-6-5 round trip:
+    #   BG_Dark 0x0842 -> #080810     FG_Dark 0x10C6 -> #101831
+    #   LINE_Dark 0x218B -> #20305a   ICON_Dark 0x3BBD -> #3975ee
+    # theme_test.mjs checks the firmware side; preview_artwork_test.mjs checks
+    # that this table still agrees with it, so a screenshot cannot drift.
+    "bg": "#05070d",
+    "panel": "#0b101c",
+    "line": "#20305a",
+    "screen_bg": "#080810",
     "screen_fg": "#e8edf5",
-    "screen_ui": "#4a5464",
-    "accent": "#ff9d2e",
+    "screen_ui": "#4a5d83",
+    "accent": "#3975ee",
+    "warn": "#9db8ff",
     "green": "#37d67a",
     "red": "#ff4d4f",
     "cyan": "#35d0e0",
-    "statusbar": "#1b2029",
-    "border": "#2c333f",
-    "cell": "#12161d",
-    "selected": "#1d232d",
+    "statusbar": "#0b1120",
+    "border": "#20305a",
+    "cell": "#10162a",
+    "selected": "#1a2440",
     "shell1": "#232a35",
     "shell2": "#12161d",
 }
@@ -152,17 +158,38 @@ def rounded_rect(draw: ImageDraw.ImageDraw, box, r, fill=None, outline=None, wid
 
 
 def status_bar(draw: ImageDraw.ImageDraw) -> None:
-    """Status bar exactly as the preview renders it: battery shows N/A."""
+    """The five fields utils.cpp:drawStatusBar() paints, left to right.
+
+    battery + percent, BLE icon + count, Wi-Fi bars, temperature, SD icon.
+    On the default V2 profile there is no battery ADC pin, so the firmware
+    prints "N/A" -- and the preview has no radio, so both scan counts are 0.
+    """
     draw.rectangle([0, 0, SCREEN_W, 20], fill=C["statusbar"])
     draw.line([0, 20, SCREEN_W, 20], fill=C["border"])
 
-    # Battery shell with no fill + "N/A" (unconfigured ADC pin on V2).
+    f9 = font(9)
+
+    # Battery shell, no fill, "N/A" beside it.
     draw.rounded_rectangle([7, 5, 27, 14], radius=2, outline=C["screen_fg"], width=1)
     draw.rectangle([27, 7, 29, 12], fill=C["screen_fg"])
-    draw.text((31, 5), "N/A", font=font(9), fill="#98a2b3")
+    draw.text((31, 5), "N/A", font=f9, fill="#98a2b3")
 
-    # Temperature (right side)
-    draw.text((SCREEN_W - 30, 6), "41°C", font=font(9), fill=C["green"])
+    # BLE: a glyph plus the count, dim because nothing was scanned.
+    draw.text((120, 5), "\u16d7", font=f9, fill="#ffffff")
+    draw.text((132, 6), "0", font=font(8), fill="#aab3c2")
+
+    # Wi-Fi: four bars at 3/6/9/12, all unlit.
+    bx = 150
+    for i in range(4):
+        draw.rectangle([bx + i * 5, 15 - (i + 1) * 3, bx + i * 5 + 3, 15],
+                       fill="#3a4354")
+
+    # Temperature.
+    draw.text((SCREEN_W - 62, 6), "41\u00b0C", font=font(8), fill=C["green"])
+
+    # SD: hollow, because no card is mounted.
+    draw.rectangle([SCREEN_W - 13, 5, SCREEN_W - 5, 15],
+                   outline="#5a6478", width=1)
 
 
 def _bitmap_from_icon_h(name: str, w: int, h: int) -> Image.Image:
@@ -324,7 +351,7 @@ def list_screen(title: str, items: list[str], selected: int, page: int,
         total_w = pages * 8
         dx = SCREEN_W / 2 - total_w / 2 + 2
         for p in range(pages):
-            col = C["accent"] if p == page else "#39404d"
+            col = C["accent"] if p == page else "#2a3752"
             d.ellipse([dx + p * 8, 292, dx + p * 8 + 4, 296], fill=col)
 
     # footer
@@ -332,6 +359,72 @@ def list_screen(title: str, items: list[str], selected: int, page: int,
     tw = d.textlength(footer_right, font=font(8))
     d.text((SCREEN_W - 10 - tw, 305), footer_right, font=font(8),
            fill=C["screen_ui"])
+    return img
+
+
+def karma_screen() -> Image.Image:
+    """The live WiFi dashboard (wifi.cpp:drawDashboard), as a still.
+
+    A still cannot show the counters moving; the point of this frame is the
+    layout -- three stat cards, the AP line, the Top line with signal bars,
+    and the activity log -- so a reader knows what to look for in the
+    interactive preview at web/device/.
+    """
+    img = Image.new("RGB", (SCREEN_W, SCREEN_H), C["screen_bg"])
+    d = ImageDraw.Draw(img)
+    status_bar(d)
+
+    f6, f7, f8, f13 = font(6), font(7), font(8), font(13, bold=True)
+
+    d.text((6, 26), "LIVE", font=font(7, bold=True), fill=C["green"])
+    d.text((6, 36), "Karma Attack", font=f8, fill=C["screen_ui"])
+
+    # Three stat cards.
+    cards = [("SSIDS", "14", C["screen_fg"]), ("RATE", "21", C["accent"]),
+             ("CLIENTS", "2", C["green"])]
+    cw, gap, x0, y0 = 72, 4, 6, 50
+    for i, (label, value, col) in enumerate(cards):
+        x = x0 + i * (cw + gap)
+        d.rounded_rectangle([x, y0, x + cw, y0 + 40], radius=3,
+                            fill=C["cell"], outline=C["border"])
+        tw = d.textlength(value, font=f13)
+        d.text((x + cw / 2 - tw / 2, y0 + 6), value, font=f13, fill=col)
+        lw = d.textlength(label, font=f6)
+        d.text((x + cw / 2 - lw / 2, y0 + 27), label, font=f6, fill=C["screen_ui"])
+
+    # AP line, then Top line with bars.
+    d.text((6, 98), "AP: xfinitywifi", font=f8, fill=C["screen_fg"])
+    d.text((6, 112), "Top: xfinitywifi", font=f8, fill=C["accent"])
+    bx = SCREEN_W - 30
+    for i in range(4):
+        lit = i < 3
+        d.rectangle([bx + i * 5, 128 - (i + 1) * 3, bx + i * 5 + 3, 128],
+                    fill=C["accent"] if lit else "#2a3752")
+
+    # Activity log.
+    d.text((6, 138), "ACTIVITY", font=f6, fill=C["screen_ui"])
+    d.line([6, 147, SCREEN_W - 6, 147], fill=C["border"])
+    rows = [
+        ("[+] LIVE - answering probes", C["green"]),
+        ('[~] probe "HOME-2.4G" -42dBm', C["screen_fg"]),
+        ('[~] probe "xfinitywifi" -61dBm', C["screen_fg"]),
+        ("[+] AP: xfinitywifi up", C["green"]),
+        ("[*] hopping ch 11", C["screen_ui"]),
+        ("[+] 2 clients associated", C["green"]),
+    ]
+    y = 154
+    for text, col in rows:
+        d.text((6, y), text, font=f7, fill=col)
+        y += 12
+
+    # Start/Stop + Add controls.
+    d.rounded_rectangle([6, 250, 118, 268], radius=3, fill="#8a2330")
+    d.text((46, 254), "Stop", font=f8, fill="#ffffff")
+    d.rounded_rectangle([124, 250, 234, 268], radius=3, outline=C["border"])
+    tw = d.textlength("Add", font=f8)
+    d.text((124 + (110 - tw) / 2, 254), "Add", font=f8, fill=C["screen_fg"])
+
+    d.text((6, 290), "\u25c0 Back", font=f8, fill=C["screen_fg"])
     return img
 
 
@@ -348,8 +441,8 @@ def feature_screen(name: str) -> Image.Image:
         ("Touch the four targets.", C["screen_fg"]),
         ("Preview only — nothing is saved.", C["screen_ui"]),
         ("", C["screen_ui"]),
-        ("Calibration validates 12-bit ranges", "#ffb45c"),
-        ("and requires fresh presses.", "#ffb45c"),
+        ("Calibration validates 12-bit ranges", C["warn"]),
+        ("and requires fresh presses.", C["warn"]),
     ]
     y = 74
     for text, col in lines:
@@ -424,6 +517,8 @@ def main() -> int:
             "Bluetooth page 1/2")),
         ("09-calibrate", compose(feature_screen("Touch Calibrate"),
                                  "Touch Calibrate · preview only")),
+        ("10-karma-live", compose(karma_screen(),
+                                  "Karma WiFi · live dashboard")),
     ]
 
     for name, img in frames:

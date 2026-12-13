@@ -8,7 +8,14 @@
 static AppSettings g_settings;
 AppSettings& settings() { return g_settings; }
 
+/* Index 0 is the default (SettingsStore.h: accentColor = 0), so the first
+ * entry decides how a fresh device looks. Navy leads because the whole
+ * palette is navy-on-black; the remaining presets are unchanged so an
+ * existing settings file keeps the accent it saved. Orange stays available
+ * rather than being deleted -- removing a preset would renumber every later
+ * one and silently change the accent of anyone who had picked, say, Cyan. */
 static const AccentOption kAccentPresets[] = {
+  {"Navy",   0x3BBD},
   {"Orange", 0xFBE4},
   {"Green",  0xB721},
   {"Red",    0xF800},

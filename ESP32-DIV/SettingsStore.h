@@ -30,7 +30,7 @@ struct AccentOption {
   uint16_t color565;
 };
 
-constexpr uint8_t ACCENT_PRESET_COUNT = 7;
+constexpr uint8_t ACCENT_PRESET_COUNT = 8;
 
 AppSettings& settings();
 uint8_t accentPresetClamp(uint8_t preset);

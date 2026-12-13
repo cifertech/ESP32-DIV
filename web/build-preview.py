@@ -34,11 +34,36 @@ def inline_menu() -> str:
     return source
 
 
+def inline_dashboard() -> str:
+    """Inline wifi-dashboard.js and expose its factory on the shared global.
+
+    device.js imports it as an ES module. The offline build has no module
+    loader, so the factory is appended to the same global the menu data uses;
+    any import statement that survives would be a build failure, which the
+    assertion in inline_app() catches.
+    """
+    source = (DEVICE / "wifi-dashboard.js").read_text(encoding="utf-8")
+    source = source.replace("export function createWifiDashboard", "function createWifiDashboard")
+    return (
+        "\n/* inlined from web/device/wifi-dashboard.js */\n"
+        + source
+        + "\nwindow.SPECTRA_WIFI_DASHBOARD = { createWifiDashboard };\n"
+    )
+
+
 def inline_app() -> str:
     source = (DEVICE / "device.js").read_text(encoding="utf-8")
-    # Drop the ES-module import; the data is inlined above.
+    # Drop the ES-module imports; the data and the dashboard are inlined.
     source = re.sub(
         r"^import \{[^}]*\} from '\./menu-data\.js';\n", "", source, flags=re.M
+    )
+    source = re.sub(
+        r"^import \{[^}]*\} from '\./wifi-dashboard\.js';\n", "", source, flags=re.M
+    )
+    source = source.replace(
+        "const dashboard = createWifiDashboard();",
+        "const { createWifiDashboard } = window.SPECTRA_WIFI_DASHBOARD;\n"
+        "const dashboard = createWifiDashboard();",
     )
     source = source.replace(
         "const BOOT_STEPS",
@@ -53,6 +78,7 @@ def inline_app() -> str:
 def build() -> str:
     css = (DEVICE / "device.css").read_text(encoding="utf-8")
     menu = inline_menu()
+    dashboard = inline_dashboard()
     app = inline_app()
 
     return f"""<!DOCTYPE html>
@@ -120,6 +146,9 @@ def build() -> str:
 
 <script>
 {menu}
+</script>
+<script>
+{dashboard}
 </script>
 <script>
 {app}
