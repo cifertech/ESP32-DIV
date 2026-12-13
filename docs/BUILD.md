@@ -5,9 +5,14 @@ authoritative dependency list, with pinned versions, is
 [`ESP32-DIV/libraries.json`](../ESP32-DIV/libraries.json).
 
 Everything below was verified by compiling the pure-logic headers on the host.
-The full sketch has **not** been built here: no ESP32 toolchain is installed in
-this environment. Treat the pin numbers and library expectations as
-documentation of intent, not as a tested build recipe.
+The full sketch **is now compiled in CI** for all three board profiles by
+[`.github/workflows/compile-firmware.yml`](../.github/workflows/compile-firmware.yml),
+against core 2.0.17 and the exact library revisions in `libraries.json`. That
+job is what validates this document: if a pin here is wrong, it fails.
+
+Compiling is still not the same as running. Nothing here has been executed on
+hardware, so the behaviour of the radios, the display and the touch panel
+remains unverified.
 
 ## Toolchain
 
@@ -124,10 +129,10 @@ module in `subconfig.h` to get a build.
 ## Flashing it onto a board
 
 The steps below are the complete path from a fresh machine to a running
-device. **They have not been executed end-to-end**, because this environment
-cannot download the ESP32 toolchain (see the note at the top of this file).
-They are assembled from the sketch's own requirements and are the intended
-recipe, not a tested one.
+device. The compile half is verified in CI; the **upload and first-boot half
+has still not been executed**, because this environment has no hardware and
+cannot reach a board. Steps 1, 3, 5 are exercised by the compile workflow on
+every PR; steps 6 and 7 are untested.
 
 ### 1. Install the core and the libraries
 

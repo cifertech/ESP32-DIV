@@ -343,6 +343,16 @@ what was evaluated, the one convention that was taken (the WiGLE 5 GHz channel
 bound, which fixed a real bug here), and why the rest was not ported. Marauder
 is MIT-licensed despite GitHub reporting no licence.
 
+### Build status
+
+The firmware compiles for all three board profiles (V2 / V1 / CYD) in CI, on
+every pull request: core 2.0.17, the pinned library revisions, and the correct
+`User_Setup` per board. Before this workflow existed the sketch had never been
+compiled for its target, and it did not build.
+
+Compiling is not running. **Nothing has been executed on hardware** — radios,
+display, touch and battery reporting are all unverified on a real device.
+
 ### Before flashing anything
 
 Read [`docs/V2-VALIDATION.md`](docs/V2-VALIDATION.md). Back up firmware,
