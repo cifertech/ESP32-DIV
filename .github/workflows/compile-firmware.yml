@@ -112,14 +112,18 @@ jobs:
           grep -qE '^#define TFT_(MISO|MOSI|SCLK|CS|DC)' "$dest" \
             || { echo "::error::No TFT pin map in $dest"; exit 1; }
 
-          # User_Setup_Select.h must not also pull in a stock setup, or the
-          # sketch gets two conflicting configurations.
+          # TFT_eSPI includes User_Setup.h through User_Setup_Select.h, which is
+          # what User_Setup_Select.h is for: it ships containing
+          # `#include <User_Setup.h>`, and that is the supported configuration.
+          # An earlier version of this workflow rejected exactly that line and
+          # broke all three builds, so this now verifies the wiring is present
+          # instead of assuming it must be absent.
           sel="ESP32-DIV/libraries/TFT_eSPI/User_Setup_Select.h"
           if [ -f "$sel" ]; then
-            if grep -qE '^\s*#include\s*<User_Setup\.h>' "$sel"; then
-              echo "::error::User_Setup_Select.h includes the stock User_Setup.h"
-              exit 1
-            fi
+            grep -qE '^\s*#include\s*[<"]User_Setup\.h[>"]' "$sel" \
+              || { echo "::error::User_Setup_Select.h does not include User_Setup.h; the copied setup would be ignored"; exit 1; }
+          else
+            echo "::warning::User_Setup_Select.h not present; relying on TFT_eSPI's default include"
           fi
           echo "Selected ${{ matrix.profile.setup }}:"
           grep -E '^#define [A-Z0-9_]+_DRIVER' "$dest"
