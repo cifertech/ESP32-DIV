@@ -58,21 +58,31 @@ const PAGE = "https://deoviron3d.github.io/ESP32-DIV/";
   }
 }
 
-/* —— resolveBoard: without a build, behaviour is the old one —— */
+/* —— resolveBoard: without a build, the packaging name is still what is served ——
+ *
+ * Regression: the release-tagged names (`ESP32-DIV-v2-v1.7.2-merged.bin`) were
+ * upstream's. This fork serves only the packaging names and deleted the tagged
+ * files. A degraded page (build.json unreachable) probed the tagged name, got a
+ * 404 from a file that no longer exists, and told the reader the image "isn't
+ * on this site yet" while the site was serving it under another name.
+ */
 {
   for (const board of ["v2", "v1", "cyd"]) {
     const s = FS.resolveBoard(board, { localBuild: null, upstreamVersion: "1.7.2" });
     const prefix = { v2: "ESP32-DIV-v2", v1: "ESP32-DIV-v1", cyd: "ESP32-DIV-cyd" }[board];
-    check(s.mode === "upstream", `${board}: upstream mode with no build`);
-    check(s.fileName === `${prefix}-v1.7.2-merged.bin`, `${board}: release-tag name preserved`);
-    check(s.releaseName === `${prefix}-v1.7.2.bin`, `${board}: release asset name preserved`);
+    check(s.mode === "fallback", `${board}: fallback mode with no build`);
+    check(s.fileName === `esp32-div-${board}-merged.bin`,
+      `${board}: must probe a file that exists, got ${s.fileName}`);
+    check(!s.fileName.includes("v1.7.2"), `${board}: must not probe the deleted tagged name`);
+    check(s.releaseName === `${prefix}-v1.7.2.bin`, `${board}: release asset still offered as a fallback`);
   }
 }
 
-/* —— a release version is echoed, so a newer tag is picked up —— */
+/* —— the release version still drives the fallback asset name —— */
 {
   const s = FS.resolveBoard("v2", { localBuild: null, upstreamVersion: "1.8.0" });
-  check(s.fileName === "ESP32-DIV-v2-v1.8.0-merged.bin", "tracks the release version");
+  check(s.releaseName === "ESP32-DIV-v2-v1.8.0.bin", "release asset tracks the release version");
+  check(s.binPath === "firmware/esp32-div-v2-merged.bin", "site path is version-independent");
 }
 
 {
@@ -102,11 +112,11 @@ const PAGE = "https://deoviron3d.github.io/ESP32-DIV/";
   const v1 = FS.manifestFor("v1", FS.resolveBoard("v1", { localBuild: local }), "ESP32-DIV v1", PAGE);
   check(v1.builds[0].chipFamily === "ESP32", "v1 is ESP32");
 
-  // Upstream manifests use the same builder, so the two modes cannot drift.
+  // Both modes use the same builder, so their manifests cannot drift.
   const up = FS.manifestFor("cyd", FS.resolveBoard("cyd", { localBuild: null, upstreamVersion: "1.7.2" }), null, PAGE);
   check(up.name === "ESP32-DIV CYD", "default name when none is given");
   check(new URL(up.builds[0].parts[0].path).pathname ===
-    "/ESP32-DIV/firmware/ESP32-DIV-cyd-v1.7.2-merged.bin", "upstream path unchanged");
+    "/ESP32-DIV/firmware/esp32-div-cyd-merged.bin", "fallback manifest points at a real file");
 }
 
 
@@ -176,19 +186,33 @@ const PAGE = "https://deoviron3d.github.io/ESP32-DIV/";
   globalThis.URL.revokeObjectURL = () => {};
 
   const BUILD = { version: "v1.7.2-dev.54de8b3", commit: "54de8b38b1bc2fc703fe161f4155a4b5cf433561" };
-  /* The stale check (upstream's release-tag name) 404s and answers LAST;
-   * the local image exists. Without the sequence guard the stale result
-   * overwrites the good one and hides the install button -- this exact
-   * ordering is what the live site hit. */
+  /* The first check runs before build.json is known, so the version is
+   * unknown; it must still probe a file that exists. Resolve that FIRST call
+   * slowly and as a 404 to model the window this fork actually creates: the
+   * image is present, but at load nobody has told the page so.
+   *
+   * Without both guards -- the sequence check and withholding the warning
+   * until the build state is known -- this 404 paints "isn't on this site
+   * yet" on a site that serves the image. That is the bug the live site had,
+   * and the reason the fetch below answers in that order. */
+  /* Ordering matters and must be deterministic, not a race that happens to
+   * land one way on a fast machine. The page's FIRST check is the stale one;
+   * it must answer 404 (image not at the resolved path) and must answer
+   * AFTER the good check that follows build.json. So the first one is slow
+   * and the second is immediate -- the reverse of what a naive simulation
+   * does, and the order that hid the bug when this test first ran. */
+  let firmwareChecks = 0;
   define("fetch", async (url) => {
     const u = String(url);
     if (u.includes("build.json")) return new Response(JSON.stringify(BUILD), { status: 200 });
-    /* Upstream's release-tag name: this check is the stale one. */
-    if (u.endsWith("firmware/ESP32-DIV-v2-v1.7.2-merged.bin")) {
-      await new Promise((r) => setTimeout(r, 120));
-      return new Response(null, { status: 404 });
+    if (u.startsWith("firmware/")) {
+      const n = ++firmwareChecks;
+      if (n === 1) {
+        await new Promise((r) => setTimeout(r, 200));
+        return new Response(null, { status: 404 });
+      }
+      return new Response(null, { status: 200 });
     }
-    if (u.startsWith("firmware/")) return new Response(null, { status: 200 });
     if (u.includes("api.github.com")) {
       return new Response(JSON.stringify({ stargazers_count: 0, forks_count: 0 }), { status: 200 });
     }
@@ -221,5 +245,6 @@ const PAGE = "https://deoviron3d.github.io/ESP32-DIV/";
 
   for (const [k, v] of Object.entries(saved)) if (v !== undefined) define(k, v);
 }
+
 
 console.log(`OK: ${checks} checks passed (firmware source resolution)`);

@@ -56,7 +56,8 @@
   /* Resolve one board's firmware. Always returns an object; only the fields
    * that apply to the chosen mode are populated.
    *
-   *   mode        "local" or "upstream"
+   *   mode        "local" (build.json known), "fallback" (unknown version,
+   *               packaging names)
    *   version     label for the build
    *   fileName    name under firmware/
    *   binPath     site-relative path to fetch
@@ -82,12 +83,20 @@
       };
     }
 
-    var tagged = prefix + "-v" + upstreamVersion + "-merged.bin";
+    /* No build.json: the version is unknown, but the files this repository
+     * serves are still the packaging names -- the release-tagged names were
+     * upstream's and no longer exist here. Probing the packaging name is the
+     * only probe that can succeed; probing the old name reported "not on this
+     * site" for an image the site was in fact serving.
+     *
+     * releaseName is kept so a page with no image at all can still offer the
+     * release asset instead of a dead link. */
+    var name = "esp32-div-" + board + "-merged.bin";
     return {
-      mode: "upstream",
+      mode: "fallback",
       version: upstreamVersion,
-      fileName: tagged,
-      binPath: "firmware/" + tagged,
+      fileName: name,
+      binPath: "firmware/" + name,
       cacheBust: upstreamVersion,
       releaseName: prefix + "-v" + upstreamVersion + ".bin",
     };
