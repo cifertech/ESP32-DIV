@@ -89,6 +89,40 @@ def load_menu_data() -> dict:
         data["BLUETOOTH_PAGES"] = [
             re.findall(r"'((?:[^'\\]|\\.)*)'", p) for p in pages
         ]
+
+    # Fail loudly on a parse that found nothing. The previous behaviour was to
+    # return empty lists, which rendered blank screens into a committed docs
+    # image while still exiting 0 — a broken picture that looks plausible.
+    expected = {
+        "MAIN": 8,
+        "WIFI_PAGES": 2,
+        "BLUETOOTH_PAGES": 2,
+    }
+    problems = []
+    for key, minimum in expected.items():
+        got = len(data.get(key) or [])
+        if got < minimum:
+            problems.append(f"{key}: parsed {got} entries, expected >= {minimum}")
+    for key in ("WIFI_PAGES", "BLUETOOTH_PAGES"):
+        pages = data.get(key) or []
+        for i, page in enumerate(pages):
+            # The device draws an 8-tile page. Every page but the last is full;
+            # the last holds the remainder (WPS/ARP/Karma is 3, Skimmer is 1).
+            if i < len(pages) - 1 and len(page) != 8:
+                problems.append(
+                    f"{key}[{i}]: {len(page)} entries, expected a full page of 8"
+                )
+            elif not 1 <= len(page) <= 8:
+                problems.append(
+                    f"{key}[{i}]: {len(page)} entries, expected 1..8"
+                )
+    if problems:
+        raise SystemExit(
+            "menu-data.js did not parse as expected:\n  "
+            + "\n  ".join(problems)
+            + "\nThe renderer refuses to emit blank preview frames. "
+            "Update the parser in tools/render_preview_frames.py."
+        )
     return data
 
 
