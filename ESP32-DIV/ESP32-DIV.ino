@@ -1370,6 +1370,8 @@ void handleWiFiSubmenuButtons() {
                     break;
                 }
             }
+            // Hand the radio back to the background scanner (#126).
+            WifiScan::wifiscanTeardown();
             if (feature_exit_requested) {
                 in_sub_menu = true;
                 is_main_menu = false;
@@ -1787,6 +1789,8 @@ void handleWiFiSubmenuButtons() {
                             break;
                         }
                     }
+                    // See the note at the first WiFi scan dispatch site (#126).
+                    WifiScan::wifiscanTeardown();
                     if (feature_exit_requested) {
                         in_sub_menu = true;
                         is_main_menu = false;

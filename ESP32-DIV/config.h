@@ -166,6 +166,7 @@ namespace DeauthDetect {
 namespace WifiScan {
   void wifiscanSetup();
   void wifiscanLoop();
+  void wifiscanTeardown();
   // Background WiFi scanner: runs when no feature is active, caching results.
   void startBackgroundScanner();
   // Last known WiFi network count from background/foreground scans.

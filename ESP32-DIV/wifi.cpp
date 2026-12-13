@@ -2041,6 +2041,13 @@ static volatile bool bgScanRunning = false;
 static volatile bool fgWifiScanInProgress = false;
 static uint32_t bgBootMs = 0;
 
+// Set by pauseBackgroundWifiScan() while a foreground feature owns the radio.
+// Checked at the top of every background pass, so a feature that takes the
+// radio never races the background task's WiFi.mode()/scanDelete()/
+// scanNetworks() calls. That race is what rebooted the device during a manual
+// scan (#126, #130).
+static volatile bool bgScanPaused = false;
+
 /** Stop an in-flight scan started by the background task only — never abort foreground/manual scans. */
 static void stopBgWifiScanIfRunning() {
   if (fgWifiScanInProgress) return;
@@ -2061,6 +2068,12 @@ static void bgWifiScanTask(void* ) {
   for (;;) {
     const uint32_t now = millis();
     if (bgBootMs == 0) bgBootMs = now;
+
+    // A foreground feature owns the radio: do not touch it at all.
+    if (bgScanPaused) {
+      vTaskDelay(100 / portTICK_PERIOD_MS);
+      continue;
+    }
 
     const bool idleOk = (now - bgBootMs) > BG_BOOT_GRACE_MS;
     if (settings().autoWifiScan && idleOk && !feature_active && !in_sub_menu) {
@@ -2108,6 +2121,20 @@ static void bgWifiScanTask(void* ) {
       vTaskDelay(1000 / portTICK_PERIOD_MS);
     }
   }
+}
+
+// Stop the background scanner from touching the radio for the duration of a
+// foreground feature. Cancels any in-flight async scan first so the feature
+// starts from a clean driver state.
+void pauseBackgroundWifiScan() {
+  bgScanPaused = true;
+  stopBgWifiScanIfRunning();
+  fgWifiScanInProgress = true;
+}
+
+void resumeBackgroundWifiScan() {
+  fgWifiScanInProgress = false;
+  bgScanPaused = false;
 }
 
 void startBackgroundScanner() {
@@ -2666,6 +2693,10 @@ void runUI() {
 
 void wifiscanSetup() {
   pauseBackgroundRadioTasks();
+  // Also stop the Wi-Fi background scanner: it is a separate task that was
+  // still calling WiFi.mode()/scanDelete()/scanNetworks() while this feature
+  // scanned, which rebooted the device (#126, #130).
+  WifiScan::pauseBackgroundWifiScan();
   setTouchButtonInputEnabled(true);
   wifiScanUpdateNavLabels();
   featureClearContent(TFT_BLACK);
@@ -2706,6 +2737,12 @@ void wifiscanSetup() {
   }
 
   redrawTouchButtonBar();
+}
+
+// Hand the radio back to the background scanner when the feature exits.
+void wifiscanTeardown() {
+  WifiScan::resumeBackgroundWifiScan();
+  scanning = false;
 }
 
 void wifiscanLoop() {

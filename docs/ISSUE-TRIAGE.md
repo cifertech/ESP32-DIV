@@ -9,16 +9,18 @@ No ESP32 hardware was available, so none of the radio or display fixes have been
 run on a device. Every claim below about firmware behaviour is derived from
 reading the source, not from measurement.
 
-> Not every issue can be fixed from a source tree. 143 open reports break down
-> roughly as: **2%** outright software defects with a clear code cause (fixed
-> here), **15%** build/library/version problems (documented, partly shimmed),
-> **30%** hardware, assembly or sourcing requests (not fixable in code), and the
-> rest duplicate reports of the same handful of root causes.
+> Not every issue can be fixed from a source tree. Of the 143 open reports,
+> **24** (17%) had a provable software cause and are fixed here, **4** are
+> build/library environment problems (documented, partly shimmed), **72** (50%)
+> are hardware, assembly or sourcing requests that no code change can fix, and
+> the remainder are duplicate reports of the same handful of root causes or
+> one-off support questions. See "What this means" for the measured breakdown.
 
 ## What was actually fixed
 
-Seven defects with a provable code cause. Each has a regression check in
-`tests/` or `tools/`, and each is cross-referenced from the source.
+Thirteen distinct defects with a provable code cause, covering 24 open issue
+numbers. Each has a regression check in `tests/` or `tools/`, and each is
+cross-referenced from the source.
 
 | Issue(s) | Defect | Fix | Guard |
 |---|---|---|---|
@@ -30,6 +32,7 @@ Seven defects with a provable code cause. Each has a regression check in
 | **#97** | `void onConnect(NimBLEServer*) override` fails against NimBLE-Arduino 2.x, which added `NimBLEConnInfo&` and `int reason` → *"marked 'override', but does not override"*. | `BleCompat.h` detects the signature with SFINAE and emits the matching overrides; `ducky.cpp` implements two neutral handlers. | `tests/firmware_logic/ble_v1.cpp` + `ble_v2.cpp` against mock headers |
 | **#234** | BLE sniffer: `pBLEScan->start()` in a tight loop with no yield starved the IDLE task → Task-WDT reboot after 30–60 s. `MAX_DEVICES` was 32. | `vTaskDelay(1)` after each scan chunk; `MAX_DEVICES` raised to 64 (the table is a global, not on the task stack). | `issue_fixes.cpp` checks the cap |
 | **#274 #275** | Leaving Packet Monitor on a **touch** exit never called `pcapStop()`, leaving promiscuous mode on and the pcap open. Separately, the classic-ESP32 capture pool held only 3 slots while the UI loop drained up to 12 per pass, so a handshake burst was dropped. | `ptmTeardown()` called by the dispatcher after the feature loop, so cleanup no longer depends on which branch wins. Pool raised to 8 and the drain budget derived from it. | `tools/check_packet_monitor.py` |
+| **#126 #130** | The manual WiFi scan rebooted the device. `pauseBackgroundRadioTasks()` only stopped the GPS wardriver — it never stopped the **Wi-Fi** background scanner task, so that task kept calling `WiFi.mode()`, `WiFi.scanDelete()` and `scanNetworks()` concurrently with the foreground scan. Two tasks driving one radio is a documented reboot cause. | `bgScanPaused` flag checked at the top of every background pass, before any radio call; `pauseBackgroundWifiScan()` / `resumeBackgroundWifiScan()` serialise the two, and `wifiscanTeardown()` restores the background scanner on exit. | `tools/check_packet_monitor.py` asserts the guard precedes every radio call in the task loop |
 | **#217 #190 #164** (cf. PR #255) | Same unreachable-cleanup shape in SubGHz and the WiFi deauther. The CC1101 jammer kept transmitting after exit; the deauther left `attack_running` set, which is the "stops immediately / will not restart" symptom. Pull request #255 proposed the same fix for the SubGHz jammer; it was closed unmerged, so the change is applied here. | `jammingdetector::Teardown()`, `subjammer::subjammerTeardown()` and `Deauther::deautherTeardown()`, each called by both dispatch sites. | `tools/check_packet_monitor.py` |
 | **#198** `#60` | Calibration used `min()`/`max()` across *mixed* targets (TL vs BL, TR vs BR), which normalises the span and **discards the axis direction**. An inverted panel therefore calibrated "successfully" into a mapping that was still wrong, and a dead panel saved a constant range instead of failing. | `touchCalibrateFromSamples()` in `TouchMap.h` derives direction from the targets that share a row/column, rejects a span under 40 raw counts, and the UI reports "Touch not detected" instead of claiming success. | `issue_fixes.cpp` — 7 calibration cases including a round-trip through the real non-CYD call shape |
 | **#117** | Buzzer could sound indefinitely: `replayBeepPoll()` only runs in `ReplayAttackLoop`, so a beep followed by a mode change or exit left the tone on forever. | `replayBeepStop()` called from exit cleanup and from the replay disarm path. | manual review |
@@ -94,30 +97,33 @@ prevents re-investigation.
 
 ## What this means
 
-Of the 143 open issues, the distribution is:
+Of the 143 open issues, measured against the tables above:
 
-| Category | Issues | Notes |
+| Category | Open issues | Notes |
 |---|---|---|
-| Fixed software defects | **23** | #22, #56, #58, #60, #69, #97, #102, #117, #125, #147, #164, #190, #192, #197, #198, #215, #217, #234, #248, #253, #259, #274, #275 — 12 distinct root causes (#255 is a pull request, not an issue) |
+| Fixed in this change | **24** | 13 distinct root causes; see the table at the top |
 | Hardware / sourcing / assembly | **72** | Cannot be fixed in a source tree at all |
-| Already correct at `90f7967` | **3** | Recorded so they are not re-investigated |
-| Build / library environment | **4** | Documented or shimmed |
-| **Classified in the tables above** | **95** | union of the four rows; the duplicate section repeats 20 hardware numbers |
-| Not individually classified | **48** | support questions, vague reports, and the remaining one-off hardware cases |
+| Build / library environment | **4** | Documented in `docs/BUILD.md`, partly shimmed |
+| Already correct at `90f7967` | **2** | #180 and #194 — the on-screen keyboard already has `l`; recorded so they are not re-investigated |
+| **Covered by the tables above** | **93** | union of the four rows |
+| **Not individually classified** | **50** | one-off support questions, vague reports, and hardware cases listed only in the duplicate section |
+
+A category may cite an issue another category also cites (five hardware entries
+are also build reports; three battery entries are also fixed issues). The
+"covered" row is a union, not a sum.
 
 The duplicate section is a *view* of clusters already counted above, not a
 separate bucket: 20 of its 31 numbers also appear in the hardware table.
 
-The fixed defects cover **23 of 143** issue numbers, but they are the ones with
-a provable code cause and they resolve 12 distinct root causes. The other 120
+The fixed defects cover **24 of 143** issue numbers, but they are the ones with
+a provable code cause and they resolve 13 distinct root causes. The other 119
 are mostly not software defects:
 
 - 72 are hardware, sourcing or assembly (missing CPL files, white screens,
   reversed polarity, bridged pins, "which MCU do I need").
-- 5 were already correct in the source at `90f7967`.
+- 2 were already correct in the source at `90f7967`.
 - Repeated reports are common rather than distinct bugs: the battery symptom
-  alone appears six times (#215 #147 #69 #58 #197 #248), and one keyboard
-  report was filed three times.
+  alone appears nine times, and one keyboard report was filed three times.
 
 The honest summary: **most of the open tracker is not software**, and the part
 that is software is concentrated in a handful of root causes rather than 143

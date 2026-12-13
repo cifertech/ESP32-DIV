@@ -144,13 +144,48 @@ def main():
         fail(failures, f"ESP32-DIV.ino calls Deauther::deautherTeardown() {n} time(s); "
                        "both dispatch sites need it")
 
+    # --- #126/#130: background Wi-Fi scanner must not race a foreground scan ---
+    if "bgScanPaused" not in wifi:
+        fail(failures, "bgScanPaused is not defined; the background scanner can "
+                       "race a foreground scan and reboot the device (#126)")
+    else:
+        # The flag must be tested before any radio call in the task loop.
+        task = re.search(r"static void bgWifiScanTask\(void\* ?\)\s*\{(.*?)\n\}",
+                         wifi, re.S)
+        if not task:
+            fail(failures, "bgWifiScanTask() not found")
+        else:
+            body = task.group(1)
+            guard = body.find("bgScanPaused")
+            first_radio = min(
+                [i for i in (body.find("WiFi.mode"), body.find("WiFi.scanDelete"),
+                             body.find("WiFi.scanNetworks")) if i >= 0] or [-1])
+            if guard < 0 or (first_radio >= 0 and guard > first_radio):
+                fail(failures, "bgWifiScanTask() does not check bgScanPaused before "
+                               "touching the radio")
+
+    for fn in ("void pauseBackgroundWifiScan()", "void resumeBackgroundWifiScan()"):
+        if fn not in wifi:
+            fail(failures, f"{fn} is not defined in wifi.cpp")
+
+    if "WifiScan::pauseBackgroundWifiScan()" not in wifi:
+        fail(failures, "wifiscanSetup() does not pause the background scanner")
+    if "void wifiscanTeardown()" not in wifi:
+        fail(failures, "wifiscanTeardown() is not defined")
+
+    n = len(re.findall(r"WifiScan::wifiscanTeardown\(\)", ino))
+    if n < 2:
+        fail(failures, f"ESP32-DIV.ino calls WifiScan::wifiscanTeardown() {n} time(s); "
+                       "both dispatch sites need it")
+
     if failures:
         print("FAIL: unreachable-cleanup fixes regressed", file=sys.stderr)
         for f in failures:
             print("  " + f, file=sys.stderr)
         return 1
 
-    print("OK: teardown paths (#217/#255/#274) and capture pool (#275) in place")
+    print("OK: teardown paths (#126/#217/#255/#274), radio serialisation and "
+          "capture pool (#275) in place")
     return 0
 
 

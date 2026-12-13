@@ -53,6 +53,7 @@ namespace DeauthDetect {
 namespace WifiScan {
   void wifiscanSetup();
   void wifiscanLoop();
+  void wifiscanTeardown();
   int  getLastCount();
 }
 

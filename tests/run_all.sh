@@ -31,7 +31,7 @@ run "Upstream issue fixes (fuel gauge, RF_CH tables, deauth layout)" \
 run "Upstream issue fixes (run)" /tmp/spectra_issue_fixes
 run "Jammer channel tables in band (issue #259)" python3 tools/check_jammer_tables.py
 run "Deauth frame geometry (issue #253)" python3 tools/check_deauth_frames.py
-run "Teardown paths + capture pool (issues #217, #255, #274, #275)" \
+run "Teardown paths, radio serialisation, capture pool (#126, #217, #274, #275)" \
   python3 tools/check_packet_monitor.py
 run "BleCompat 1.x callbacks (issue #97)" \
   g++ -std=c++17 -O1 -Wall -Wextra -Werror \
