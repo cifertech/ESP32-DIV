@@ -156,3 +156,28 @@ Include all of:
 
 Most "it will not compile" reports in the tracker reduce to a library major
 version or the wrong `PCF8574`.
+
+## Checking the pins yourself
+
+`ESP32-DIV/libraries.json` is the machine-readable pin list. Two commands
+check it:
+
+```
+python3 tools/audit_dependencies.py            # offline, part of the host tests
+python3 tools/audit_dependencies.py --online   # also resolves every pin on GitHub
+```
+
+The offline form verifies that every entry parses, has a real `owner/repo`
+source, and — the check that matters — that the pinned **major version still
+contains the API the sketch actually calls**. That is the failure mode behind
+three of the build reports in the tracker: a pin that exists but cannot compile
+the sketch. `IRremote` 3.x is the clearest case, since it does not ship
+`IRrecv.h` at all.
+
+The `--online` form resolves each pin against the GitHub tag list, so a pin to
+a deleted or renamed repository is caught rather than discovered by a user. It
+runs on a weekly schedule in CI rather than on pull requests, so a GitHub API
+hiccup cannot redden an unrelated PR.
+
+If you edit `libraries.json`, run both. The offline check is in
+`tests/run_all.sh`, so it also runs in CI on every PR.
