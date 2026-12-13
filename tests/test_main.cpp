@@ -15,6 +15,7 @@
 #include "FoxHunt.h"
 #include "shared.h"   // board selection: BOARD_ESP32_DIV_V2 etc.
 #include "I2cBus.h"
+#include "Eapol.h"
 #include "OuiLookup.h"
 #include "TouchMap.h"
 #include "WifiHelpers.h"
@@ -309,6 +310,242 @@ static void testI2cBus() {
 // not the lookup, it is the CSV: IEEE names contain commas inside quotes, and
 // a naive split shifts every column by one, which looks up the wrong
 // assignment and confidently returns the wrong vendor.
+// ── Eapol ─────────────────────────────────────────────────────────────
+// Frames are built here rather than pasted as byte blobs so the one field the
+// test is about is visible at the call site. The layout follows a real QoS
+// data frame from an AP as radiotap delivers it.
+static void buildKeyFrame(uint8_t* buf, size_t& len, uint16_t keyInfo,
+                          bool qos = true, uint8_t descriptor = 2) {
+  memset(buf, 0, 128);
+  // Frame control: version 0, type 2 (data), subtype 8 (QoS data) => 0x0088.
+  // Stored big-endian, as it appears on the wire.
+  const uint16_t fc = qos ? 0x0088 : 0x0008;
+  buf[0] = (uint8_t)(fc >> 8);
+  buf[1] = (uint8_t)(fc & 0xFF);
+  // addr1 receiver (the AP), addr2 transmitter, addr3 BSSID.
+  for (int i = 0; i < 6; i++) buf[4 + i] = (uint8_t)(0xA0 + i);
+  for (int i = 0; i < 6; i++) buf[10 + i] = (uint8_t)(0xB0 + i);
+  for (int i = 0; i < 6; i++) buf[16 + i] = (uint8_t)(0xA0 + i);
+  const size_t hdr = qos ? eapol::kQosHeaderLen : eapol::kDataHeaderLen;
+  // LLC/SNAP with EtherType 0x888E.
+  memcpy(buf + hdr, eapol::kSnap, eapol::kSnapLen);
+  uint8_t* e = buf + hdr + eapol::kSnapLen;
+  e[0] = 2;              // EAPOL version
+  e[1] = 3;              // type: EAPOL-Key
+  e[2] = 0x00; e[3] = 0x5F;  // body length 95
+  e[4] = descriptor;     // RSN key descriptor
+  e[5] = (uint8_t)(keyInfo >> 8);
+  e[6] = (uint8_t)(keyInfo & 0xFF);
+  e[7] = 0x00; e[8] = 0x10;  // key length
+  for (int i = 0; i < 8; i++) e[9 + i] = (uint8_t)(0x11 + i);  // replay counter
+  for (int i = 17; i < 17 + 32; i++) e[i] = 0x5A;              // nonce
+  len = hdr + eapol::kSnapLen + 4 + 95;
+}
+
+static void testEapol() {
+  uint8_t buf[128];
+  size_t len = 0;
+  eapol::KeyFrame f;
+
+  // The four messages, distinguished only by Key Information bits.
+  // M1: Ack, no MIC. M2: MIC, no Ack. M3: Ack+MIC+Install. M4: MIC+Install.
+  buildKeyFrame(buf, len, 0x008A);
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.message, 1);
+
+  buildKeyFrame(buf, len, 0x010A);
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.message, 2);
+
+  buildKeyFrame(buf, len, 0x13CA);
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.message, 3);
+
+  buildKeyFrame(buf, len, 0x030A);
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.message, 4);
+
+  // MACs come from the 802.11 header, not the EAPOL body.
+  buildKeyFrame(buf, len, 0x010A);
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.transmitter[0], 0xB0);
+  CHECK_EQ(f.receiver[0], 0xA0);
+
+  // QoS frames put the payload 2 bytes later. Parsing a QoS frame with the
+  // non-QoS offset is the classic silent-miss bug, so check both paths.
+  buildKeyFrame(buf, len, 0x010A, /*qos=*/false);
+  CHECK(eapol::parseKeyFrame(buf, len, f));
+  CHECK_EQ(f.message, 2);
+  CHECK_EQ(eapol::dataHeaderLength(0x0008), eapol::kDataHeaderLen);
+  CHECK_EQ(eapol::dataHeaderLength(0x0088), eapol::kQosHeaderLen);
+
+  // The filter helper must agree with the parser, or the driver discards the
+  // frames the parser is waiting for.
+  CHECK(eapol::isDataFrameControl(0x0008));   // data
+  CHECK(eapol::isDataFrameControl(0x0088));   // QoS data
+  CHECK(!eapol::isDataFrameControl(0x0080));  // beacon (management)
+  CHECK(!eapol::isDataFrameControl(0x00C0));  // deauth (management)
+  // Type bits: 0 management, 1 control, 2 data. 0x00C8 is a block-ack *request*
+  // with type bits 00 (management-ish), so it is not a control frame at all;
+  // 0x0094 (type 01) is the real control case.
+  CHECK(!eapol::isDataFrameControl(0x0094));  // control (block ack)
+
+  // Not a data frame: a beacon must be rejected, not misparsed.
+  buildKeyFrame(buf, len, 0x010A);
+  buf[0] = 0x00; buf[1] = 0x80;  // beacon
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
+  // Null data frames have no body at all.
+  buildKeyFrame(buf, len, 0x010A);
+  buf[0] = 0x00; buf[1] = 0x48;  // QoS null
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
+  // Wrong EtherType (ARP, 0x0806) is data but not EAPOL.
+  buildKeyFrame(buf, len, 0x010A);
+  buf[eapol::kQosHeaderLen + 6] = 0x08;
+  buf[eapol::kQosHeaderLen + 7] = 0x06;
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
+  // EAPOL type 0 (EAP-Packet) is a different protocol on the same EtherType.
+  buildKeyFrame(buf, len, 0x010A);
+  buf[eapol::kQosHeaderLen + eapol::kSnapLen + 1] = 0;
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
+  // Descriptor type 3 is not WPA/WPA2.
+  buildKeyFrame(buf, len, 0x010A, true, /*descriptor=*/3);
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
+  // Truncation at every length must be refused, never read out of bounds.
+  // This is the check that matters most: monitor-mode captures truncate
+  // constantly, and an off-by-one here reads past the buffer.
+  buildKeyFrame(buf, len, 0x010A);
+  for (size_t cut = 0; cut < eapol::kDataHeaderLen + eapol::kSnapLen + 7; cut++) {
+    eapol::KeyFrame tmp;
+    memset(&tmp, 0xEE, sizeof(tmp));
+    if (eapol::parseKeyFrame(buf, cut, tmp)) {
+      std::printf("FAIL: parsed a frame truncated to %zu bytes\n", cut);
+      ++g_failures;
+    }
+    ++g_checks;
+  }
+
+  // A null pointer is not a frame.
+  CHECK(!eapol::parseKeyFrame(nullptr, 100, f));
+
+  // Key Info combinations that are not handshake messages. 0x0008 alone is
+  // M1; 0x0000 has neither Ack nor MIC and belongs to no message.
+  buildKeyFrame(buf, len, 0x0000);
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
+  // Key descriptor version is bits 0-2; 7 is undefined.
+  buildKeyFrame(buf, len, 0x008F);  // M1 flags but version 7
+  CHECK(!eapol::parseKeyFrame(buf, len, f));
+
+  // ── Tracker ──
+  eapol::Tracker t;
+  t.reset();
+  CHECK(!t.crackable());
+  CHECK_EQ(t.distinctCount(), 0);
+
+  eapol::KeyFrame m1; m1.message = 1;
+  eapol::KeyFrame m2; m2.message = 2;
+  eapol::KeyFrame m3; m3.message = 3;
+  eapol::KeyFrame m4; m4.message = 4;
+
+  CHECK(t.observe(m1));          // first M1 is new
+  CHECK(!t.observe(m1));         // retransmission is not new
+  CHECK_EQ(t.distinctCount(), 1);
+  CHECK(!t.crackable());         // M1 alone is not crackable
+
+  CHECK(t.observe(m2));
+  CHECK_EQ(t.distinctCount(), 2);
+  CHECK(t.crackable());          // 1+2 is the canonical pair
+
+  // Counting frames rather than messages would say 2 here; distinct is 2.
+  CHECK(!t.observe(m2));         // already seen, so not new
+  CHECK_EQ(t.distinctCount(), 2);
+
+  // 2+3 is also crackable, checked from a cleared tracker. reset() must clear
+  // the mask, not just the BSSID -- otherwise M2 from the previous block
+  // leaks in and this passes for the wrong reason.
+  t.reset();
+  CHECK(!t.seen(2));
+  CHECK(t.observe(m2));
+  CHECK(t.observe(m3));
+  CHECK(t.crackable());          // 2+3 also sufficient
+
+  // M1 + M4 with no M2/M3 is not crackable.
+  t.reset();
+  t.observe(m1);
+  t.observe(m4);
+  CHECK(!t.crackable());
+  CHECK_EQ(t.distinctCount(), 2);
+
+  // Out-of-range message numbers are refused.
+  t.reset();
+  eapol::KeyFrame bad; bad.message = 0;
+  CHECK(!t.observe(bad));
+  eapol::KeyFrame outOfRange;
+  memset(&outOfRange, 0, sizeof(outOfRange));
+  outOfRange.message = 5;
+  CHECK(!t.observe(outOfRange));
+  CHECK_EQ(t.distinctCount(), 0);
+
+  CHECK_EQ(std::strcmp(eapol::messageLabel(2), "M2"), 0);
+  CHECK_EQ(std::strcmp(eapol::messageLabel(0), "?"), 0);
+
+  // ── Table: several networks at once ──
+  eapol::Table t2;
+  t2.reset();
+  CHECK_EQ(t2.count(), 0);
+  CHECK_EQ(t2.firstCrackable(), -1);
+
+  eapol::KeyFrame f1; f1.message = 1; memset(f1.bssid, 0x01, 6);
+  eapol::KeyFrame f2; f2.message = 2; memset(f2.bssid, 0x01, 6);
+  eapol::KeyFrame g1; g1.message = 1; memset(g1.bssid, 0x02, 6);
+
+  CHECK_EQ(t2.observe(f1), 0);
+  CHECK_EQ(t2.observe(g1), 1);        // a different network gets its own slot
+  CHECK_EQ(t2.count(), 2);
+  CHECK_EQ(t2.find(f1.bssid), 0);
+  CHECK_EQ(t2.find(g1.bssid), 1);
+  CHECK_EQ(t2.firstCrackable(), -1);  // neither has M2 yet
+
+  t2.observe(f2);
+  CHECK_EQ(t2.firstCrackable(), 0);   // network 1 now has 1+2
+  CHECK_EQ(t2.at(0)->mask, 0x03);
+  CHECK_EQ(t2.at(0)->frames, 2);
+  CHECK(t2.at(1) != nullptr);
+  CHECK_EQ(t2.at(1)->mask, 0x01);
+
+  // A frame for an unknown BSSID that is not stored must not crash.
+  CHECK(t2.at(99) == nullptr);
+  CHECK_EQ(t2.find(nullptr), -1);
+
+  // Overflow past capacity: must keep accepting, never lose the table.
+  eapol::Table t3;
+  t3.reset();
+  eapol::KeyFrame k; k.message = 2;
+  for (int i = 0; i < 40; i++) {
+    memset(k.bssid, (uint8_t)(0x10 + i), 6);
+    const int idx = t3.observe(k);
+    CHECK(idx >= 0);
+    CHECK((size_t)idx < eapol::Table::kCapacity);
+  }
+  CHECK_EQ(t3.count(), eapol::Table::kCapacity);  // full, not corrupted
+  // The most recent 12 fit; the first 28 were evicted.
+  eapol::KeyFrame last; memset(last.bssid, (uint8_t)(0x10 + 39), 6);
+  CHECK(t3.find(last.bssid) >= 0);
+  eapol::KeyFrame first; memset(first.bssid, 0x10, 6);
+  CHECK(t3.find(first.bssid) < 0);
+
+  // Invalid message is refused without creating a slot.
+  t3.reset();
+  eapol::KeyFrame bogus; bogus.message = 9; memset(bogus.bssid, 0x77, 6);
+  CHECK_EQ(t3.observe(bogus), -1);
+  CHECK_EQ(t3.count(), 0);
+}
+
 static void testOuiLookup() {
   uint32_t prefix = 0;
   char name[oui::kNameMax];
@@ -408,6 +645,7 @@ int main() {
   testFoxHunt();
   testI2cBus();
   testOuiLookup();
+  testEapol();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

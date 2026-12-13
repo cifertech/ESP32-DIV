@@ -50,21 +50,36 @@ suggests. These are not gaps:
 
 These are real capabilities this firmware does not have. Ordered by value.
 
-### 1. EAPOL / PMKID capture — highest value
+### 1. EAPOL / PMKID capture — highest value — **detection landed, export pending**
 
-KILAZ lists both as separate features. This is the single biggest genuine gap:
-**Packet Monitor writes PCAP but does not capture or identify WPA handshakes.**
-For a wireless CTF this is usually the difference between a useful capture and
+KILAZ lists both as separate features. This was the single biggest genuine gap:
+**Packet Monitor writes PCAP but did not capture or identify WPA handshakes.**
+For a wireless CTF that is usually the difference between a useful capture and
 a file of beacons.
 
-To build: watch for EAPOL-Key frames (EtherType 0x888E) in monitor mode, track
-the 4-way handshake per BSSID+station pair, and write the handshake to a
-`.pcap`/`.hccapx` that `hashcat`/`aircrack-ng` can read. PMKID needs only the
-first EAPOL message and is far easier to obtain, which is why it is worth doing
-first.
+**Status: handshake detection is now implemented** (`ESP32-DIV/Eapol.h`,
+`ESP32-DIV/Eapol.cpp`, wired into the promiscuous callback in `wifi.cpp`).
+It classifies EAPOL-Key frames as M1-M4 per BSSID in a fixed-size table, and
+reports whether the pair needed for an offline crack is present. This runs
+whether or not PCAP logging is on, so it works without an SD card.
 
-Effort: moderate. No new hardware. Fully testable on the host with synthetic
-frames, which is how the existing deauth-frame checks work.
+Two details that decide whether this works at all, both of which bit during
+implementation and are covered by tests:
+
+- QoS data frames put the payload 2 bytes later than ordinary data frames.
+  APs commonly send handshake frames as QoS data, so a parser that only knows
+  the 24-byte header silently finds nothing on many networks.
+- The Key Information bit layout is widely misquoted. `0x0008` is Key *Type*
+  (pairwise), not Key Ack; Ack is `0x0080` and MIC is `0x0100`. Since every
+  handshake message has the pairwise bit set, treating `0x0008` as Ack
+  classifies all four messages as M1 — a failure that looks like "no
+  handshakes" rather than a parser bug. M2 and M4 also share their
+  Ack/MIC/Install flags and differ only in the Secure bit (`0x0200`).
+
+Still absent, and the remaining work: writing a capture out in a form
+`hashcat`/`aircrack-ng` accepts — `.hccapx`/`.22000` from the collected frames,
+and PMKID extraction from the RSN information element in beacons. The detection
+above is what those need as input; without it there is nothing to export.
 
 ### 2. Drone / Remote ID detection — highest competition value
 
@@ -178,7 +193,8 @@ trackers. That is also what the items in "genuinely worth building" above are.
 
 ## Recommended order
 
-1. **EAPOL / PMKID capture** — biggest real gap, fully testable without hardware.
+1. ~~**EAPOL / PMKID capture**~~ — *detection done*. Handshake classification
+   landed; hashcat-compatible export is the follow-up.
 2. **Remote ID** — clean, legal, currently absent, high demonstration value.
 3. **IR code tables + `.ir` import** — cheapest wins; libraries already present.
 4. **`.sub` import** — ecosystem interop, small parser.
