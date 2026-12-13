@@ -62,18 +62,17 @@ Two behaviours would have served the wrong firmware from a clone:
 
 Both are fixed:
 
-- `docs/firmware-source.js` (tested by `tests/js/firmware_source_test.mjs`)
-  resolves the image per board. When `firmware/build.json` is present — i.e.
-  this site was built by this repository — the page offers
-  `esp32-div-<board>-merged.bin`, labelled with the commit. Otherwise it falls
-  back to the release-tag scheme, so upstream is unaffected.
-- `main.js` derives the repository it describes from the hostname it is served
-  from: `*.github.io/<repo>` describes that repository, anything else
-  (including `file://` and localhost) keeps upstream. On a clone's site the
-  star counts, release links and the flasher all refer to the clone.
-- A visible badge (`this clone · v1.7.2-dev.<sha>`) appears on any site that
-  is not upstream, so a clone's flashing page cannot be mistaken for the
-  official one.
+- `docs/firmware-source.js` (tested by `tests/js/firmware_source_test.mjs`
+  and `tests/js/degraded_page_test.mjs`) resolves the image per board. When
+  `firmware/build.json` is present the page offers
+  `esp32-div-<board>-merged.bin`, labelled with the commit. When it is not,
+  the version is unknown but the path is the same one — the release-tagged
+  names were upstream's and no longer exist here, so probing them reported
+  "not on this site" for an image the site was serving.
+- `main.js` takes the repository it describes from `docs/fork-config.js`,
+  which mirrors `fork.json`. Nothing is inferred from the hostname.
+- A visible badge (`this clone · v1.7.2-dev.<sha>`) appears on this fork's
+  site, so its flashing page cannot be mistaken for the official one.
 
 ## Local preview
 
@@ -87,7 +86,7 @@ shows images that exist; to preview the flashing path, place images in
 
 - It does not flash a board. The images are compile-verified, not
   hardware-verified; see `docs/V2-VALIDATION.md`.
-- It does not create releases. The page links to this repository's releases,
-  which may be empty; "Download .bin" always works because it points at the
-  staged image.
+- It does not create releases itself. `release-firmware.yml` runs after this
+  workflow succeeds and publishes the same verified images as release assets;
+  "Download .bin" works either way because it points at the staged image.
 - It does not publish anywhere but `https://<owner>.github.io/ESP32-DIV/`.

@@ -4,12 +4,11 @@ name: Deploy Pages site
 # images built from THIS repository's HEAD rather than the ones checked in.
 #
 # Why a separate workflow instead of Pages' built-in "deploy from a branch":
-# the checked-in docs/firmware/*.bin are upstream's binaries, and docs/ points
-# at them by release tag. Publishing the folder as-is would serve a site whose
-# flasher installs code that is not the code in this repository. This workflow
-# overwrites those images with a fresh build, writes docs/firmware/build.json
-# so the page can say which commit it is serving, and verifies both before
-# anything is published.
+# the images are built here, not committed. docs/firmware/ holds only
+# boot_app0.bin; every flashable .bin is produced by this job, verified, and
+# staged into the site. That way the site can only ever serve code from this
+# repository's HEAD, and docs/firmware/build.json says which commit that was.
+# Publishing the folder as-is would serve a page with no images at all.
 #
 # Requires Pages to be enabled once, by hand:
 #   Settings -> Pages -> Source: GitHub Actions
