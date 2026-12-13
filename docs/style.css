@@ -509,6 +509,20 @@ a { color: inherit; }
   color: var(--fg);
 }
 
+/* Shown only when the page is served by a clone rather than upstream, so a
+ * fork's images are never presented as the official ones. */
+.flasher__origin {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.flasher__origin[hidden] {
+  display: none;
+}
+
 .flasher__releases {
   display: inline-flex;
   align-items: center;

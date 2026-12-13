@@ -70,6 +70,7 @@ run "Channel to frequency (self-test)" python3 tools/check_channel_freq.py --sel
 run "Dashboard server" python3 -m unittest tests.test_web_server
 run "Device preview (module)" node tests/js/device_preview_test.mjs
 run "Device preview (single file)" node tests/js/single_file_preview_test.mjs
+run "Firmware source resolution" node tests/js/firmware_source_test.mjs
 
 echo
 if command -v python3 >/dev/null; then

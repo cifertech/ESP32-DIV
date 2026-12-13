@@ -229,8 +229,9 @@
             <div>
               <p class="flasher__label">Latest firmware</p>
               <p class="flasher__ver" data-repo-version>v1.7.2</p>
+              <p class="flasher__origin" id="page-origin" hidden></p>
             </div>
-            <a class="flasher__releases" id="releases-link" href="https://github.com/cifertech/ESP32-DIV/releases" target="_blank" rel="noopener">
+            <a class="flasher__releases" id="releases-link" data-repo-link href="https://github.com/cifertech/ESP32-DIV/releases" target="_blank" rel="noopener">
               All releases <i class="ti ti-arrow-up-right"></i>
             </a>
           </div>
@@ -647,6 +648,7 @@
   </footer>
 
   <script type="module" src="project-viewer.js"></script>
+  <script src="firmware-source.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

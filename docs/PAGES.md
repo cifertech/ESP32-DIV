@@ -1,0 +1,88 @@
+# Publishing this site to GitHub Pages
+
+The site in `docs/` is the same page upstream publishes at
+`cifertech.github.io/ESP32-DIV`. A clone that publishes it gets:
+
+    https://<owner>.github.io/ESP32-DIV/
+
+for example `https://deoviron3d.github.io/ESP32-DIV/`. That address is fixed by
+GitHub: a project site is served from the account that owns the repository, so
+a clone can never publish under `cifertech.github.io`.
+
+## One manual step (not optional)
+
+**Settings → Pages → Source: GitHub Actions.**
+
+Creating a Pages site is an admin-only API call: a workflow token is refused
+(`403 Resource not accessible by integration`), so no workflow in this
+repository can do it for you. `actions/configure-pages` has an
+`enablement: true` option, but its action.yml requires a token other than
+`GITHUB_TOKEN` (a PAT with Pages write, or an App with
+`administration:write`), so it is deliberately not used.
+
+`pages-deploy.yml` therefore checks `GET /repos/{owner}/{repo}/pages` before
+building anything and fails in seconds with the instruction above, instead of
+compiling for half an hour and then 404ing at deploy time.
+
+## What the workflow does
+
+`.github/workflows/pages-deploy.yml` builds, stages and publishes:
+
+1. Compiles the sketch for V2, V1 and CYD with the pinned toolchain, using the
+   same matrix as `compile-firmware.yml`.
+2. Merges each profile into one image and writes it to
+   `docs/firmware/esp32-div-<board>-merged.bin`, replacing the checked-in
+   upstream binaries.
+3. Verifies the images (bootloader magic at the chip's real offset, application
+   image at `0x10000`, plausible size) before anything is published.
+4. Writes `docs/firmware/build.json` naming the commit it built from.
+5. Checks `index.html` and `build.json` agree with the files on disk.
+6. Uploads `docs/` as the Pages artifact and deploys it.
+
+It runs on pushes to `main` that touch `docs/`, `ESP32-DIV/` or `Libraries/`,
+and on demand from the Actions tab.
+
+## Why the page was changed
+
+Two behaviours would have served the wrong firmware from a clone:
+
+- `main.js` names images by release tag
+  (`firmware/ESP32-DIV-v2-v1.7.2-merged.bin`) and read the version from
+  **upstream's** `api.github.com/repos/cifertech/ESP32-DIV/releases/latest`.
+  Published unchanged, a clone's flasher would have offered upstream's old
+  binaries under upstream's version number.
+- `docs/firmware/` contains upstream's binaries, and the compile workflow
+  produces differently-named files (`esp32-div-v2-merged.bin`), so a staged
+  build would have sat next to files the page never referenced.
+
+Both are fixed:
+
+- `docs/firmware-source.js` (tested by `tests/js/firmware_source_test.mjs`)
+  resolves the image per board. When `firmware/build.json` is present — i.e.
+  this site was built by this repository — the page offers
+  `esp32-div-<board>-merged.bin`, labelled with the commit. Otherwise it falls
+  back to the release-tag scheme, so upstream is unaffected.
+- `main.js` derives the repository it describes from the hostname it is served
+  from: `*.github.io/<repo>` describes that repository, anything else
+  (including `file://` and localhost) keeps upstream. On a clone's site the
+  star counts, release links and the flasher all refer to the clone.
+- A visible badge (`this clone · v1.7.2-dev.<sha>`) appears on any site that
+  is not upstream, so a clone's flashing page cannot be mistaken for the
+  official one.
+
+## Local preview
+
+    python3 -m http.server -d docs 8000
+
+Web Serial requires a secure context. `localhost` counts, but the flasher only
+shows images that exist; to preview the flashing path, place images in
+`docs/firmware/` under the names `esp32-div-<board>-merged.bin`.
+
+## What this does not do
+
+- It does not flash a board. The images are compile-verified, not
+  hardware-verified; see `docs/V2-VALIDATION.md`.
+- It does not create releases. The page links to this repository's releases,
+  which may be empty; "Download .bin" always works because it points at the
+  staged image.
+- It does not publish anywhere but `https://<owner>.github.io/ESP32-DIV/`.

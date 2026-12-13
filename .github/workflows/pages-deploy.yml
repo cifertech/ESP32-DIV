@@ -1,0 +1,257 @@
+name: Deploy Pages site
+
+# Publishes the documentation site in docs/ to GitHub Pages, with firmware
+# images built from THIS repository's HEAD rather than the ones checked in.
+#
+# Why a separate workflow instead of Pages' built-in "deploy from a branch":
+# the checked-in docs/firmware/*.bin are upstream's binaries, and docs/ points
+# at them by release tag. Publishing the folder as-is would serve a site whose
+# flasher installs code that is not the code in this repository. This workflow
+# overwrites those images with a fresh build, writes docs/firmware/build.json
+# so the page can say which commit it is serving, and verifies both before
+# anything is published.
+#
+# Requires Pages to be enabled once, by hand:
+#   Settings -> Pages -> Source: GitHub Actions
+# The workflow fails with an explicit message if that has not been done; it
+# cannot enable Pages on its own, and a token from this repository is not
+# allowed to (creating a Pages site is an admin-only API call).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "ESP32-DIV/**"
+      - "Libraries/**"
+      - ".github/workflows/pages-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build firmware and stage site
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # Pages cannot be enabled from here. `enablement: true` on
+      # configure-pages exists, but its own action.yml states it requires a
+      # token other than GITHUB_TOKEN (a PAT with Pages write, or an App with
+      # administration:write). With the default token it fails, so this
+      # checks first and says what to do instead of surfacing a 404 later.
+      - name: Check Pages is enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+            echo "Pages is configured for ${{ github.repository }}"
+            exit 0
+          fi
+          echo "::error title=Pages not enabled::Enable it once: Settings -> Pages -> Source: GitHub Actions. See docs/PAGES.md."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      # Same matrix as compile-firmware.yml. Kept in sync deliberately: that
+      # workflow proves the sketch compiles, this one produces the images a
+      # visitor will flash, and they must be the same build configuration.
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh \
+            | BINDIR=/usr/local/bin sh
+          arduino-cli version
+
+      - name: Install ESP32 core 2.0.17
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls \
+            https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.17
+
+      - name: Install pinned libraries
+        run: |
+          cd ESP32-DIV
+          mkdir -p libraries
+          clone() {
+            echo "::group::$1 @ $2"
+            git clone --quiet --depth 1 --branch "$2" "https://github.com/$1.git" "libraries/$(basename "$1")"
+            echo "::endgroup::"
+          }
+          clone Bodmer/TFT_eSPI                    V2.5.43
+          clone xreef/PCF8574_library              v2.4.0
+          clone PaulStoffregen/XPT2046_Touchscreen v1.4
+          clone h2zero/NimBLE-Arduino              1.4.3
+          clone sui77/rc-switch                    2.6.4
+          clone LSatan/SmartRC-CC1101-Driver-Lib   v3.0.2
+          clone kosme/arduinoFFT                   1.6.2
+          clone nRF24/RF24                         v1.4.11
+          clone crankyoldgit/IRremoteESP8266       v2.8.6
+          clone adafruit/Adafruit-PN532            1.3.4
+          clone adafruit/Adafruit_BusIO            1.17.4
+          clone bblanchon/ArduinoJson              v7.4.3
+
+      - name: Build the three profiles
+        run: |
+          set -euo pipefail
+          mkdir -p build-out
+          # Fields are separated by TAB, not ':': an FQBN is itself full of
+          # colons (esp32:esp32:esp32s3:FlashSize=16M,...) and splitting on
+          # them silently builds a different target. Layout:
+          #   id <TAB> BOARD_* flag <TAB> FQBN <TAB> TFT_eSPI setup
+          printf '%s\t%s\t%s\t%s\n' \
+            v2  BOARD_ESP32_DIV_V2 'esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi' 'User_Setup v2.h' \
+            v1  BOARD_ESP32_DIV_V1 'esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs'                    'User_Setup v1.h' \
+            cyd BOARD_CYD          'esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs'                    'User_Setup cyd.h' \
+            > profiles.tsv
+
+          while IFS=$'\t' read -r id flag fqbn setup; do
+            [ -n "$id" ] || continue
+            echo "::group::build $id ($fqbn, -D$flag)"
+            # The setup file must contain a driver and a pin map; an empty or
+            # wrong copy compiles cleanly and renders nothing on the panel.
+            cp "Libraries/$setup" ESP32-DIV/libraries/TFT_eSPI/User_Setup.h
+            grep -qE '^#define [A-Z0-9_]+_DRIVER' ESP32-DIV/libraries/TFT_eSPI/User_Setup.h \
+              || { echo "::error::$setup has no *_DRIVER define"; exit 1; }
+            arduino-cli compile \
+              --fqbn "$fqbn" \
+              --libraries ESP32-DIV/libraries \
+              --build-property "compiler.cpp.extra_flags=-D$flag" \
+              --output-dir "build-out/$id" \
+              ESP32-DIV
+            echo "::endgroup::"
+          done < profiles.tsv
+
+          ls -lR build-out | head -40
+
+      - name: Merge each profile into a single image
+        run: |
+          set -euo pipefail
+          pip install --disable-pip-version-check "esptool>=4.5"
+          mkdir -p docs/firmware
+          declare -A CHIP=( [v2]=esp32s3 [v1]=esp32 [cyd]=esp32 )
+          declare -A BOOT=( [v2]=0x0 [v1]=0x1000 [cyd]=0x1000 )
+          for id in v2 v1 cyd; do
+            d="build-out/$id"
+            esptool.py --chip "${CHIP[$id]}" merge_bin \
+              --output "docs/firmware/esp32-div-$id-merged.bin" \
+              --flash-mode dio --flash-freq 80m --flash-size 16MB \
+              "${BOOT[$id]}" "$d/ESP32-DIV.ino.bootloader.bin" \
+              0x8000 "$d/ESP32-DIV.ino.partitions.bin" \
+              0x10000 "$d/ESP32-DIV.ino.bin"
+          done
+
+      # A build that exits 0 only proves esptool wrote a file. These checks
+      # prove the files are ESP images at the offsets the page will flash.
+      - name: Verify the images before publishing them
+        run: |
+          set -euo pipefail
+          declare -A BOOT=( [v2]=0 [v1]=4096 [cyd]=4096 )
+          for id in v2 v1 cyd; do
+            f="docs/firmware/esp32-div-$id-merged.bin"
+            test -f "$f" || { echo "::error::$f missing"; exit 1; }
+            magic=$(od -An -tx1 -j "${BOOT[$id]}" -N1 "$f" | tr -d ' \n')
+            [ "$magic" = "e9" ] || {
+              echo "::error::$f: no bootloader magic at ${BOOT[$id]} (got 0x$magic)"; exit 1; }
+            app=$(od -An -tx1 -j 65536 -N1 "$f" | tr -d ' \n')
+            [ "$app" = "e9" ] || {
+              echo "::error::$f: no application image at 0x10000"; exit 1; }
+            size=$(stat -c%s "$f")
+            [ "$size" -ge 400000 ] && [ "$size" -le 16777216 ] || {
+              echo "::error::$f: implausible size $size"; exit 1; }
+            echo "OK $id: $((size/1024)) KiB"
+          done
+
+      # The page reads this to name the commit it is serving, and to switch
+      # from the release-tag file names to the local ones. Written last so a
+      # failed build cannot leave a stale claim next to fresh images.
+      - name: Record which build this site serves
+        run: |
+          set -euo pipefail
+          version=$(grep -oP '#define\s+ESP32DIV_VERSION\s+"\K[^"]+' ESP32-DIV/shared.h)
+          commit="${GITHUB_SHA}"
+          built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          python3 - "$version" "$commit" "$built" <<'PY'
+          import json, sys
+          version, commit, built = sys.argv[1:4]
+          # "v1.7.2" -> "v1.7.2-dev.<sha7>": a build of a working tree is not
+          # the release that tag names, and must not claim to be.
+          base = version if version.startswith(("v", "V")) else "v" + version
+          label = f"{base}-dev.{commit[:7]}"
+          data = {
+              "version": label,
+              "base_version": base,
+              "commit": commit,
+              "short": commit[:7],
+              "built": built,
+              "profiles": ["v2", "v1", "cyd"],
+          }
+          with open("docs/firmware/build.json", "w") as fh:
+              json.dump(data, fh, indent=2)
+              fh.write("\n")
+          print(json.dumps(data, indent=2))
+          PY
+
+      - name: Check the staged site is self-consistent
+        run: |
+          set -euo pipefail
+          # build.json must agree with the images that are actually present.
+          python3 - <<'PY'
+          import json, pathlib, sys
+          fw = pathlib.Path("docs/firmware")
+          build = json.loads((fw / "build.json").read_text())
+          missing = [b for b in build["profiles"] if not (fw / f"esp32-div-{b}-merged.bin").is_file()]
+          if missing:
+              sys.exit(f"build.json lists profiles with no image: {missing}")
+          print("build.json matches the staged images")
+          PY
+          # Every asset index.html pulls from this origin must exist: a Pages
+          # 404 shows up as a blank section, not an error.
+          python3 - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path("docs")
+          html = (root / "index.html").read_text()
+          refs = set(re.findall(r'(?:href|src)="([^"#?:]+(?:\?[^"]*)?)"', html))
+          # data-model-src="models/x.glb" is fetched by project-viewer.js.
+          refs |= set(re.findall(r'data-model-src="([^"?]+)', html))
+          bad = []
+          for ref in sorted(refs):
+              ref = ref.split("?")[0]
+              if ref.startswith(("http://", "https://", "//", "mailto:")):
+                  continue
+              if not (root / ref).is_file():
+                  bad.append(ref)
+          for name in ("firmware-source.js", "main.js", "style.css", "project-viewer.js"):
+              if not (root / name).is_file():
+                  bad.append(name)
+          if bad:
+              sys.exit(f"index.html references missing files: {bad}")
+          print("index.html assets all present")
+          PY
+
+      - uses: actions/configure-pages@v5
+        id: pages
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
