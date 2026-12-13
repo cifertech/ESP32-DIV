@@ -28,6 +28,8 @@ run "IR macro sequencer (mock SD)" python3 tests/firmware_logic/ir_macro_test.py
 run "TV-B-Gone sweep (mock IR)" python3 tests/firmware_logic/tv_power_test.py
 run "IR brute force (mock IR)" python3 tests/firmware_logic/ir_brute_test.py
 run "Beacon Cloner (mock BLE)" python3 tests/firmware_logic/beacon_cloner_test.py
+run "TCP scanner screen (mock Wi-Fi)" python3 tests/firmware_logic/tcp_scan_screen_test.py
+run "TCP connect scanner" ./tests/run_tcp_connect.sh
 run "Open Drone ID beacon decoder" ./tests/run_remoteid.sh
 run "Test build sites agree (sanitizer drift)" python3 tools/check_test_build_sites.py
 run "Fox Hunt screen type-checks (compile gate)" ./tests/run_foxhunt_screen.sh

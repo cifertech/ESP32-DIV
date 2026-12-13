@@ -19,6 +19,7 @@ The browser flasher serves builds from `main`, not necessarily the code on this 
 - **2.4 GHz and Sub-GHz:** tools for compatible NRF24 and CC1101 modules.
 - **IR:** recording and replay, limited Flipper raw import, macros, a TV code sweep and NEC command sweep. See [IR macros](docs/IR-MACROS.md).
 - **Other:** RFID/NFC, GPS and device utilities where supported by the hardware.
+- **TCP port scan:** connect with Tools → WiFi Setup, then use Tools → TCP Port Scan to scan 20 common ports on one IPv4 address. A timeout does not prove a port is closed.
 
 Capabilities vary by board, peripherals and implementation. The [KILAZ feature comparison](docs/FEATURE-PARITY-KILAZ.md) describes incomplete and partial features; menu-name matches do not establish parity. Some recent tools, including the iBeacon cloner and IR sweeps, have mock tests but have not been verified on physical hardware. TV sweep codes are candidates and may perform actions other than power.
 

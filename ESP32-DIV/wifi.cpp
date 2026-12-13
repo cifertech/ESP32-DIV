@@ -13,6 +13,7 @@
 #include "Eapol.h"
 #include "RemoteId.h"
 #include "StationTracker.h"
+#include "TcpConnectScan.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
@@ -11084,3 +11085,84 @@ void loop() {
   delay(20);
 }
 } // namespace WifiSetup
+
+// TCP connect scan, adapted from ESP32WifiPhisher. Requires an existing STA
+// connection (Tools -> WiFi Setup); one bounded probe per loop keeps exit usable.
+namespace TcpPortScan {
+static constexpr uint16_t ports[] = {21, 22, 23, 25, 53, 80, 110, 135, 139, 143,
+                                     443, 445, 554, 993, 995, 1433, 1883, 3306, 3389, 8080};
+static IPAddress target;
+static uint8_t index, found, errors;
+static uint16_t openPorts[sizeof(ports) / sizeof(ports[0])];
+static bool scanning, exitArmed;
+
+static void draw(const char* state) {
+  tft.fillScreen(UI_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, UI_BG);
+  tft.setCursor(10, 32); tft.print("TCP Port Scan");
+  tft.setCursor(10, 54); tft.print(target.toString());
+  tft.setCursor(10, 76); tft.print(state);
+  tft.setCursor(10, 98); tft.printf("%u/%u  Open: %u  Err: %u", (unsigned)index,
+      (unsigned)(sizeof(ports) / sizeof(ports[0])), (unsigned)found, (unsigned)errors);
+  tft.setTextFont(1);
+  for (uint8_t i = 0; i < found; ++i) {
+    tft.setCursor(10 + (i / 10) * 105, 122 + (i % 10) * 12);
+    tft.printf("%u", (unsigned)openPorts[i]);
+  }
+  tft.setCursor(10, 250); tft.print("Left: stop / exit");
+  if (featureHasTouchNavBar()) {
+    setTouchNavLabels("Exit", nullptr, nullptr, nullptr, nullptr);
+    redrawTouchButtonBar();
+  }
+}
+
+void setup() {
+  scanning = false; exitArmed = false; index = found = errors = 0;
+  target = IPAddress();
+  if (WiFi.status() != WL_CONNECTED) {
+    draw("Connect using WiFi Setup first");
+    return;
+  }
+  OnScreenKeyboardConfig cfg{};
+  cfg.titleLine1 = "TCP scan target IPv4";
+  cfg.titleLine2 = "Authorized targets only";
+  osKeyboardUseStandardLayout(cfg);
+  cfg.maxLen = 15; cfg.buttonsY = 195;
+  cfg.backLabel = "Back"; cfg.middleLabel = "Del"; cfg.okLabel = "Scan";
+  cfg.requireNonEmpty = true; cfg.emptyErrorMsg = "IPv4 required";
+  OnScreenKeyboardResult entered = showOnScreenKeyboard(cfg, "");
+  if (!entered.accepted) { feature_exit_requested = true; return; }
+  if (!target.fromString(entered.text) || target[0] == 0 || target[0] >= 224) {
+    draw("Invalid unicast IPv4 address");
+    return;
+  }
+  scanning = true;
+  draw("Scanning (20 common ports)");
+  resetTouchNavHeldState();
+}
+
+void loop() {
+  updateStatusBar();
+  if (featureHasTouchNavBar()) maintainTouchNavBar();
+  if (!isButtonPressed(BTN_LEFT)) exitArmed = true;
+  if (exitArmed && isButtonPressed(BTN_LEFT)) {
+    scanning = false;
+    feature_exit_requested = true;
+    return;
+  }
+  if (scanning) {
+    if (WiFi.status() != WL_CONNECTED) {
+      scanning = false; draw("WiFi disconnected"); return;
+    }
+    auto result = tcp_connect_scan::probe(static_cast<uint32_t>(target), ports[index], 250);
+    if (result == tcp_connect_scan::Result::Open) openPorts[found++] = ports[index];
+    if (result == tcp_connect_scan::Result::Error) ++errors;
+    ++index;
+    if (index == sizeof(ports) / sizeof(ports[0])) scanning = false;
+    draw(scanning ? "Scanning (20 common ports)" : "Done; others not confirmed open");
+  }
+  delay(10);
+}
+} // namespace TcpPortScan
