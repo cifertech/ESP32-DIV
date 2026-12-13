@@ -14,9 +14,9 @@
     },
     {
       "name": "PCF8574",
-      "source": "mischianti/PCF8574",
-      "version": "2.3.5",
-      "note": "Renzo Mischianti's library is the one the sketch is written against (constructor PCF8574(addr), pinMode()); Rob Tillaart's library of the same header name has a different API and will not compile (#253)."
+      "source": "xreef/PCF8574_library",
+      "version": "2.4.0",
+      "note": "Renzo Mischianti's library (published under the xreef account) is the one the sketch is written against: PCF8574(addr), pinMode(), begin(addr). Rob Tillaart's library uses the same PCF8574.h header name with a different API and will not compile (#253)."
     },
     {
       "name": "XPT2046_Touchscreen",
@@ -38,8 +38,8 @@
     {
       "name": "ELECHOUSE_CC1101_SRC_DRV",
       "source": "LSatan/SmartRC-CC1101-Driver-Lib",
-      "version": "2.5.7",
-      "note": "Declares a global `bool spi` that clashes with TFT_eSPI's S3 SPI object on core 2.0.17 (#253); see docs/BUILD.md for the one-line patch."
+      "version": "^3.0.2",
+      "note": "3.0.2+ is required. 2.5.x declares a global `bool spi` at line 45 of ELECHOUSE_CC1101_SRC_DRV.cpp, which clashes with TFT_eSPI's SPI object on ESP32-S3 (issue #253). 3.0.x removes that symbol, keeps every method the sketch calls, and still ships <ELECHOUSE_CC1101_SRC_DRV.h> as a wrapper over SmartRC_CC1101.h."
     },
     {
       "name": "arduinoFFT",
@@ -50,7 +50,8 @@
     {
       "name": "IRremote",
       "source": "Arduino-IRremote/Arduino-IRremote",
-      "version": "3.9.0"
+      "version": "2.8.1",
+      "note": "2.x is required: the sketch uses IRrecv and decode_results, both removed in IRremote 3.0. The 2.8.1 tag exists but its library.properties still says version=3.0.0, which is why Library Manager shows 3.x."
     },
     {
       "name": "RF24",

@@ -41,7 +41,8 @@ where practical, but pinning is still the supported path.
 Two libraries publish a `PCF8574.h`. The sketch uses the Mischianti API
 (`PCF8574 pcf(addr)`, `pcf.pinMode(...)`, `pcf.begin(addr)`). Rob Tillaart's
 library has the same header name and a different API, and will not compile.
-Install **PCF8574 by Renzo Mischianti**.
+Install **PCF8574 by Renzo Mischianti**, published from `xreef/PCF8574_library`
+(2.4.0 is the version verified against this sketch).
 
 ### `arduinoFFT` — 1.x and 2.x both work now (#22)
 
@@ -57,6 +58,24 @@ spectra_fft::spectraFftMagnitude(vReal, vImag, samples);
 Force a version with `-DSPECTRA_FFT_V1=1` or `-DSPECTRA_FFT_V2=1`.
 Both paths are covered by `tests/firmware_logic/fft_v1.cpp` and `fft_v2.cpp`
 against mock headers.
+
+### `IRremote` — pin 2.8.1, not 3.x
+
+The sketch uses the IRremote 2.x API:
+
+```cpp
+static IRrecv s_recv(kRecvPin);
+static decode_results s_results;
+if (s_recv.decode(&s_results)) { ... }
+```
+
+`IRrecv` and `decode_results` were removed in IRremote 3.0 — the 3.x tree does
+not even ship `IRrecv.h`, so a 3.x install fails with "IRrecv.h: No such file
+or directory". Install **2.8.1**.
+
+Note that 2.8.1's `library.properties` still reads `version=3.0.0`, so Library
+Manager advertises the 3.x line and will offer to "update" you into a build
+break. Do not accept it; select 2.8.1 explicitly.
 
 ### `NimBLE-Arduino` — 1.x and 2.x both work now (#97)
 
@@ -75,24 +94,32 @@ class ServerCB : public BleServerCallbacks {
 Force 1.x with `-DSPECTRA_NIMBLE_V1=1`. Both paths are covered by
 `tests/firmware_logic/ble_v1.cpp` and `ble_v2.cpp` against mock headers.
 
-### `ELECHOUSE_CC1101_SRC_DRV` — `spi` symbol clash on S3 (#253)
+### `ELECHOUSE_CC1101_SRC_DRV` — use 3.0.2 or newer (#253)
 
-The CC1101 driver declares a global `bool spi`; TFT_eSPI's S3 path declares an
-`SPI` object. On core 2.0.17 these collide:
+Versions 2.5.x declare a global `bool spi` at line 45 of
+`ELECHOUSE_CC1101_SRC_DRV.cpp`. TFT_eSPI's ESP32-S3 path declares an `SPI`
+object, and on core 2.0.17 the two collide:
 
 ```
 multiple definition of `spi'
 ```
 
-The fix is a one-line rename in the library, not in this repo:
+**Install 3.0.2 or newer.** It removes the global, keeps every method this
+sketch calls (`Init`, `setMHZ`, `SetTx`, `SetRx`, `setSidle`, `setSpiPin`,
+`setCCMode`, `setGDO`, `setModulation`, `setPA`, `setRxBW`, `getRssi`,
+`SpiStrobe`, `SpiWriteReg`), and it keeps `<ELECHOUSE_CC1101_SRC_DRV.h>` as a
+wrapper that forwards to `SmartRC_CC1101.h`, so the sketch's include and
+`ELECHOUSE_cc1101` global both still work unchanged.
+
+If you are stuck on 2.5.x, patch that one line instead:
 
 ```cpp
-// ELECHOUSE_CC1101_SRC_DRV.cpp, ~line 45
-bool spi = false;   // ->   bool spiBusActive = false;
+// ELECHOUSE_CC1101_SRC_DRV.cpp, line 45
+bool spi = 0;   // ->   bool spiBusActive = 0;
 ```
 
-…and the matching references in that file. If you have not patched the library,
-comment out the CC1101 module in `subconfig.h` to get a build.
+…and update its references in the same file. Otherwise comment out the CC1101
+module in `subconfig.h` to get a build.
 
 ## Battery reporting on V2
 

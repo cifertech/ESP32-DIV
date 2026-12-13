@@ -59,6 +59,7 @@ run "EEPROM layout (extracted from wifi.cpp)" \
   python3 tests/firmware_logic/eeprom_test.py
 run "SpectraSurvey scheduler + mock sketch" ./tools/SpectraSurvey/run_tests.sh
 run "Python tools" python3 -m unittest tests.test_tools
+run "Dependency manifest vs sketch API" python3 tools/audit_dependencies.py
 run "Dashboard server" python3 -m unittest tests.test_web_server
 run "Device preview (module)" node tests/js/device_preview_test.mjs
 run "Device preview (single file)" node tests/js/single_file_preview_test.mjs
