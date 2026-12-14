@@ -37,6 +37,18 @@ body {
 }
 
 header { text-align: center; max-width: 760px; margin-bottom: 28px; }
+.reboot-button {
+  display: inline-block;
+  margin: 12px 0;
+  padding: 12px 22px;
+  border: 1px solid #80aaff;
+  border-radius: 8px;
+  background: #2456bf;
+  color: #fff;
+  font: 700 15px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.reboot-button:hover, .reboot-button:focus-visible { background: #3975ee; outline: 2px solid white; outline-offset: 2px; }
 
 h1 {
   font-size: 22px;

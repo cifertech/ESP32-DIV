@@ -128,6 +128,7 @@ def build() -> str:
 <body>
 <header>
   <h1>ESP32-DIV device preview</h1>
+  <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
   <p class="sub">Self-contained copy of the browser-only preview. Open this
     file directly from disk &mdash; no server, no network.</p>
   <p class="warn"><strong>Not an emulator.</strong> Does not run ESP32 code,
@@ -150,7 +151,6 @@ def build() -> str:
   <section class="controls" aria-label="Preview controls">
     <h2>Controls</h2>
     <div class="btn-row">
-      <button id="btn-reboot" type="button">Replay boot</button>
       <button id="btn-menu" type="button">Main menu</button>
       <button id="btn-back" type="button">Back</button>
       <button id="btn-next" type="button">Next page</button>

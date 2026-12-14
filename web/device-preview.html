@@ -44,6 +44,18 @@ body {
 }
 
 header { text-align: center; max-width: 760px; margin-bottom: 28px; }
+.reboot-button {
+  display: inline-block;
+  margin: 12px 0;
+  padding: 12px 22px;
+  border: 1px solid #80aaff;
+  border-radius: 8px;
+  background: #2456bf;
+  color: #fff;
+  font: 700 15px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.reboot-button:hover, .reboot-button:focus-visible { background: #3975ee; outline: 2px solid white; outline-offset: 2px; }
 
 h1 {
   font-size: 22px;
@@ -444,6 +456,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 <body>
 <header>
   <h1>ESP32-DIV device preview</h1>
+  <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
   <p class="sub">Self-contained copy of the browser-only preview. Open this
     file directly from disk &mdash; no server, no network.</p>
   <p class="warn"><strong>Not an emulator.</strong> Does not run ESP32 code,
@@ -466,7 +479,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   <section class="controls" aria-label="Preview controls">
     <h2>Controls</h2>
     <div class="btn-row">
-      <button id="btn-reboot" type="button">Replay boot</button>
       <button id="btn-menu" type="button">Main menu</button>
       <button id="btn-back" type="button">Back</button>
       <button id="btn-next" type="button">Next page</button>
