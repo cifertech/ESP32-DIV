@@ -34,6 +34,11 @@ def inline_menu() -> str:
     return source
 
 
+def inline_boot_art() -> str:
+    source = (DEVICE / "boot-art.js").read_text(encoding="utf-8")
+    return source.replace("export const BOOT_ART", "window.SPECTRA_BOOT_ART")
+
+
 def inline_dashboard() -> str:
     """Inline wifi-dashboard.js and expose its factory on the shared global.
 
@@ -80,6 +85,7 @@ def inline_app() -> str:
     source = re.sub(
         r"^import \{[^}]*\} from '\./fox-hunt\.js';\n", "", source, flags=re.M
     )
+    source = re.sub(r"^import \{[^}]*\} from '\./boot-art\.js';\n", "", source, flags=re.M)
     source = source.replace(
         "const dashboard = createWifiDashboard();",
         "const { createWifiDashboard } = window.SPECTRA_WIFI_DASHBOARD;\n"
@@ -92,6 +98,7 @@ def inline_app() -> str:
     )
     source = source.replace(
         "const BOOT_STEPS",
+        "const BOOT_ART = window.SPECTRA_BOOT_ART;\n"
         "const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS } =\n"
         "  window.SPECTRA_PREVIEW_DATA;\n\nconst BOOT_STEPS",
     )
@@ -103,6 +110,7 @@ def inline_app() -> str:
 def build() -> str:
     css = (DEVICE / "device.css").read_text(encoding="utf-8")
     menu = inline_menu()
+    boot_art = inline_boot_art()
     dashboard = inline_dashboard()
     fox = inline_fox_hunt()
     app = inline_app()
@@ -172,6 +180,7 @@ def build() -> str:
 
 <script>
 {menu}
+{boot_art}
 </script>
 <script>
 {dashboard}

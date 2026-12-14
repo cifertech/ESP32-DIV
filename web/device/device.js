@@ -14,6 +14,7 @@ import {
 } from './menu-data.js';
 import { createWifiDashboard } from './wifi-dashboard.js';
 import { createFoxHunt } from './fox-hunt.js';
+import { BOOT_ART } from './boot-art.js';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -62,10 +63,10 @@ function stopDatabaseTimers() {
   stopHuntTimer();
 }
 
+// setup(): 10 bitmap frames, 100 ms each, repeated twice, then 500 ms logo.
 const BOOT_STEPS = [
-  { ms: 700, render: bootLoading },
-  { ms: 900, render: bootLogo },
-  { ms: 500, render: bootVersion },
+  ...Array.from({ length: 20 }, (_, i) => ({ ms: 100, render: () => bootLoading(i % 10) })),
+  { ms: 500, render: bootLogo },
 ];
 
 const GLYPHS = {
@@ -183,27 +184,24 @@ function renderStatusBar() {
 
 /* ── boot ────────────────────────────────────────────────────────── */
 
-function bootLoading() {
+function bootLoading(frame) {
   const wrap = el('div', 'boot-layer');
-  wrap.append(el('div', 'boot-ring'));
+  const image = el('img', 'boot-skull');
+  image.src = BOOT_ART.loading[frame];
+  image.alt = '';
+  wrap.append(image);
   return wrap;
 }
 
 function bootLogo() {
   const wrap = el('div', 'boot-layer');
-  const logo = el('div', 'boot-glow', '\u25c8');
-  wrap.append(logo, el('div', 'boot-title', 'ESP32-DIV'));
-  return wrap;
-}
-
-function bootVersion() {
-  const wrap = el('div', 'boot-layer');
-  wrap.append(
-    el('div', 'boot-glow', '\u25c8'),
+  const image = el('img', 'boot-logo');
+  image.src = BOOT_ART.logo;
+  image.alt = '';
+  wrap.append(image,
     el('div', 'boot-title', 'ESP32-DIV'),
     el('div', 'boot-sub', 'by CiferTech'),
-    el('div', 'boot-ver', 'preview \u00b7 not firmware'),
-  );
+    el('div', 'boot-ver', BOOT_ART.version));
   return wrap;
 }
 

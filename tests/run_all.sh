@@ -89,6 +89,8 @@ run "Device preview (module)" node tests/js/device_preview_test.mjs
 run "Device preview (single file)" node tests/js/single_file_preview_test.mjs
 run "Firmware source resolution" node tests/js/firmware_source_test.mjs
 run "Degraded page (no build.json)" node tests/js/degraded_page_test.mjs
+run "V2 boot animation preview" node tests/js/boot_animation_test.mjs
+run "Generated boot artwork matches firmware" python3 web/generate-boot-art.py --check
 run "Preview artwork matches firmware" node tests/js/preview_artwork_test.mjs
 run "Navy theme palette" node tests/js/theme_test.mjs
 run "Live WiFi dashboard" node tests/js/wifi_dashboard_test.mjs
