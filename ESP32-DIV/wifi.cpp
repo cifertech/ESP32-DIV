@@ -10719,6 +10719,10 @@ namespace WifiSurvey {
 static wifi_survey::Snapshot snapshot;
 static bool detectTwins, scanned, failed;
 static size_t selected;
+static bool verified = false;
+static uint8_t verifiedBssids = 0;
+static int8_t verifiedStrongestRssi = -127;
+static bool verifyFailed = false;
 static void draw(const char* message) {
   featureClearContent(TFT_BLACK);
   drawStatusBar(readBatteryVoltage(), true);
@@ -10738,7 +10742,12 @@ static void draw(const char* message) {
     }
     tft.setCursor(8, 156); tft.print("Shared SSIDs can be normal.");
     tft.setCursor(8, 170); tft.print("Not proof of an attack.");
-    if (snapshot.total > snapshot.count) { tft.setCursor(8, 184); tft.print("First 64 APs compared only"); }
+    if (verified) {
+      tft.setCursor(8, 190); tft.setTextColor(verifyFailed ? UI_WARN : UI_OK, TFT_BLACK);
+      if (verifyFailed) tft.print("Targeted scan failed");
+      else tft.printf("Active scan: %u BSSID(s), strongest %d dBm", verifiedBssids, verifiedStrongestRssi);
+    }
+    if (snapshot.total > snapshot.count) { tft.setCursor(8, 207); tft.print("First 64 APs compared only"); }
   } else if (scanned && !failed) {
     unsigned maxCount = 1;
     for (unsigned i=0; i<14; ++i) if (snapshot.channels[i] > maxCount) maxCount = snapshot.channels[i];
@@ -10750,11 +10759,12 @@ static void draw(const char* message) {
     }
     tft.setCursor(8, 207); tft.printf("APs: %u (not airtime)", (unsigned)snapshot.total);
   }
-  setTouchNavLabels("Scan", detectTwins ? "Next" : nullptr, "Exit", nullptr, nullptr);
+  setTouchNavLabels("Scan", detectTwins ? "Next" : nullptr, "Exit", nullptr, detectTwins ? "Verify" : nullptr);
   redrawTouchButtonBar();
 }
 static void scan() {
   snapshot = wifi_survey::Snapshot{}; selected = 0; scanned = false; failed = false;
+  verified = false; verifyFailed = false; verifiedBssids = 0; verifiedStrongestRssi = -127;
   draw("Scanning; please wait...");
   WiFi.mode(WIFI_STA); WiFi.disconnect(true, true); delay(40); WiFi.scanDelete();
   const int n = WiFi.scanNetworks(false, true, false, wifiStaScanMsPerChannel());
@@ -10766,8 +10776,65 @@ static void scan() {
   WiFi.scanDelete(); scanned = true;
   draw(failed ? "Scan failed; try again" : "Scan complete");
 }
+static void verifySelectedSsid() {
+  const size_t matches = snapshot.duplicateCount();
+  if (!detectTwins || !scanned || failed || !matches) return;
+  const size_t apIndex = snapshot.duplicateAt(selected);
+  if (apIndex >= snapshot.count) return;
+  const wifi_survey::Ap& target = snapshot.aps[apIndex];
+  verified = true; verifyFailed = false; verifiedBssids = 0; verifiedStrongestRssi = -127;
+  draw("Actively probing selected SSID...");
+
+  WiFi.scanDelete();
+  wifi_scan_config_t config = {};
+  config.ssid = reinterpret_cast<uint8_t*>(const_cast<char*>(target.ssid));
+  config.channel = target.channel;
+  config.show_hidden = true;
+  config.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+  config.scan_time.active.min = 100;
+  config.scan_time.active.max = 300;
+  if (esp_wifi_scan_start(&config, true) != ESP_OK) {
+    verifyFailed = true;
+    draw("Targeted scan failed");
+    return;
+  }
+  uint16_t count = 0;
+  if (esp_wifi_scan_get_ap_num(&count) != ESP_OK) {
+    verifyFailed = true;
+    draw("Could not read scan results");
+    return;
+  }
+  const uint16_t capacity = min(count, (uint16_t)32);
+  wifi_ap_record_t* records = capacity ? static_cast<wifi_ap_record_t*>(calloc(capacity, sizeof(wifi_ap_record_t))) : nullptr;
+  if (capacity && !records) {
+    verifyFailed = true;
+    draw("Not enough memory for results");
+    return;
+  }
+  uint16_t readCount = capacity;
+  const esp_err_t readResult = capacity ? esp_wifi_scan_get_ap_records(&readCount, records) : ESP_OK;
+  if (readResult != ESP_OK) {
+    free(records);
+    verifyFailed = true;
+    draw("Could not read scan results");
+    return;
+  }
+  for (uint16_t i = 0; i < readCount; ++i) {
+    if (strncmp(reinterpret_cast<const char*>(records[i].ssid), target.ssid, sizeof(records[i].ssid)) != 0) continue;
+    bool seen = false;
+    for (uint16_t j = 0; j < i; ++j) {
+      if (strncmp(reinterpret_cast<const char*>(records[j].ssid), target.ssid, sizeof(records[j].ssid)) == 0 &&
+          memcmp(records[j].bssid, records[i].bssid, sizeof(records[i].bssid)) == 0) { seen = true; break; }
+    }
+    if (!seen && verifiedBssids < UINT8_MAX) ++verifiedBssids;
+    if (records[i].rssi > verifiedStrongestRssi) verifiedStrongestRssi = records[i].rssi;
+  }
+  free(records);
+  draw("Active scan complete; heuristic only");
+}
 void setup(bool twins) {
   detectTwins = twins; scanned = false; failed = false; selected = 0;
+  verified = false; verifyFailed = false; verifiedBssids = 0; verifiedStrongestRssi = -127;
   snapshot = wifi_survey::Snapshot{};
   pauseBackgroundRadioTasks(); setTouchButtonInputEnabled(true);
   draw("Press Scan");
@@ -10777,8 +10844,9 @@ void loop() {
   if (isButtonPressedEdge(BTN_LEFT)) scan();
   if (detectTwins && isButtonPressedEdge(BTN_DOWN)) {
     const size_t n = snapshot.duplicateCount();
-    if (n) { selected = (selected+1)%n; draw("Same SSID, different BSSID"); }
+    if (n) { selected = (selected+1)%n; verified = false; draw("Same SSID, different BSSID"); }
   }
+  if (detectTwins && isButtonPressedEdge(BTN_RIGHT)) verifySelectedSsid();
   delay(20);
 }
 void exit() { WiFi.scanDelete(); WiFi.disconnect(true, true); }

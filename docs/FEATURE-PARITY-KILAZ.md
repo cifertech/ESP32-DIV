@@ -37,7 +37,7 @@ suggests. These are not gaps:
 
 | KILAZ name | This firmware |
 |---|---|
-| Evil Twin Detect | Dedicated WiFi page 2 screen scans and cycles through APs sharing an SSID with different BSSIDs. Compares at most 64 APs, skips hidden names, and flags when truncated. This is a heuristic: legitimate mesh networks can match and spoofed BSSIDs are possible. |
+| Evil Twin Detect | Dedicated WiFi page 2 screen scans and cycles through APs sharing an SSID with different BSSIDs. **Verify** runs a targeted active scan for the selected SSID on its channel and reports the number of distinct responding BSSIDs (bounded to 32 records). The initial comparison includes at most 64 APs and skips hidden names. This remains a heuristic: legitimate mesh networks can match, scan results can be incomplete, and BSSIDs can be spoofed. It does not deauthenticate or disrupt clients. |
 | Deauth Detector | **Deauth Detector** (full feature, counts per network) |
 | Probe Sniffer | Passive probe capture inside **Packet Monitor**, which additionally writes PCAP |
 | WiFi Geiger | **Fox Hunt** — same job, plus trend direction and history |

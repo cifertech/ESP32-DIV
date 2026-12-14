@@ -18,9 +18,13 @@ prefix=r'''
 #include "WifiSurvey.h"
 #define TFT_BLACK 0
 #define UI_TEXT 1
+#define UI_WARN 2
+#define UI_OK 3
 #define TL_DATUM 0
 #define BTN_LEFT 1
 #define BTN_DOWN 2
+#define BTN_RIGHT 3
+#define min(a,b) ((a)<(b)?(a):(b))
 #define WIFI_STA 1
 struct String { std::string s; const char* c_str()const{return s.c_str();} };
 struct Display { void setTextDatum(int){} void setTextSize(int){} void setTextFont(int){} void setTextColor(int,int){} void setCursor(int,int){} void print(const char*){} void printf(const char*,...){} void fillRect(int,int,int,int,int){} } tft;
@@ -28,9 +32,17 @@ void featureClearContent(int){} void drawStatusBar(float,bool){} float readBatte
 void setTouchNavLabels(const char*,const char*,const char*,const char*,const char*){} void redrawTouchButtonBar(){} void delay(int){}
 void pauseBackgroundRadioTasks(){} void setTouchButtonInputEnabled(bool){} void updateStatusBar(){} void maintainTouchNavBar(){}
 int button=0; bool isButtonPressedEdge(int b){if(button==b){button=0;return true;}return false;}
-uint32_t wifiStaScanMsPerChannel(){return 120;}
 struct Entry { const char* ssid; uint8_t mac[6]; int rssi; int channel; };
 struct Radio { std::vector<Entry> entries; bool fail=false; int deletes=0, disconnects=0; void mode(int){} void disconnect(bool,bool){++disconnects;} void scanDelete(){++deletes;} int scanNetworks(bool async,bool hidden,bool passive,uint32_t dwell){assert(!async && hidden && !passive && dwell==120);return fail ? -2 : int(entries.size());} String SSID(int i){return {entries.at(i).ssid};} uint8_t* BSSID(int i){return entries.at(i).mac;} int RSSI(int i){return entries.at(i).rssi;} int channel(int i){return entries.at(i).channel;} } WiFi;
+typedef int esp_err_t; static constexpr esp_err_t ESP_OK=0, ESP_FAIL=-1;
+static constexpr int WIFI_SCAN_TYPE_ACTIVE=0;
+struct wifi_scan_config_t { uint8_t* ssid; uint8_t channel; bool show_hidden; int scan_type; struct { struct {int min,max;} active; } scan_time; };
+struct wifi_ap_record_t { uint8_t ssid[33]; uint8_t bssid[6]; int8_t rssi; };
+static wifi_ap_record_t targeted[4]; static uint16_t targetedCount=0; static bool targetScanFail=false;
+static esp_err_t esp_wifi_scan_start(wifi_scan_config_t* c,bool block){assert(c->ssid && c->channel==1 && block && c->scan_type==WIFI_SCAN_TYPE_ACTIVE && c->scan_time.active.min==100 && c->scan_time.active.max==300);return targetScanFail?ESP_FAIL:ESP_OK;}
+static esp_err_t esp_wifi_scan_get_ap_num(uint16_t* n){*n=targetedCount;return ESP_OK;}
+static esp_err_t esp_wifi_scan_get_ap_records(uint16_t* n,wifi_ap_record_t* out){for(int i=0;i<*n;i++)out[i]=targeted[i];return ESP_OK;}
+static uint32_t wifiStaScanMsPerChannel(){return 120;}
 '''
 suffix=r'''
 int main(){
@@ -47,6 +59,13 @@ int main(){
  assert(WifiSurvey::scanned && !WifiSurvey::failed && WifiSurvey::snapshot.duplicateCount()==2);
  button=BTN_DOWN; WifiSurvey::loop(); assert(WifiSurvey::selected==1);
  button=BTN_DOWN; WifiSurvey::loop(); assert(WifiSurvey::selected==0);
+ strcpy((char*)targeted[0].ssid,"A"); memcpy(targeted[0].bssid,a,6); targeted[0].rssi=-42;
+ strcpy((char*)targeted[1].ssid,"A"); memcpy(targeted[1].bssid,b,6); targeted[1].rssi=-63;
+ strcpy((char*)targeted[2].ssid,"Other"); memcpy(targeted[2].bssid,a,6); targeted[2].rssi=-20; targetedCount=3;
+ button=BTN_RIGHT; WifiSurvey::loop(); assert(WifiSurvey::verified && !WifiSurvey::verifyFailed);
+ assert(WifiSurvey::verifiedBssids==2 && WifiSurvey::verifiedStrongestRssi==-42);
+ targetScanFail=true; button=BTN_RIGHT; WifiSurvey::loop(); assert(WifiSurvey::verifyFailed);
+ targetScanFail=false;
  WifiSurvey::setup(false); button=BTN_LEFT; WifiSurvey::loop(); assert(WifiSurvey::snapshot.channels[13]==1);
  WiFi.fail=true; button=BTN_LEFT; WifiSurvey::loop(); assert(WifiSurvey::failed && WifiSurvey::snapshot.count==0);
  int before=WiFi.disconnects; WifiSurvey::exit(); assert(WiFi.disconnects==before+1);
