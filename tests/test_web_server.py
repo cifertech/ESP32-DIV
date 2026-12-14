@@ -14,6 +14,7 @@ import json
 import sys
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -111,6 +112,12 @@ class ServerTests(unittest.TestCase):
     def test_rejects_non_json(self):
         status, _ = self._post("/api/simulate", None, raw_body=b"hello")
         self.assertEqual(status, 400)
+
+    def test_internal_error_does_not_leak_details(self):
+        with mock.patch.object(web_server, "run_simulation", side_effect=RuntimeError("sensitive internal detail")):
+            status, body = self._post("/api/simulate", {"goal": "x"})
+        self.assertEqual(status, 500)
+        self.assertEqual(body["error"], "simulation failed")
 
     def test_unknown_post_endpoint(self):
         status, _ = self._post("/api/other", {"x": 1})

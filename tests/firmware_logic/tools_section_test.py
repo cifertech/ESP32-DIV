@@ -69,7 +69,7 @@ struct Display {
 } tft;
 struct OnScreenKeyboardConfig {
  const char *titleLine1, *titleLine2; uint8_t maxLen; int buttonsY;
- const char *backLabel,*middleLabel,*okLabel; bool requireNonEmpty; const char* emptyErrorMsg;
+ const char *backLabel,*middleLabel,*okLabel; bool maskInput, requireNonEmpty; const char* emptyErrorMsg;
 };
 struct OnScreenKeyboardResult { String text; bool accepted; bool cancelled; };
 std::vector<OnScreenKeyboardResult> prompts;

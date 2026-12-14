@@ -82,11 +82,25 @@ check(
   WIFI_PAGES.flat().includes('Fox Hunt'),
   'Fox Hunt is reachable from the WiFi submenu',
 );
-check(BLUETOOTH_PAGES[0].length === 8 && BLUETOOTH_PAGES[1].length === 1, 'BT pages 8+1');
+check(BLUETOOTH_PAGES[0].length === 8 && BLUETOOTH_PAGES[1].length === 2, 'BT pages 8+2');
 check(SUBMENUS['2.4GHz'].length === 7, '2.4GHz submenu length');
 check(SUBMENUS.More.length === 4, 'More submenu length');
 check(SUBMENUS['RFID/NFC'].length === 9, 'RFID submenu length');
 check(!('RFID' in SUBMENUS), 'no stray RFID key');
+
+const firmwareItems = (name) => {
+  const match = sketch.match(new RegExp(String.raw`const char \*${name}\[[^\]]+\]\s*=\s*\{([\s\S]*?)\};`));
+  if (!match) return null;
+  return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+};
+for (const [firmware, actual] of [
+  ['wifi_page0_items', WIFI_PAGES[0]], ['wifi_page1_items', WIFI_PAGES[1]],
+  ['bluetooth_page0_items', BLUETOOTH_PAGES[0]], ['bluetooth_page1_items', BLUETOOTH_PAGES[1]],
+  ['tools_submenu_items', SUBMENUS.Tools], ['ir_submenu_items', SUBMENUS['IR Remote']],
+]) {
+  const expected = firmwareItems(firmware);
+  check(expected !== null && JSON.stringify(expected) === JSON.stringify(actual), `${firmware} matches sketch`);
+}
 
 const screenLayer = byId('screen-layer');
 check(screenLayer.children.length > 0 || true, 'boot render produced content');
@@ -112,6 +126,26 @@ press('Enter');
 press('Escape');
 press('Tab');
 check(true, 'keyboard navigation does not throw');
+
+byId('btn-menu').click();
+press('ArrowDown'); press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('IR Remote'), 'More opens IR submenu entry');
+press('Enter');
+check(screenLayer.textContent.includes('IR Brute Force'), 'IR submenu opens with current entries');
+press('Enter');
+check(screenLayer.textContent.includes('Feature screen not simulated.'), 'feature is labelled not simulated');
+press('Escape');
+check(screenLayer.textContent.includes('IR Brute Force'), 'back from feature returns to IR submenu');
+press('Escape');
+check(screenLayer.textContent.includes('RFID/NFC'), 'back from nested menu returns to More');
+byId('btn-menu').click();
+for (let i = 0; i < 6; i++) press('ArrowDown');
+press('Enter');
+check(screenLayer.textContent.includes('TCP Port Scan'), 'Tools menu includes TCP Port Scan');
+press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('Web OTA disabled for security'), 'update screen shows security state');
+press('Escape');
+check(screenLayer.textContent.includes('Device Info'), 'feature back restores Tools');
 
 console.log(`${checks} checks, ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

@@ -37,6 +37,18 @@ body {
 }
 
 header { text-align: center; max-width: 760px; margin-bottom: 28px; }
+.reboot-button {
+  display: inline-block;
+  margin: 12px 0;
+  padding: 12px 22px;
+  border: 1px solid #80aaff;
+  border-radius: 8px;
+  background: #2456bf;
+  color: #fff;
+  font: 700 15px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.reboot-button:hover, .reboot-button:focus-visible { background: #3975ee; outline: 2px solid white; outline-offset: 2px; }
 
 h1 {
   font-size: 22px;
@@ -187,44 +199,14 @@ h1 {
 }
 
 /* ── Boot ─────────────────────────────────────────────────────── */
-.boot-layer {
-  position: absolute; inset: 0;
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  background: #000;
-  gap: 10px;
-}
-
-.boot-ring {
-  width: 44px; height: 44px;
-  border-radius: 50%;
-  border: 3px solid #2a3039;
-  border-top-color: var(--accent);
-  animation: spin 0.85s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.boot-glow {
-  width: 108px; height: 108px;
-  border-radius: 50%;
-  border: 2px solid #cfd6e2;
-  display: grid; place-items: center;
-  color: #eef2f8;
-  font-size: 26px;
-  letter-spacing: 0.08em;
-  animation: logoIn 0.5s ease-out;
-  box-shadow: 0 0 34px rgba(255,255,255,0.12), inset 0 0 22px rgba(255,255,255,0.06);
-}
-
-@keyframes logoIn {
-  from { opacity: 0; transform: scale(0.9); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-.boot-title { font-size: 14px; letter-spacing: 0.22em; color: #dfe6ef; }
-.boot-sub { font-size: 9px; color: #8b95a7; letter-spacing: 0.14em; }
-.boot-ver { font-size: 8px; color: #6f7a8c; }
+/* Positions mirror the 240 x 320 display in utils.cpp. */
+.boot-layer { position: absolute; inset: 0; background: #000; color: #fff; }
+.boot-skull { position: absolute; left: 29.167%; top: 31.25%; width: 41.667%; height: 37.5%; image-rendering: pixelated; }
+.boot-logo { position: absolute; left: 18.75%; top: 20.3125%; width: 62.5%; height: 46.875%; image-rendering: pixelated; }
+.boot-title, .boot-sub, .boot-ver { position: absolute; white-space: nowrap; line-height: 1; }
+.boot-title { top: 70.3125%; left: 28.57%; font-size: 14px; }
+.boot-sub { top: 76.5625%; left: 28.57%; font-size: 8px; }
+.boot-ver { top: 92.1875%; left: 40%; font-size: 8px; }
 
 /* ── Menu grid ────────────────────────────────────────────────── */
 .menu-grid {

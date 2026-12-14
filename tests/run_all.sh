@@ -28,6 +28,9 @@ run "IR macro sequencer (mock SD)" python3 tests/firmware_logic/ir_macro_test.py
 run "TV-B-Gone sweep (mock IR)" python3 tests/firmware_logic/tv_power_test.py
 run "IR brute force (mock IR)" python3 tests/firmware_logic/ir_brute_test.py
 run "Beacon Cloner (mock BLE)" python3 tests/firmware_logic/beacon_cloner_test.py
+run "Security guards" python3 tests/firmware_logic/security_guards_test.py
+run "TCP scanner screen (mock Wi-Fi)" python3 tests/firmware_logic/tcp_scan_screen_test.py
+run "TCP connect scanner" ./tests/run_tcp_connect.sh
 run "Open Drone ID beacon decoder" ./tests/run_remoteid.sh
 run "Test build sites agree (sanitizer drift)" python3 tools/check_test_build_sites.py
 run "Fox Hunt screen type-checks (compile gate)" ./tests/run_foxhunt_screen.sh
@@ -86,6 +89,9 @@ run "Device preview (module)" node tests/js/device_preview_test.mjs
 run "Device preview (single file)" node tests/js/single_file_preview_test.mjs
 run "Firmware source resolution" node tests/js/firmware_source_test.mjs
 run "Degraded page (no build.json)" node tests/js/degraded_page_test.mjs
+run "Boot artwork pixel comparison" python3 tests/firmware_logic/boot_art_test.py
+run "V2 boot animation preview" node tests/js/boot_animation_test.mjs
+run "Generated boot artwork matches firmware" python3 web/generate-boot-art.py --check
 run "Preview artwork matches firmware" node tests/js/preview_artwork_test.mjs
 run "Navy theme palette" node tests/js/theme_test.mjs
 run "Live WiFi dashboard" node tests/js/wifi_dashboard_test.mjs

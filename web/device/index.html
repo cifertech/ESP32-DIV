@@ -4,17 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ESP32-DIV device preview (approximation)</title>
-<link rel="stylesheet" href="device.css">
+<link rel="stylesheet" href="device.css?v=original-skull-2">
 </head>
 <body>
 <header>
   <h1>ESP32-DIV device preview</h1>
+  <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
   <p class="sub">A browser-only preview of the V2 boot animation, menu, and a live
-    WiFi dashboard. Menu structure and artwork come from the firmware itself.</p>
+    WiFi dashboard. Menu labels mirror the current firmware; layout and timing are approximations.</p>
   <p class="warn"><strong>Not an emulator.</strong> This page does not run ESP32 code,
     use any hardware, or transmit radio signals. The WiFi dashboard is a
     <em>simulation</em>: its counters come from a deterministic script, not from a
     radio. No firmware has been validated on hardware.</p>
+  <p class="sub">Original skull build • v2 — boot artwork from CiferTech firmware.</p>
 </header>
 
 <main class="stage">
@@ -31,7 +33,6 @@
   <section class="controls" aria-label="Preview controls">
     <h2>Controls</h2>
     <div class="btn-row">
-      <button id="btn-reboot" type="button">Replay boot</button>
       <button id="btn-menu" type="button">Main menu</button>
       <button id="btn-back" type="button">Back</button>
       <button id="btn-next" type="button">Next page</button>
@@ -59,6 +60,7 @@
       <em>Karma Attack</em>, then press <em>Start</em>. The stat cards, signal
       bars and activity log update while it runs.
     </p>
+    <p class="hint">Explore <strong>More → IR Remote</strong> or <strong>Tools</strong> for the latest menus. Unimplemented preview screens are clearly marked.</p>
     <p class="hint">
       Or use the keyboard: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move,
       <kbd>Enter</kbd> to select, <kbd>Esc</kbd> to go back,
@@ -72,6 +74,6 @@
 <div id="live-region" aria-live="polite" class="visually-hidden"
      style="position:absolute;left:-9999px;top:-9999px;"></div>
 
-<script type="module" src="device.js"></script>
+<script type="module" src="device.js?v=original-skull-2"></script>
 </body>
 </html>

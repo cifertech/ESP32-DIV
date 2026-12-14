@@ -13,6 +13,7 @@
 #include "Eapol.h"
 #include "RemoteId.h"
 #include "StationTracker.h"
+#include "TcpConnectScan.h"
 #include "icon.h"
 #include "shared.h"
 #include "utils.h"
@@ -7856,6 +7857,7 @@ static void scanAccessPoints() {
 
 static bool promptPassword(String& outPass) {
   OnScreenKeyboardConfig cfg;
+  cfg.maskInput = true;
   cfg.titleLine1 = "[!] WiFi password";
   cfg.titleLine2 = "Required to join AP for ARP scan";
   osKeyboardUseStandardLayout(cfg);
@@ -9561,8 +9563,6 @@ namespace FirmwareUpdate {
 
 #define FIRMWARE_FILE "/firmware.bin"
 
-const char* host = "esp32";
-
 #define SCREEN_WIDTH 240
 #define SCREEN_HEIGHT 320
 
@@ -9591,8 +9591,6 @@ const char* host = "esp32";
 
 #define PASSWORD_MAX_LENGTH 32
 
-WebServer server(80);
-
 char selectedSSID[32] = "";
 char wifiPassword[PASSWORD_MAX_LENGTH + 1] = "";
 
@@ -9613,243 +9611,6 @@ void drawNetworkList(int, int, NetworkInfo*, int);
 bool selectWiFiNetwork();
 bool enterWiFiPassword();
 void performWebOTAUpdate();
-
-const char* loginIndex = R"(
-<!DOCTYPE html>
-<html lang='en'>
-<head>
-    <meta charset='UTF-8'>
-    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
-    <title>ESP32 Login Page</title>
-    <style>
-        body {
-            background-color: #1A1A1A;
-            color: #E0E0E0;
-            font-family: Arial, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            margin: 0;
-        }
-        .container {
-            background-color: #2A2A2A;
-            padding: 2rem;
-            border-radius: 10px;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
-            width: 100%;
-            max-width: 400px;
-            text-align: center;
-        }
-        h2 {
-            margin-bottom: 1.5rem;
-            font-size: 1.8rem;
-            color: #FFFFFF;
-        }
-        .form-group {
-            margin-bottom: 1.5rem;
-            text-align: left;
-        }
-        label {
-            display: block;
-            margin-bottom: 0.5rem;
-            font-size: 1rem;
-            color: #E0E0E0;
-        }
-        input[type='text'],
-        input[type='password'] {
-            width: 100%;
-            padding: 0.8rem;
-            border: 1px solid #4A4A4A;
-            border-radius: 5px;
-            background-color: #3A3A3A;
-            color: #E0E0E0;
-            font-size: 1rem;
-            box-sizing: border-box;
-        }
-        input[type='submit'] {
-            width: 100%;
-            padding: 0.8rem;
-            border: none;
-            border-radius: 5px;
-            background-color: #FFE221;
-            color: #1A1A1A;
-            font-size: 1rem;
-            cursor: pointer;
-            transition: background-color 0.3s;
-        }
-        input[type='submit']:hover {
-            background-color: #FFF14A;
-        }
-    </style>
-</head>
-<body>
-    <div class='container'>
-        <h2>ESP32 Login Page</h2>
-        <form name='loginForm'>
-            <div class='form-group'>
-                <label for='userid'>Username:</label>
-                <input type='text' name='userid' id='userid'>
-            </div>
-            <div class='form-group'>
-                <label for='pwd'>Password:</label>
-                <input type='password' name='pwd' id='pwd'>
-            </div>
-            <input type='submit' onclick='check(this.form); return false;' value='Login'>
-        </form>
-    </div>
-    <script>
-        function check(form) {
-            if (form.userid.value == 'admin' && form.pwd.value == 'admin') {
-                window.open('/serverIndex');
-            } else {
-                alert('Error Password or Username');
-            }
-        }
-    </script>
-</body>
-</html>
-)";
-
-const char* serverIndex = R"(
-<!DOCTYPE html>
-<html lang='en'>
-<head>
-    <meta charset='UTF-8'>
-    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
-    <title>ESP32 Firmware Update</title>
-    <script src='https://ajax.googleapis.com/ajax/libs/jquery/3.2.1/jquery.min.js'></script>
-    <style>
-        body {
-            background-color: #1A1A1A;
-            color: #E0E0E0;
-            font-family: Arial, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            margin: 0;
-        }
-        .container {
-            background-color: #2A2A2A;
-            padding: 2rem;
-            border-radius: 10px;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
-            width: 100%;
-            max-width: 400px;
-            text-align: center;
-        }
-        h2 {
-            margin-bottom: 1.5rem;
-            font-size: 1.8rem;
-            color: #FFFFFF;
-        }
-        .form-group {
-            margin-bottom: 1.5rem;
-        }
-        input[type='file'] {
-            width: 100%;
-            padding: 0.8rem;
-            border: 1px solid #4A4A4A;
-            border-radius: 5px;
-            background-color: #3A3A3A;
-            color: #E0E0E0;
-            font-size: 1rem;
-            box-sizing: border-box;
-            cursor: pointer;
-        }
-        input[type='file']::-webkit-file-upload-button {
-            background-color: #4A4A4A;
-            color: #E0E0E0;
-            border: none;
-            padding: 0.5rem 1rem;
-            border-radius: 5px;
-            cursor: pointer;
-            transition: background-color 0.3s;
-        }
-        input[type='file']::-webkit-file-upload-button:hover {
-            background-color: #5A5A5A;
-        }
-        input[type='submit'] {
-            width: 100%;
-            padding: 0.8rem;
-            border: none;
-            border-radius: 5px;
-            background-color: #FFE221;
-            color: #1A1A1A;
-            font-size: 1rem;
-            cursor: pointer;
-            transition: background-color 0.3s;
-        }
-        input[type='submit']:hover {
-            background-color: #FFF14A;
-        }
-        #progress-container {
-            margin-top: 1rem;
-            width: 100%;
-            background-color: #3A3A3A;
-            border-radius: 5px;
-            overflow: hidden;
-        }
-        #prg {
-            width: 0%;
-            height: 20px;
-            background-color: #FFE221;
-            text-align: center;
-            line-height: 20px;
-            color: #1A1A1A;
-            border-radius: 5px;
-            transition: width 0.3s ease-in-out;
-        }
-    </style>
-</head>
-<body>
-    <div class='container'>
-        <h2>Firmware Update</h2>
-        <form method='POST' action='#' enctype='multipart/form-data' id='upload_form'>
-            <div class='form-group'>
-                <input type='file' name='update'>
-            </div>
-            <input type='submit' value='Update'>
-        </form>
-        <div id='progress-container'>
-            <div id='prg'>progress: 0%</div>
-        </div>
-    </div>
-    <script>
-        $('form').submit(function(e) {
-            e.preventDefault();
-            var form = $('#upload_form')[0];
-            var data = new FormData(form);
-            $.ajax({
-                url: '/update',
-                type: 'POST',
-                data: data,
-                contentType: false,
-                processData: false,
-                xhr: function() {
-                    var xhr = new window.XMLHttpRequest();
-                    xhr.upload.addEventListener('progress', function(evt) {
-                        if (evt.lengthComputable) {
-                            var per = evt.loaded / evt.total;
-                            var percent = Math.round(per * 100);
-                            $('#prg').css('width', percent + '%').text('progress: ' + percent + '%');
-                        }
-                    }, false);
-                    return xhr;
-                },
-                success: function(d, s) {
-                    console.log('success!');
-                },
-                error: function(a, b, c) {
-                    console.log('error:', c);
-                }
-            });
-        });
-    </script>
-</body>
-</html>
-)";
 
 static bool uiDrawn = false;
 static FeatureUI::Button s_fwFooter[4];
@@ -10664,6 +10425,7 @@ bool enterWiFiPassword() {
   wifiPassword[0] = '\0';
 
   OnScreenKeyboardConfig cfg;
+  cfg.maskInput = true;
   cfg.titleLine1      = "[!] Enter the Wi-Fi password for the";
   cfg.titleLine2      = "selected network. ^ caps, # sym";
   osKeyboardUseStandardLayout(cfg);
@@ -10695,233 +10457,16 @@ bool enterWiFiPassword() {
   return true;
 }
 
+// Disabled: the old web endpoint accepted unsigned firmware without
+// server-side authentication. Use a trusted USB or physical SD update instead.
 void performWebOTAUpdate() {
-  uiDrawn = false;
-  static size_t totalUploaded = 0;
-  bool inUpdate = false;
-
-  if (!selectWiFiNetwork()) {
-    drawMenu();
-    return;
-  }
-
-  if (!enterWiFiPassword()) {
-    drawMenu();
-    return;
-  }
-
-  updateStatusBar();
-  runUI();
-  const int bodyBottom = fwContentBottom();
-  tft.fillRect(0, 37, 240, bodyBottom - 37, TFT_BLACK);
-  tft.setCursor(10, 10 + yshift);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.fillRect(0, 37, 240, fwContentBottom() - 37, TFT_BLACK);
+  tft.setTextColor(UI_WARN, TFT_BLACK);
   tft.setTextSize(1);
-  tft.println("Starting Web OTA...");
+  tft.setCursor(10, 55); tft.println("Web OTA disabled");
+  tft.setCursor(10, 75); tft.println("Use trusted USB or SD image");
   drawTabBar("", false, "", false, "Back", false);
-
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setCursor(10, 30 + yshift);
-  tft.println("Connecting Wi-Fi");
-  fwEnsureToolbar();
-  WiFi.begin(selectedSSID, wifiPassword);
-  int attempts = 0;
-  uint32_t lastConnectPollMs = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 20) {
-    const uint32_t now = millis();
-    if ((uint32_t)(now - lastConnectPollMs) >= 50u) {
-      lastConnectPollMs = now;
-      if (featureHasTouchNavBar()) {
-        maintainTouchNavBar();
-      }
-      if (feature_exit_requested) {
-        WiFi.disconnect();
-        return;
-      }
-      if (fwActionPressed("Back")) {
-        WiFi.disconnect();
-        drawMenu();
-        return;
-      }
-      int x, y;
-      if (readTouchXY(x, y) && fwActionPressed("Back", x, y, true)) {
-        WiFi.disconnect();
-        drawMenu();
-        return;
-      }
-    }
-    delay(500);
-    attempts++;
-  }
-  if (WiFi.status() != WL_CONNECTED) {
-    tft.setTextColor(UI_WARN, TFT_BLACK);
-    tft.setCursor(10, 40 + yshift);
-    tft.println("X Wi-Fi failed!");
-    tft.setCursor(10, 50 + yshift);
-    tft.println("Touch to retry or Back");
-    drawTabBar("", false, "", false, "Back", false);
-    fwRestoreNavChrome();
-    int x, y;
-    if (waitForTouchXY(x, y)) {
-      WiFi.disconnect();
-      drawMenu();
-      return;
-    }
-    performWebOTAUpdate();
-    return;
-  }
-  tft.setTextColor(TFT_GREEN, TFT_BLACK);
-  tft.setCursor(10, 40 + yshift);
-  tft.println("Wi-Fi OK");
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setCursor(10, 50 + yshift);
-  tft.print("IP: ");
-  tft.println(WiFi.localIP());
-  tft.setCursor(10, 70 + yshift);
-  tft.println("URL: http://esp32.local");
-  tft.setCursor(10, 80 + yshift);
-  tft.println("User: admin");
-  tft.setCursor(10, 90 + yshift);
-  tft.println("Pass: admin");
-
-  if (!MDNS.begin(host)) {
-    tft.setTextColor(UI_WARN, TFT_BLACK);
-    tft.setCursor(10, 40 + yshift);
-    tft.println("X mDNS failed!");
-    tft.setCursor(10, 50 + yshift);
-    tft.println("Touch to retry or Back");
-    drawTabBar("", false, "", false, "Back", false);
-    fwRestoreNavChrome();
-    int x, y;
-    if (waitForTouchXY(x, y)) {
-      WiFi.disconnect();
-      drawMenu();
-      return;
-    }
-    performWebOTAUpdate();
-    return;
-  }
-  tft.setTextColor(TFT_GREEN, TFT_BLACK);
-  tft.setCursor(10, 110 + yshift);
-  tft.println("mDNS OK");
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.setCursor(10, 120 + yshift);
-  tft.println("Web server ready!");
-  tft.setCursor(10, 130 + yshift);
-  tft.println("Access via browser");
-
-  server.on("/", HTTP_GET, []() {
-    server.sendHeader("Connection", "close");
-    server.send(200, "text/html", loginIndex);
-  });
-  server.on("/serverIndex", HTTP_GET, []() {
-    server.sendHeader("Connection", "close");
-    server.send(200, "text/html", serverIndex);
-  });
-  server.on("/update", HTTP_POST, []() {
-    server.sendHeader("Connection", "close");
-    bool success = !Update.hasError();
-    server.send(200, "text/plain", success ? "OK" : "FAIL");
-    if (success) {
-      tft.fillRect(0, 37, 240, 320, TFT_BLACK);
-      tft.setCursor(10, 10 + yshift);
-      tft.setTextColor(TFT_GREEN, TFT_BLACK);
-      tft.setTextSize(1);
-      tft.println("Update OK!");
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      tft.setCursor(10, 20 + yshift);
-      tft.println("Rebooting...");
-      delay(2000);
-      ESP.restart();
-    } else {
-      tft.fillRect(0, 37, 240, 320, TFT_BLACK);
-      tft.setCursor(10, 10 + yshift);
-      tft.setTextColor(UI_WARN, TFT_BLACK);
-      tft.println("X Update Failed!");
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      tft.setCursor(10, 20 + yshift);
-      tft.println("Touch to retry or Back");
-      drawTabBar("", false, "", false, "Back", false);
-      fwRestoreNavChrome();
-      int x, y;
-      if (waitForTouchXY(x, y)) {
-        server.close();
-        WiFi.disconnect();
-        drawMenu();
-        return;
-      }
-      performWebOTAUpdate();
-    }
-  }, [&inUpdate, &totalUploaded]() {
-    HTTPUpload& upload = server.upload();
-    if (upload.status == UPLOAD_FILE_START) {
-      tft.fillRect(0, 37, 240, 320, TFT_BLACK);
-      tft.setCursor(10, 10 + yshift);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      tft.setTextSize(1);
-      tft.println("Web OTA Started...");
-      drawTabBar("", false, "", false, "Back", true);
-      totalUploaded = 0;
-      inUpdate = true;
-      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
-        Update.printError(Serial);
-      }
-    } else if (upload.status == UPLOAD_FILE_WRITE) {
-      if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
-        Update.printError(Serial);
-      }
-      totalUploaded += upload.currentSize;
-      int percent = (totalUploaded * 100) / (upload.totalSize ? upload.totalSize : 1000000);
-      tft.fillRect(10, 30 + yshift, 220, 10, TFT_BLACK);
-      tft.setCursor(10, 30 + yshift);
-      tft.setTextColor(TFT_WHITE, TFT_BLACK);
-      tft.printf("Progress: %d%%", percent);
-    } else if (upload.status == UPLOAD_FILE_END) {
-      if (Update.end(true)) {
-        Serial.printf("Update Success: %u\n", upload.totalSize);
-      } else {
-        Update.printError(Serial);
-      }
-      totalUploaded = 0;
-      inUpdate = false;
-    }
-  });
-
-  server.begin();
-  fwEnsureToolbar();
-
-  uint32_t lastInputMs = 0;
-  while (true) {
-    server.handleClient();
-    const uint32_t now = millis();
-    if ((uint32_t)(now - lastInputMs) >= 50u) {
-      lastInputMs = now;
-      if (featureHasTouchNavBar()) {
-        maintainTouchNavBar();
-      }
-      if (feature_exit_requested) {
-        server.close();
-        WiFi.disconnect();
-        return;
-      }
-      if (!inUpdate) {
-        if (fwActionPressed("Back")) {
-          server.close();
-          WiFi.disconnect();
-          drawMenu();
-          return;
-        }
-        int x, y;
-        if (readTouchXY(x, y) && fwActionPressed("Back", x, y, true)) {
-          server.close();
-          WiFi.disconnect();
-          drawMenu();
-          return;
-        }
-      }
-    }
-    delay(1);
-  }
+  fwRestoreNavChrome();
 }
 
 void updateSetup() {
@@ -10998,6 +10543,7 @@ static bool prompt(const char* title, const char* hint, uint8_t maxLen,
   cfg.titleLine2 = hint;
   osKeyboardUseStandardLayout(cfg);
   cfg.maxLen = maxLen;
+  cfg.maskInput = !required;
   cfg.buttonsY = 195;
   cfg.backLabel = "Back";
   cfg.middleLabel = "Del";
@@ -11036,7 +10582,7 @@ void setup() {
   lastState = -1;
   String ssid, password;
   if (!prompt("WiFi SSID", "Enter exact network name", 32, true, ssid) ||
-      !prompt("WiFi password", "Visible on screen; blank for open", 63, false, password)) {
+      !prompt("WiFi password", "Hidden; blank for open", 63, false, password)) {
     feature_exit_requested = true;
     return;
   }
@@ -11084,3 +10630,84 @@ void loop() {
   delay(20);
 }
 } // namespace WifiSetup
+
+// TCP connect scan, adapted from ESP32WifiPhisher. Requires an existing STA
+// connection (Tools -> WiFi Setup); one bounded probe per loop keeps exit usable.
+namespace TcpPortScan {
+static constexpr uint16_t ports[] = {21, 22, 23, 25, 53, 80, 110, 135, 139, 143,
+                                     443, 445, 554, 993, 995, 1433, 1883, 3306, 3389, 8080};
+static IPAddress target;
+static uint8_t index, found, errors;
+static uint16_t openPorts[sizeof(ports) / sizeof(ports[0])];
+static bool scanning, exitArmed;
+
+static void draw(const char* state) {
+  tft.fillScreen(UI_BG);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, UI_BG);
+  tft.setCursor(10, 32); tft.print("TCP Port Scan");
+  tft.setCursor(10, 54); tft.print(target.toString());
+  tft.setCursor(10, 76); tft.print(state);
+  tft.setCursor(10, 98); tft.printf("%u/%u  Open: %u  Err: %u", (unsigned)index,
+      (unsigned)(sizeof(ports) / sizeof(ports[0])), (unsigned)found, (unsigned)errors);
+  tft.setTextFont(1);
+  for (uint8_t i = 0; i < found; ++i) {
+    tft.setCursor(10 + (i / 10) * 105, 122 + (i % 10) * 12);
+    tft.printf("%u", (unsigned)openPorts[i]);
+  }
+  tft.setCursor(10, 250); tft.print("Left: stop / exit");
+  if (featureHasTouchNavBar()) {
+    setTouchNavLabels("Exit", nullptr, nullptr, nullptr, nullptr);
+    redrawTouchButtonBar();
+  }
+}
+
+void setup() {
+  scanning = false; exitArmed = false; index = found = errors = 0;
+  target = IPAddress();
+  if (WiFi.status() != WL_CONNECTED) {
+    draw("Connect using WiFi Setup first");
+    return;
+  }
+  OnScreenKeyboardConfig cfg{};
+  cfg.titleLine1 = "TCP scan target IPv4";
+  cfg.titleLine2 = "Authorized targets only";
+  osKeyboardUseStandardLayout(cfg);
+  cfg.maxLen = 15; cfg.buttonsY = 195;
+  cfg.backLabel = "Back"; cfg.middleLabel = "Del"; cfg.okLabel = "Scan";
+  cfg.requireNonEmpty = true; cfg.emptyErrorMsg = "IPv4 required";
+  OnScreenKeyboardResult entered = showOnScreenKeyboard(cfg, "");
+  if (!entered.accepted) { feature_exit_requested = true; return; }
+  if (!target.fromString(entered.text) || target[0] == 0 || target[0] >= 224) {
+    draw("Invalid unicast IPv4 address");
+    return;
+  }
+  scanning = true;
+  draw("Scanning (20 common ports)");
+  resetTouchNavHeldState();
+}
+
+void loop() {
+  updateStatusBar();
+  if (featureHasTouchNavBar()) maintainTouchNavBar();
+  if (!isButtonPressed(BTN_LEFT)) exitArmed = true;
+  if (exitArmed && isButtonPressed(BTN_LEFT)) {
+    scanning = false;
+    feature_exit_requested = true;
+    return;
+  }
+  if (scanning) {
+    if (WiFi.status() != WL_CONNECTED) {
+      scanning = false; draw("WiFi disconnected"); return;
+    }
+    auto result = tcp_connect_scan::probe(static_cast<uint32_t>(target), ports[index], 250);
+    if (result == tcp_connect_scan::Result::Open) openPorts[found++] = ports[index];
+    if (result == tcp_connect_scan::Result::Error) ++errors;
+    ++index;
+    if (index == sizeof(ports) / sizeof(ports[0])) scanning = false;
+    draw(scanning ? "Scanning (20 common ports)" : "Done; others not confirmed open");
+  }
+  delay(10);
+}
+} // namespace TcpPortScan

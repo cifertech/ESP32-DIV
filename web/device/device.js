@@ -11,9 +11,10 @@ import {
   BLUETOOTH_PAGES,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js';
-import { createWifiDashboard } from './wifi-dashboard.js';
-import { createFoxHunt } from './fox-hunt.js';
+} from './menu-data.js?v=original-skull-2';
+import { createWifiDashboard } from './wifi-dashboard.js?v=original-skull-2';
+import { createFoxHunt } from './fox-hunt.js?v=original-skull-2';
+import { BOOT_ART } from './boot-art.js?v=original-skull-2';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -62,10 +63,10 @@ function stopDatabaseTimers() {
   stopHuntTimer();
 }
 
+// setup(): 10 bitmap frames, 100 ms each, repeated twice, then 500 ms logo.
 const BOOT_STEPS = [
-  { ms: 700, render: bootLoading },
-  { ms: 900, render: bootLogo },
-  { ms: 500, render: bootVersion },
+  ...Array.from({ length: 20 }, (_, i) => ({ ms: 100, render: () => bootLoading(i % 10) })),
+  { ms: 500, render: bootLogo },
 ];
 
 const GLYPHS = {
@@ -89,6 +90,7 @@ const state = {
   pages: null,
   feature: null,
   showStatus: true,
+  history: [],
 };
 
 const screen = document.getElementById('screen');
@@ -182,33 +184,32 @@ function renderStatusBar() {
 
 /* ── boot ────────────────────────────────────────────────────────── */
 
-function bootLoading() {
+function bootLoading(frame) {
   const wrap = el('div', 'boot-layer');
-  wrap.append(el('div', 'boot-ring'));
+  const image = el('img', 'boot-skull');
+  image.src = BOOT_ART.loading[frame];
+  image.alt = '';
+  wrap.append(image);
   return wrap;
 }
 
 function bootLogo() {
   const wrap = el('div', 'boot-layer');
-  const logo = el('div', 'boot-glow', '\u25c8');
-  wrap.append(logo, el('div', 'boot-title', 'ESP32-DIV'));
-  return wrap;
-}
-
-function bootVersion() {
-  const wrap = el('div', 'boot-layer');
-  wrap.append(
-    el('div', 'boot-glow', '\u25c8'),
+  const image = el('img', 'boot-logo');
+  image.src = BOOT_ART.logo;
+  image.alt = '';
+  wrap.append(image,
     el('div', 'boot-title', 'ESP32-DIV'),
     el('div', 'boot-sub', 'by CiferTech'),
-    el('div', 'boot-ver', 'preview \u00b7 not firmware'),
-  );
+    el('div', 'boot-ver', BOOT_ART.version));
   return wrap;
 }
 
 /* ── main menu ───────────────────────────────────────────────────── */
 
 function openMenu() {
+  stopDatabaseTimers();
+  state.history = [];
   state.view = 'menu';
   state.selected = 0;
   state.title = '';
@@ -261,10 +262,20 @@ function openList(title, items) {
   render();
 }
 
+function saveList() {
+  if (state.view === 'list') {
+    state.history.push({ title: state.title, items: state.items, pages: state.pages,
+      page: state.page, selected: state.selected });
+  }
+}
+
 function goBack() {
-  if (state.view === 'feature') {
-    stopDashboardTimer();
-    return openMainItem(state.title);
+  if (state.view === 'feature' || (state.view === 'list' && state.history.length)) {
+    stopDatabaseTimers();
+    const previous = state.history.pop();
+    if (!previous) return openMenu();
+    Object.assign(state, previous, { view: 'list', feature: null });
+    return render();
   }
   if (state.view === 'list') {
     if (state.pages && state.page > 0) {
@@ -278,6 +289,7 @@ function goBack() {
 }
 
 function openFeature(name) {
+  saveList();
   state.view = 'feature';
   state.title = name;
   state.feature = name;
@@ -336,8 +348,9 @@ function renderList() {
 
 function activateListItem(item) {
   if (/back|main menu/i.test(item)) return openMenu();
-  if (item === 'Touch Calibrate') {
-    return openFeature(item);
+  if (state.title === 'More' && SUBMENUS[item]) {
+    saveList();
+    return openList(item, SUBMENUS[item]);
   }
   openFeature(item);
 }
@@ -359,7 +372,26 @@ function renderFeature() {
     return renderFoxHunt(panel);
   }
 
-  if (state.feature === 'Touch Calibrate') {
+  if (state.feature === 'Device Info') {
+    panel.append(
+      el('div', 'feature-line', 'Board: ESP32-DIV V2 (preview)'),
+      el('div', 'feature-line dim', 'Chip: ESP32-S3'),
+      el('div', 'feature-line dim', 'Battery: N/A (simulated)'),
+      el('div', 'feature-line warn', 'Heap and temperature unavailable'),
+    );
+  } else if (state.feature === 'Update Firmware') {
+    panel.append(
+      el('div', 'feature-line', 'SD Update: not simulated'),
+      el('div', 'feature-line warn', 'Web OTA disabled for security'),
+      el('div', 'feature-line dim', 'No firmware is written here.'),
+    );
+  } else if (state.feature === 'WiFi Setup' || state.feature === 'TCP Port Scan') {
+    panel.append(
+      el('div', 'feature-line', 'No network in browser preview.'),
+      el('div', 'feature-line dim', 'No credentials or traffic are sent.'),
+      el('div', 'feature-line warn', 'This feature is not simulated.'),
+    );
+  } else if (state.feature === 'Touch Calibrate') {
     panel.append(
       el('div', 'feature-line', 'Touch the four targets.'),
       el('div', 'feature-line dim', 'Preview only \u2014 nothing is saved.'),
@@ -577,6 +609,9 @@ function render() {
 let bootTimer = null;
 
 function startBoot() {
+  stopDatabaseTimers();
+  state.history = [];
+  state.feature = null;
   state.view = 'boot';
   state.bootStep = 0;
   render();

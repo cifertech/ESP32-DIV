@@ -223,3 +223,5 @@ namespace WifiSetup {
 }
 
 namespace BeaconCloner { void setup(); void loop(); void exit(); }
+
+namespace TcpPortScan { void setup(); void loop(); }

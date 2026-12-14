@@ -131,7 +131,7 @@ const char *subghz_submenu_items[subghz_NUM_SUBMENU_ITEMS] = {
     "Saved Profile",
     "Back to Main Menu"};
 
-const int tools_NUM_SUBMENU_ITEMS = 8;
+const int tools_NUM_SUBMENU_ITEMS = 9;
 const char *tools_submenu_items[tools_NUM_SUBMENU_ITEMS] = {
     "Serial Monitor",
     "Update Firmware",
@@ -140,6 +140,7 @@ const char *tools_submenu_items[tools_NUM_SUBMENU_ITEMS] = {
     "Device Info",
     "Button Checker",
     "WiFi Setup",
+    "TCP Port Scan",
     "Back to Main Menu"};
 
 static constexpr uint8_t OTHER_LAYER_HOME = 0;
@@ -276,6 +277,7 @@ const unsigned char *tools_submenu_icons[tools_NUM_SUBMENU_ITEMS] = {
     bitmap_icon_follow,
     bitmap_icon_undo,
     bitmap_icon_sdcard,
+    bitmap_icon_list,
     bitmap_icon_list,
     bitmap_icon_list,
     bitmap_icon_list,
@@ -3648,7 +3650,8 @@ constexpr int TOOLS_IDX_SETTINGS = -1;
 constexpr int TOOLS_IDX_INFO     = 4;
 constexpr int TOOLS_IDX_BUTTONS  = 5;
 constexpr int TOOLS_IDX_WIFI     = 6;
-constexpr int TOOLS_IDX_BACK     = 7;
+constexpr int TOOLS_IDX_PORTSCAN = 7;
+constexpr int TOOLS_IDX_BACK     = 8;
 
 static void runToolsFeatureExitCleanup() {
     in_sub_menu = true;
@@ -3852,6 +3855,9 @@ static void launchToolsFeature(int idx) {
             break;
         case TOOLS_IDX_WIFI:
             runToolsFeature(idx, WifiSetup::setup, WifiSetup::loop);
+            break;
+        case TOOLS_IDX_PORTSCAN:
+            runToolsFeature(idx, TcpPortScan::setup, TcpPortScan::loop);
             break;
         default:
             break;

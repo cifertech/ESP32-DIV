@@ -64,10 +64,12 @@ check(deviceSrc.includes("name === 'Fox Hunt'"), 'the hunt timer starts for Fox 
 
 // Flush the boot sequence: each step schedules the next via setTimeout.
 let guard=0;
-while(toTimers.length && guard++<20){ const fn=toTimers.shift(); fn(); }
+while(toTimers.length && guard++<64){ const fn=toTimers.shift(); fn(); }
 
 
-// Navigate: Down x? Actually select WiFi (index 0) then next page.
+check(toTimers.length === 0, 'boot sequence reaches menu within guard');
+
+// Select WiFi (index 0), then next page.
 press('Enter');            // WiFi
 press('Tab');              // next page -> page 2
 // Move selection to Fox Hunt (index 3 on page 2)
