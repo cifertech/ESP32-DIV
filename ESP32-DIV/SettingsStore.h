@@ -14,6 +14,8 @@ struct AppSettings {
   uint8_t  accentColor = 0;
 
   bool     neopixelEnabled = false;
+  uint8_t  neopixelColor = 0;
+  uint8_t  neopixelBrightness = 10;
 
   bool     autoWifiScan    = true;
   bool     autoBleScan     = true;
@@ -33,6 +35,7 @@ struct AccentOption {
 };
 
 constexpr uint8_t ACCENT_PRESET_COUNT = 7;
+constexpr uint8_t NEOPIXEL_RAINBOW_MODE = ACCENT_PRESET_COUNT;
 
 AppSettings& settings();
 uint8_t accentPresetClamp(uint8_t preset);

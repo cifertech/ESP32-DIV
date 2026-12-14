@@ -2,3 +2,4 @@
 
 void beginNeoPixel();
 void refreshNeoPixel();
+void updateNeoPixelAnimation();

@@ -149,7 +149,7 @@ ESP32-DIV is an open-source, multi-band wireless toolkit built on the **ESP32-S3
 | SD File Manager | Browses and manages files on the SD card |
 | Update Firmware | Flashes new firmware from SD |
 | Touch Calibrate | Four-corner XPT2046 touchscreen calibration |
-| Settings | Brightness, dark/light theme, NeoPixel, background auto-scan |
+| Settings | General display settings and a Lighting tab for NeoPixel on/off, independent color or rainbow mode, and 1–10 light level |
 
 </details>
 
