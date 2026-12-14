@@ -35,7 +35,7 @@ export const WIFI_PAGES = [
     'Captive Portal',
     'Hidden SSID Revealer',
   ],
-  ['WPS Scanner', 'ARP Scanner', 'Karma Attack', 'Fox Hunt', 'Channel Analyzer', 'Evil Twin Detect'],
+  ['WPS Scanner', 'ARP Scanner', 'Karma Attack', 'Fox Hunt', 'Channel Analyzer', 'Evil Twin Detect', 'Rogue AP Scanner'],
 ];
 
 export const BLUETOOTH_PAGES = [

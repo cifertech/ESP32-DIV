@@ -229,3 +229,4 @@ namespace TcpPortScan { void setup(); void loop(); }
 namespace FlipperTools { void setup(bool detect); void loop(); void exit(); }
 
 namespace WifiSurvey { void setup(bool twins); void loop(); void exit(); }
+namespace RogueApScanner { void setup(); void loop(); void exit(); }

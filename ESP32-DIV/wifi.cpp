@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "WifiHelpers.h"
 #include "WifiSurvey.h"
+#include "RogueApList.h"
 #include "OuiLookup.h"
 #include "Eapol.h"
 #include "RemoteId.h"
@@ -10851,3 +10852,78 @@ void loop() {
 }
 void exit() { WiFi.scanDelete(); WiFi.disconnect(true, true); }
 } // namespace WifiSurvey
+
+namespace RogueApScanner {
+static wifi_survey::Snapshot s_scan;
+static rogue_ap::Allowlist s_trusted;
+static Preferences s_store;
+static size_t s_selected = 0;
+static bool s_scanned = false;
+static bool s_failed = false;
+static bool s_saveFailed = false;
+
+static bool trusted(const uint8_t* mac) { return s_trusted.contains(mac); }
+static void draw(const char* status) {
+  featureClearContent(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextFont(2); tft.setTextSize(1);
+  tft.setTextColor(UI_TEXT, TFT_BLACK); tft.setCursor(8, 40); tft.print("Rogue AP Scanner");
+  tft.setTextFont(1); tft.setCursor(8, 62); tft.print(status);
+  if (s_scanned && !s_failed) {
+    tft.setCursor(8, 82); tft.printf("APs %u  Trusted %u/%u", (unsigned)s_scan.count,
+                                      (unsigned)s_trusted.count, rogue_ap::kCapacity);
+    if (s_scan.count) {
+      const auto& ap = s_scan.aps[s_selected];
+      const bool ok = trusted(ap.bssid);
+      tft.setTextColor(ok ? UI_OK : UI_WARN, TFT_BLACK);
+      tft.setCursor(8, 104); tft.printf("%u/%u %s", (unsigned)(s_selected+1), (unsigned)s_scan.count,
+                                        ok ? "TRUSTED" : "NOT TRUSTED");
+      tft.setTextColor(UI_TEXT, TFT_BLACK);
+      tft.setCursor(8, 122); tft.printf("SSID: %.27s", ap.ssid[0] ? ap.ssid : "(hidden)");
+      tft.setCursor(8, 140); tft.printf("BSSID %02X:%02X:%02X:%02X:%02X:%02X", ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5]);
+      tft.setCursor(8, 158); tft.printf("Ch %u  RSSI %d dBm", ap.channel, ap.rssi);
+      tft.setCursor(8, 180); tft.print("Untrusted does not mean rogue.");
+      tft.setCursor(8, 194); tft.print("Compare with your inventory.");
+      if (s_saveFailed) { tft.setTextColor(UI_WARN, TFT_BLACK); tft.setCursor(8, 212); tft.print("Whitelist save failed"); }
+    }
+  }
+  setTouchNavLabels("Scan", "Next", "Exit", "Prev", s_scan.count ? (s_scan.count && s_scan.count <= s_selected ? "Trust" : (s_scanned && s_scan.count && trusted(s_scan.aps[s_selected].bssid) ? "Remove" : "Trust")) : nullptr);
+  redrawTouchButtonBar();
+}
+static void scan() {
+  s_scan = wifi_survey::Snapshot{}; s_selected = 0; s_scanned = false; s_failed = false; s_saveFailed=false;
+  draw("Scanning nearby access points...");
+  WiFi.mode(WIFI_STA); WiFi.disconnect(true, true); delay(40); WiFi.scanDelete();
+  const int n=WiFi.scanNetworks(false,true,false,wifiStaScanMsPerChannel());
+  s_failed=n<0;
+  if (!s_failed) for(int i=0;i<n;i++) { const String ssid=WiFi.SSID(i); s_scan.add(ssid.c_str(),WiFi.BSSID(i),WiFi.RSSI(i),WiFi.channel(i)); }
+  WiFi.scanDelete(); s_scanned=true;
+  draw(s_failed ? "Scan failed; retry" : (s_scan.total>s_scan.count ? "Scan complete; list capped at 64" : "Scan complete"));
+}
+static void saveList() {
+  if (!s_store.begin("rogueap", false)) { s_saveFailed=true; return; }
+  const size_t n=s_store.putBytes("trusted", s_trusted.macs, (size_t)s_trusted.count*6);
+  s_store.end();
+  s_saveFailed=n!=(size_t)s_trusted.count*6;
+}
+void setup() {
+  s_selected=0; s_scanned=false; s_failed=false; s_saveFailed=false; s_scan=wifi_survey::Snapshot{}; s_trusted=rogue_ap::Allowlist{};
+  if (s_store.begin("rogueap", true)) {
+    size_t n=s_store.getBytesLength("trusted");
+    if (n<=sizeof(s_trusted.macs) && n%6==0) { uint8_t data[sizeof(s_trusted.macs)]{}; if(n) s_store.getBytes("trusted",data,n); s_trusted.load(data,n); }
+    s_store.end();
+  }
+  pauseBackgroundRadioTasks(); setTouchButtonInputEnabled(true); draw("Mark known BSSIDs trusted.");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) scan();
+  if (s_scanned && s_scan.count) {
+    if (isButtonPressedEdge(BTN_DOWN)) { s_selected=(s_selected+1)%s_scan.count; draw("Selected AP"); }
+    if (isButtonPressedEdge(BTN_UP)) { s_selected=(s_selected+s_scan.count-1)%s_scan.count; draw("Selected AP"); }
+    if (isButtonPressedEdge(BTN_RIGHT)) { s_saveFailed=!s_trusted.toggle(s_scan.aps[s_selected].bssid); if(!s_saveFailed) saveList(); draw(s_saveFailed?"Whitelist full or save failed":"Whitelist updated"); }
+  }
+  delay(20);
+}
+void exit() { WiFi.scanDelete(); WiFi.disconnect(true,true); WifiScan::resumeBackgroundWifiScan(); }
+}

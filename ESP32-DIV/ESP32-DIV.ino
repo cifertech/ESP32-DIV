@@ -71,7 +71,7 @@ const char *submenu_items[NUM_SUBMENU_ITEMS] = {
 // WiFi submenu is split across two pages (features after Hidden SSID on page 2).
 // Bottom row: icon | Main Menu                 Next/Prev Page | icon
 static constexpr int WIFI_PAGE0_FEATURES = 8;
-static constexpr int WIFI_PAGE1_FEATURES = 6;
+static constexpr int WIFI_PAGE1_FEATURES = 7;
 static int wifi_submenu_page = 0;
 
 const char *wifi_page0_items[WIFI_PAGE0_FEATURES] = {
@@ -90,7 +90,8 @@ const char *wifi_page1_items[WIFI_PAGE1_FEATURES] = {
     "Karma Attack",
     "Fox Hunt",
     "Channel Analyzer",
-    "Evil Twin Detect"};
+    "Evil Twin Detect",
+    "Rogue AP Scanner"};
 
 // Bluetooth submenu uses the same paged footer layout as WiFi.
 static constexpr int BT_PAGE0_FEATURES = 8;
@@ -240,7 +241,8 @@ const unsigned char *wifi_page1_icons[WIFI_PAGE1_FEATURES] = {
     bitmap_icon_devil,
     bitmap_icon_compass,
     bitmap_icon_graph,
-    bitmap_icon_eye2
+    bitmap_icon_eye2,
+    bitmap_icon_list
 };
 
 const unsigned char *bluetooth_page0_icons[BT_PAGE0_FEATURES] = {
@@ -1217,6 +1219,28 @@ static void runWifiSurvey(bool twins) {
     while (featureExitButtonPressed()) delay(20);
 }
 
+static void runRogueApScanner() {
+    feature_active = true;
+    feature_exit_requested = false;
+    RogueApScanner::setup();
+    while (!feature_exit_requested) {
+        RogueApScanner::loop();
+        if (featureExitButtonPressed()) feature_exit_requested = true;
+    }
+    RogueApScanner::exit();
+    feature_active = false;
+    feature_exit_requested = false;
+    in_sub_menu = true;
+    is_main_menu = false;
+    submenu_initialized = false;
+    setTouchButtonInputEnabled(false);
+    setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+    resetTouchNavHeldState();
+    displaySubmenu();
+    delay(200);
+    while (featureExitButtonPressed()) delay(20);
+}
+
 void handleWiFiSubmenuButtons() {
     if (isButtonPressed(BTN_UP)) {
         current_submenu_index = (current_submenu_index - 1 + active_submenu_size) % active_submenu_size;
@@ -1536,6 +1560,10 @@ void handleWiFiSubmenuButtons() {
         }
         if (wifi_submenu_page == 1 && (current_submenu_index == 4 || current_submenu_index == 5)) {
             runWifiSurvey(current_submenu_index == 5);
+            return;
+        }
+        if (wifi_submenu_page == 1 && current_submenu_index == 6) {
+            runRogueApScanner();
             return;
         }
         if (wifi_submenu_page == 1 && current_submenu_index == 0) {
@@ -1987,6 +2015,8 @@ void handleWiFiSubmenuButtons() {
                     }
                 } else if (wifi_submenu_page == 1 && (current_submenu_index == 4 || current_submenu_index == 5)) {
                     runWifiSurvey(current_submenu_index == 5);
+                } else if (wifi_submenu_page == 1 && current_submenu_index == 6) {
+                    runRogueApScanner();
                 } else if (wifi_submenu_page == 1 && current_submenu_index == 0) {
                     current_submenu_index = 0;
                     in_sub_menu = true;

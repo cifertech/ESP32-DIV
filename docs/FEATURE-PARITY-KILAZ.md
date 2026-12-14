@@ -15,8 +15,8 @@ questionable legality in a competition setting.
 | | Count |
 |---|---|
 | Features KILAZ lists | 87 |
-| Menu-name matches (including approximate mappings) | 46 |
-| **No menu-name match** | **41** |
+| Menu-name matches (including approximate mappings) | 47 |
+| **No menu-name match** | **40** |
 | Listed by KILAZ but not physically possible as described | 3 |
 
 These are **name-based screening counts, not verified feature parity**. A match
@@ -147,7 +147,7 @@ SubGHz support.
 | Feature | Assessment |
 |---|---|
 | Station Tracker | Packet Monitor now records bounded association request/response observations per station and AP, reporting them on Serial at teardown. It is channel-dependent, tracks only twelve pairs, does not persist across sessions, and cannot prove a client remains associated. |
-| Rogue AP Scanner | Needs a user-maintained whitelist to be meaningful; a scan plus a stored list is a small addition. |
+| Rogue AP Scanner | **WiFi page 2 → Rogue AP Scanner** runs a bounded active scan, lets the user trust/untrust selected BSSIDs, and stores up to 24 trusted BSSIDs in NVS. “Not trusted” means only “not in your local list”—not proof of a rogue AP. The list is manually curated, BSSIDs can be spoofed, and the scan compares at most 64 APs. |
 | Pwnagotchi Detect | A beacon-fingerprint matcher. Novelty; low competition value. |
 | Camera Finder / WiFi Cam Detect | Pattern lists. The BLE side matches advertised names, so it reports what a device calls itself. Note this is a caution about the *method*, not a claim that nothing detects cameras: Wi-Fi cameras do emit traffic with recognisable characteristics, which is why KILAZ lists a separate traffic-pattern tool. |
 | Flock Detect | Pattern list from `colonelpanichacks/flock-you`. Contested accuracy. Presented by KILAZ as detection, but it matches advertisement signatures. |
