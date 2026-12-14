@@ -11,10 +11,10 @@ import {
   BLUETOOTH_PAGES,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js';
-import { createWifiDashboard } from './wifi-dashboard.js';
-import { createFoxHunt } from './fox-hunt.js';
-import { BOOT_ART } from './boot-art.js';
+} from './menu-data.js?v=original-skull-2';
+import { createWifiDashboard } from './wifi-dashboard.js?v=original-skull-2';
+import { createFoxHunt } from './fox-hunt.js?v=original-skull-2';
+import { BOOT_ART } from './boot-art.js?v=original-skull-2';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
