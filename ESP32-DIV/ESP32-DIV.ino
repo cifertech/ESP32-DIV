@@ -4727,5 +4727,6 @@ void setup() {
 void loop() {
   applyThemeToPalette(settings().theme);
   handleButtons();
+  updateNeoPixelAnimation();
   updateStatusBar();
 }
