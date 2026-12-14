@@ -102,6 +102,12 @@ bool settingsLoad() {
   s.theme           = (Theme)(uint8_t)(doc["theme"] | (uint8_t)s.theme);
   s.accentColor     = accentPresetClamp(doc["accentColor"] | s.accentColor);
   s.neopixelEnabled = doc["neopixelEnabled"] | s.neopixelEnabled;
+  s.neopixelColor   = doc["neopixelColor"] | s.neopixelColor;
+  if (s.neopixelColor > NEOPIXEL_RAINBOW_MODE) s.neopixelColor = 0;
+  s.neopixelBrightness = doc["neopixelBrightness"] | s.neopixelBrightness;
+  if (s.neopixelBrightness < 1 || s.neopixelBrightness > 10) {
+    s.neopixelBrightness = NEOPIXEL_BRIGHTNESS_DEFAULT;
+  }
 
   s.autoWifiScan    = doc["autoWifiScan"]    | s.autoWifiScan;
   s.autoBleScan     = doc["autoBleScan"]     | s.autoBleScan;
@@ -149,6 +155,8 @@ bool settingsSave() {
   doc["theme"]           = (uint8_t)s.theme;
   doc["accentColor"]     = s.accentColor;
   doc["neopixelEnabled"] = s.neopixelEnabled;
+  doc["neopixelColor"]   = s.neopixelColor;
+  doc["neopixelBrightness"] = s.neopixelBrightness;
 
   doc["autoWifiScan"]    = s.autoWifiScan;
   doc["autoBleScan"]     = s.autoBleScan;
@@ -160,7 +168,8 @@ bool settingsSave() {
   t["yMin"] = s.touchYMin;
   t["yMax"] = s.touchYMax;
 
-  bool ok = serializeJson(doc, f) > 0;
+  const size_t expectedBytes = measureJson(doc);
+  bool ok = serializeJson(doc, f) == expectedBytes;
   f.close();
   return ok;
 }

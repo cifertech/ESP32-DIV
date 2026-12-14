@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "icon.h"
 #include "gps.h"
+#include "NeoPixel.h"
 #include "shared.h"
 #include "utils.h"
 
@@ -1620,8 +1621,10 @@ static const int GAP_Y    = 4;
 static const int PAD_X    = 12;
 static const int LABEL_W  = 92;
 static const int RADIUS   = 8;
+static const int TAB_H    = 22;
+static const int TAB_Y    = TITLE_Y + TITLE_H + 4;
 
-static inline int rowY(int i) { return TITLE_Y + TITLE_H + 6 + i * (ROW_H + GAP_Y); }
+static inline int rowY(int i) { return TAB_Y + TAB_H + 4 + i * (ROW_H + GAP_Y); }
 
 struct Rect { int x,y,w,h; };
 static inline Rect makeRect(int x,int y,int w,int h){ return {x,y,w,h}; }
@@ -1649,11 +1652,18 @@ static void buildPalette() {
 }
 
 static int  sel = 0;
+static int  page = 0;
+static int  last_page = -1;
 static bool dirtySettings = false;
 static bool uiDirty = false;
 
-static const char* items[] = {"Brightness", "Theme", "Accent", "NeoPixel", "Auto Scan", "Battery %"};
-static const int N = sizeof(items)/sizeof(items[0]);
+static const char* generalItems[] = {"Brightness", "Theme", "Accent", "Auto Scan", "Battery %"};
+static const char* lightItems[] = {"NeoPixel", "Light Color", "Light Level"};
+static const int GENERAL_ITEM_COUNT = sizeof(generalItems)/sizeof(generalItems[0]);
+static const int LIGHT_ITEM_COUNT = sizeof(lightItems)/sizeof(lightItems[0]);
+
+static int itemCount() { return page == 0 ? GENERAL_ITEM_COUNT : LIGHT_ITEM_COUNT; }
+static const char* itemLabel(int i) { return page == 0 ? generalItems[i] : lightItems[i]; }
 
 static uint8_t  last_brightness;
 static Theme    last_theme;
@@ -1661,6 +1671,8 @@ static uint8_t  last_accent;
 static bool     last_neopixel;
 static bool     last_autoScan;
 static bool     last_showBatteryPercent;
+static uint8_t  last_neopixelColor;
+static uint8_t  last_neopixelBrightness;
 static int      last_sel;
 
 static bool dragging = false;
@@ -1679,6 +1691,29 @@ static void drawTitle() {
   tft.print("Settings");
 }
 
+static Rect tabRect(int tab) {
+  const int gap = 8;
+  const int width = (SCREEN_W - PAD_X * 2 - gap) / 2;
+  return makeRect(PAD_X + tab * (width + gap), TAB_Y, width, TAB_H);
+}
+
+static void drawTabs() {
+  const char* labels[] = {"General", "Lighting"};
+  for (int i = 0; i < 2; ++i) {
+    Rect r = tabRect(i);
+    const bool active = page == i;
+    const uint16_t fill = active ? UI.accent : UI_FG;
+    const uint16_t text = active ? UI.bg : UI_TEXT;
+    tft.fillRoundRect(r.x, r.y, r.w, r.h, 5, fill);
+    tft.drawRoundRect(r.x, r.y, r.w, r.h, 5, UI_LINE);
+    tft.setTextFont(2);
+    tft.setTextColor(text, fill);
+    const int textW = tft.textWidth(labels[i]);
+    tft.setCursor(r.x + (r.w - textW) / 2, r.y + 4);
+    tft.print(labels[i]);
+  }
+}
+
 static void drawCardStatic(int i, bool selected) {
   Rect r = rowRect(i);
 
@@ -1692,7 +1727,7 @@ static void drawCardStatic(int i, bool selected) {
   tft.setTextColor(textDim, UI_BG);
   int ty = r.y + (r.h/2 - 6);
   tft.setCursor(r.x, ty);
-  tft.print(items[i]);
+  tft.print(itemLabel(i));
 
   tft.drawLine(PAD_X, r.y + r.h - 1, SCREEN_W - PAD_X, r.y + r.h - 1, UI_LINE);
 }
@@ -1812,8 +1847,8 @@ static void drawTheme(Theme th, bool selected) {
   drawThemeWidget(th, selected);
 }
 
-static Rect rAccentSwatch() {
-  Rect r = rowRect(2);
+static Rect rAccentSwatch(int row = 2) {
+  Rect r = rowRect(row);
   int sw = 18;
   int sx = r.x + r.w - sw - 6;
   int sy = r.y + (r.h - sw) / 2;
@@ -1845,6 +1880,83 @@ static void drawAccentWidget(uint8_t preset, bool ) {
 static void drawAccent(uint8_t preset, bool selected) {
   drawCardStatic(2, selected);
   drawAccentWidget(preset, selected);
+}
+
+static const char* lightColorName(uint8_t color) {
+  return color == NEOPIXEL_RAINBOW_MODE ? "Rainbow" : accentPresetName(color);
+}
+
+static void drawLightColorWidget(uint8_t color) {
+  tft.startWrite();
+  wipeSwitchWidgetArea(1);
+
+  Rect r = rowRect(1);
+  Rect sw = rAccentSwatch(1);
+  const char* name = lightColorName(color);
+  setLabelFont();
+  const int nameW = (int)tft.textWidth(name);
+  const int ty = r.y + (r.h / 2 - 6);
+
+  tft.setTextColor(textStrong, UI_BG);
+  tft.setCursor(sw.x - 8 - nameW, ty);
+  tft.print(name);
+
+  const uint16_t swatchColor = color == NEOPIXEL_RAINBOW_MODE
+      ? accentColor565(0)
+      : accentColor565(color);
+  tft.fillRoundRect(sw.x, sw.y, sw.w, sw.h, 4, swatchColor);
+  tft.drawRoundRect(sw.x, sw.y, sw.w, sw.h, 4, cardEdge);
+  if (color == NEOPIXEL_RAINBOW_MODE) {
+    tft.fillRect(sw.x + 2, sw.y + 2, 4, sw.h - 4, GREEN);
+    tft.fillRect(sw.x + 7, sw.y + 2, 4, sw.h - 4, 0x07FF);
+    tft.fillRect(sw.x + 12, sw.y + 2, 4, sw.h - 4, BLUE);
+  }
+  tft.endWrite();
+}
+
+static void drawLightColor(uint8_t color, bool selected) {
+  drawCardStatic(1, selected);
+  drawLightColorWidget(color);
+}
+
+static Rect rLightLevelTrack() {
+  Rect r = rowRect(2);
+  int left = r.x + LABEL_W + 6;
+  int right = r.x + r.w - 44;
+  return makeRect(left, r.y + (r.h / 2 - 8), max(70, right - left), 16);
+}
+
+static void drawLightLevelWidget(uint8_t value, bool selected) {
+  tft.startWrite();
+  wipeSwitchWidgetArea(2);
+  setLabelFont();
+
+  Rect tr = rLightLevelTrack();
+  const int d = 18;
+  const int x = tr.x + (int)((uint32_t)(value - 1) * (tr.w - d) / 9u);
+  const int y = tr.y + tr.h / 2 - d / 2;
+  tft.fillRoundRect(tr.x, tr.y, tr.w, tr.h, tr.h / 2, UI_BG);
+  tft.drawRoundRect(tr.x, tr.y, tr.w, tr.h, tr.h / 2, cardEdge);
+  const int fillW = (int)((uint32_t)(value - 1) * tr.w / 9u);
+  if (fillW > 0) tft.fillRoundRect(tr.x, tr.y, fillW + 2, tr.h, tr.h / 2, UI_ICON);
+  tft.fillCircle(x + d / 2, y + d / 2, d / 2, UI_FG);
+  tft.drawCircle(x + d / 2, y + d / 2, d / 2, selected ? UI_ICON : UI_FG);
+
+  const int bx = tr.x + tr.w + 6;
+  const int by = tr.y - 2;
+  const int bw = 34;
+  const int bh = tr.h + 4;
+  tft.fillRoundRect(bx, by, bw, bh, 4, cardBG);
+  tft.drawRoundRect(bx, by, bw, bh, 4, cardEdge);
+  tft.setTextColor(textStrong, cardBG);
+  tft.setCursor(bx + 11, by + 2);
+  tft.print(value);
+  tft.endWrite();
+}
+
+static void drawLightLevel(uint8_t value, bool selected) {
+  drawCardStatic(2, selected);
+  drawLightLevelWidget(value, selected);
 }
 
 static Rect rSwitchTrack(int row){
@@ -1896,9 +2008,9 @@ static void drawSwitchRow(bool on, bool selected, int row) {
   drawSwitchWidgetRow(on, selected, row);
 }
 
-static void drawNeoPixel(bool on, bool selected) { drawSwitchRow(on, selected, 3); }
-static void drawAutoScan(bool on, bool selected) { drawSwitchRow(on, selected, 4); }
-static void drawBatteryPercent(bool on, bool selected) { drawSwitchRow(on, selected, 5); }
+static void drawNeoPixel(bool on, bool selected) { drawSwitchRow(on, selected, 0); }
+static void drawAutoScan(bool on, bool selected) { drawSwitchRow(on, selected, 3); }
+static void drawBatteryPercent(bool on, bool selected) { drawSwitchRow(on, selected, 4); }
 
 static Rect backRect(){
   int h = tft.height();
@@ -1957,15 +2069,20 @@ static void drawAll() {
   drawStatusBar(currentBatteryVoltage, true);
   setTitleFont();
   drawTitle();
+  drawTabs();
 
   auto& s = settings();
-  drawBrightness(s.brightness, sel==0);
-  drawTheme(s.theme, sel==1);
-  drawAccent(s.accentColor, sel==2);
-  drawNeoPixel(s.neopixelEnabled, sel==3);
-  bool autoScan = (s.autoWifiScan || s.autoBleScan);
-  drawAutoScan(autoScan, sel==4);
-  drawBatteryPercent(s.showBatteryPercent, sel==5);
+  if (page == 0) {
+    drawBrightness(s.brightness, sel==0);
+    drawTheme(s.theme, sel==1);
+    drawAccent(s.accentColor, sel==2);
+    drawAutoScan(s.autoWifiScan || s.autoBleScan, sel==3);
+    drawBatteryPercent(s.showBatteryPercent, sel==4);
+  } else {
+    drawNeoPixel(s.neopixelEnabled, sel==0);
+    drawLightColor(s.neopixelColor, sel==1);
+    drawLightLevel(s.neopixelBrightness, sel==2);
+  }
 
   drawFooter(false, false);
 
@@ -1974,13 +2091,21 @@ static void drawAll() {
   last_theme      = s.theme;
   last_accent     = s.accentColor;
   last_neopixel   = s.neopixelEnabled;
-  last_autoScan     = autoScan;
+  last_autoScan     = s.autoWifiScan || s.autoBleScan;
   last_showBatteryPercent = s.showBatteryPercent;
+  last_neopixelColor = s.neopixelColor;
+  last_neopixelBrightness = s.neopixelBrightness;
+  last_page = page;
   uiDirty = false;
 }
 
 static void redrawIfChanged() {
   auto& s = settings();
+
+  if (page != last_page) {
+    drawAll();
+    return;
+  }
 
   if (s.theme != last_theme || s.accentColor != last_accent) {
     applyThemeToPalette(s.theme);
@@ -1990,35 +2115,40 @@ static void redrawIfChanged() {
   }
 
   if (sel != last_sel) {
-    drawCardStatic(0, sel==0);  drawBrightnessWidget(s.brightness, sel==0);
-    drawCardStatic(1, sel==1);  drawThemeWidget(s.theme, sel==1);
-    drawCardStatic(2, sel==2);  drawAccentWidget(s.accentColor, sel==2);
-    drawCardStatic(3, sel==3);  drawSwitchWidgetRow(s.neopixelEnabled, sel==3, 3);
-    bool autoScan = (s.autoWifiScan || s.autoBleScan);
-    drawCardStatic(4, sel==4);  drawSwitchWidgetRow(autoScan, sel==4, 4);
-    drawCardStatic(5, sel==5);  drawSwitchWidgetRow(s.showBatteryPercent, sel==5, 5);
+    drawAll();
     last_sel = sel;
   } else {
-    if (s.brightness != last_brightness) {
-      drawBrightnessWidget(s.brightness, sel==0);
-      last_brightness = s.brightness;
-    }
-    if (s.neopixelEnabled != last_neopixel) {
-      drawSwitchWidgetRow(s.neopixelEnabled, sel==3, 3);
-      last_neopixel = s.neopixelEnabled;
-    }
-    bool autoScan = (s.autoWifiScan || s.autoBleScan);
-    if (autoScan != last_autoScan) {
-      drawSwitchWidgetRow(autoScan, sel==4, 4);
-      last_autoScan = autoScan;
-    }
-    if (s.showBatteryPercent != last_showBatteryPercent) {
-      drawSwitchWidgetRow(s.showBatteryPercent, sel==5, 5);
-      last_showBatteryPercent = s.showBatteryPercent;
-    }
-    if (s.theme != last_theme) {
-      drawThemeWidget(s.theme, sel==1);
-      last_theme = s.theme;
+    if (page == 0) {
+      if (s.brightness != last_brightness) {
+        drawBrightnessWidget(s.brightness, sel==0);
+        last_brightness = s.brightness;
+      }
+      bool autoScan = (s.autoWifiScan || s.autoBleScan);
+      if (autoScan != last_autoScan) {
+        drawSwitchWidgetRow(autoScan, sel==3, 3);
+        last_autoScan = autoScan;
+      }
+      if (s.showBatteryPercent != last_showBatteryPercent) {
+        drawSwitchWidgetRow(s.showBatteryPercent, sel==4, 4);
+        last_showBatteryPercent = s.showBatteryPercent;
+      }
+      if (s.theme != last_theme) {
+        drawThemeWidget(s.theme, sel==1);
+        last_theme = s.theme;
+      }
+    } else {
+      if (s.neopixelEnabled != last_neopixel) {
+        drawSwitchWidgetRow(s.neopixelEnabled, sel==0, 0);
+        last_neopixel = s.neopixelEnabled;
+      }
+      if (s.neopixelColor != last_neopixelColor) {
+        drawLightColorWidget(s.neopixelColor);
+        last_neopixelColor = s.neopixelColor;
+      }
+      if (s.neopixelBrightness != last_neopixelBrightness) {
+        drawLightLevelWidget(s.neopixelBrightness, sel==2);
+        last_neopixelBrightness = s.neopixelBrightness;
+      }
     }
   }
 
@@ -2059,10 +2189,33 @@ static bool applyAccent(uint8_t preset){
   lastChangeMs = millis();
   return true;
 }
+static bool applyLightColor(uint8_t color){
+  auto& s = settings();
+  if (color > ACCENT_PRESET_COUNT) color = 0;
+  if (s.neopixelColor == color) return false;
+  s.neopixelColor = color;
+  refreshNeoPixel();
+  dirtySettings = true;
+  uiDirty = true;
+  lastChangeMs = millis();
+  return true;
+}
+static bool applyLightBrightness(uint8_t value){
+  auto& s = settings();
+  value = constrain(value, 1, 10);
+  if (s.neopixelBrightness == value) return false;
+  s.neopixelBrightness = value;
+  refreshNeoPixel();
+  dirtySettings = true;
+  uiDirty = true;
+  lastChangeMs = millis();
+  return true;
+}
 static bool applyNeoPixel(bool en){
   auto& s = settings();
   if (s.neopixelEnabled == en) return false;
   s.neopixelEnabled = en;
+  refreshNeoPixel();
   dirtySettings = true;
   uiDirty = true;
   lastChangeMs = millis();
@@ -2133,6 +2286,7 @@ static void handleTouch() {
       bool ok = settingsSave();
       if (ok) {
         dirtySettings = false;
+        lastChangeMs = 0;
         footerToast("Saved", UI.ok);
         delay(250);
         footerToast("      ", UI_BG);
@@ -2147,15 +2301,28 @@ static void handleTouch() {
     return;
   }
 
-  for (int i=0;i<N;++i){
+  for (int i = 0; i < 2; ++i) {
+    if (touchInRect(tabRect(i), tx, ty)) {
+      if (page != i) {
+        page = i;
+        sel = 0;
+        uiDirty = true;
+      }
+      return;
+    }
+  }
+
+  const int oldSelection = sel;
+  for (int i=0;i<itemCount();++i){
     Rect rr = rowRect(i);
     if (ty >= rr.y && ty <= rr.y+rr.h) { sel = i; break; }
   }
+  if (sel != oldSelection) uiDirty = true;
 
   auto& s = settings();
   const bool canFire = switchArmed && ((now - lastActionMs) >= kCooldownMs);
 
-  if (sel == 0) {
+  if (page == 0 && sel == 0) {
     Rect tr = rBrightTrack();
     Rect kb = rBrightKnob(s.brightness);
 
@@ -2170,7 +2337,7 @@ static void handleTouch() {
       uint8_t v = (uint8_t)((rel * 255L) / (tr.w - 1));
       applyBrightness(v);
     }
-  } else if (sel == 1) {
+  } else if (page == 0 && sel == 1) {
     Rect d = rThemeDark();
     Rect l = rThemeLight();
     if (tx >= d.x && tx <= d.x+d.w && ty >= d.y && ty <= d.y+d.h) {
@@ -2186,7 +2353,7 @@ static void handleTouch() {
         switchArmed = false;
       }
     }
-  } else if (sel == 2) {
+  } else if (page == 0 && sel == 2) {
     Rect sw = rAccentSwatch();
     const bool onSwatch =
         (tx >= sw.x - 80 && tx <= sw.x + sw.w && ty >= sw.y - 8 && ty <= sw.y + sw.h + 8);
@@ -2195,8 +2362,26 @@ static void handleTouch() {
       lastActionMs = now;
       switchArmed = false;
     }
-  } else if (sel == 3) {
+  } else if (page == 0 && sel == 3) {
     Rect tr = rSwitchTrack(3);
+    if (tx >= tr.x && tx <= tr.x+tr.w && ty >= tr.y-10 && ty <= tr.y+tr.h+10) {
+      if (canFire) {
+        applyAutoScan(!(s.autoWifiScan || s.autoBleScan));
+        lastActionMs = now;
+        switchArmed = false;
+      }
+    }
+  } else if (page == 0 && sel == 4) {
+    Rect tr = rSwitchTrack(4);
+    if (tx >= tr.x && tx <= tr.x+tr.w && ty >= tr.y-10 && ty <= tr.y+tr.h+10) {
+      if (canFire) {
+        applyShowBatteryPercent(!s.showBatteryPercent);
+        lastActionMs = now;
+        switchArmed = false;
+      }
+    }
+  } else if (page == 1 && sel == 0) {
+    Rect tr = rSwitchTrack(0);
     if (tx >= tr.x && tx <= tr.x+tr.w && ty >= tr.y-10 && ty <= tr.y+tr.h+10) {
       if (canFire) {
         applyNeoPixel(!s.neopixelEnabled);
@@ -2204,24 +2389,25 @@ static void handleTouch() {
         switchArmed = false;
       }
     }
-  } else if (sel == 4) {
-    Rect tr = rSwitchTrack(4);
-    if (tx >= tr.x && tx <= tr.x+tr.w && ty >= tr.y-10 && ty <= tr.y+tr.h+10) {
-      if (canFire) {
-        bool autoScan = (s.autoWifiScan || s.autoBleScan);
-        applyAutoScan(!autoScan);
-        lastActionMs = now;
-        switchArmed = false;
-      }
+  } else if (page == 1 && sel == 1) {
+    Rect sw = rAccentSwatch(1);
+    if (tx >= rowRect(1).x + LABEL_W - 8 && tx <= rowRect(1).x + rowRect(1).w &&
+        ty >= sw.y - 8 && ty <= sw.y + sw.h + 8 && canFire) {
+      applyLightColor((s.neopixelColor + 1) % (NEOPIXEL_RAINBOW_MODE + 1));
+      lastActionMs = now;
+      switchArmed = false;
     }
-  } else if (sel == 5) {
-    Rect tr = rSwitchTrack(5);
-    if (tx >= tr.x && tx <= tr.x+tr.w && ty >= tr.y-10 && ty <= tr.y+tr.h+10) {
-      if (canFire) {
-        applyShowBatteryPercent(!s.showBatteryPercent);
-        lastActionMs = now;
-        switchArmed = false;
-      }
+  } else if (page == 1 && sel == 2) {
+    Rect tr = rLightLevelTrack();
+    const bool inTrack = tx >= tr.x && tx <= tr.x + tr.w &&
+                         ty >= tr.y - 10 && ty <= tr.y + tr.h + 10;
+    if (inTrack) {
+      dragging = true;
+      long rel = tx - tr.x;
+      if (rel < 0) rel = 0;
+      if (rel > tr.w - 1) rel = tr.w - 1;
+      const uint8_t level = 1 + (uint8_t)(rel * 9L / (tr.w - 1));
+      applyLightBrightness(level);
     }
   }
 }
@@ -2263,33 +2449,55 @@ void loop(){
   }
 
   if (upNow && !upWasDown && (now - lastNavMs > NAV_DEBOUNCE_MS)) {
-    sel=(sel+N-1)%N; changedByButtons=true;
+    if (sel == 0) {
+      page = page == 0 ? 1 : 0;
+      sel = page == 0 ? GENERAL_ITEM_COUNT - 1 : LIGHT_ITEM_COUNT - 1;
+    } else {
+      --sel;
+    }
+    changedByButtons = true;
     lastNavMs = now;
   }
   if (downNow && !downWasDown && (now - lastNavMs > NAV_DEBOUNCE_MS)) {
-    sel=(sel+1)%N;   changedByButtons=true;
+    if (sel == itemCount() - 1) {
+      page = page == 0 ? 1 : 0;
+      sel = 0;
+    } else {
+      ++sel;
+    }
+    changedByButtons = true;
     lastNavMs = now;
   }
 
   if (leftNow && !leftWasDown && (now - lastActionMs > ACTION_DEBOUNCE_MS)){
     auto& s=settings();
-    if (sel==0 && s.brightness>0)      { applyBrightness(s.brightness>8? s.brightness-8:0); }
-    else if (sel==1)                   { applyTheme(Theme::Dark); }
-    else if (sel==2)                   { applyAccent((s.accentColor + ACCENT_PRESET_COUNT - 1) % ACCENT_PRESET_COUNT); }
-    else if (sel==3)                   { applyNeoPixel(false); }
-    else if (sel==4)                   { applyAutoScan(false); }
-    else if (sel==5)                   { applyShowBatteryPercent(false); }
+    if (page == 0) {
+      if (sel==0 && s.brightness>0) applyBrightness(s.brightness>8 ? s.brightness-8 : 0);
+      else if (sel==1) applyTheme(Theme::Dark);
+      else if (sel==2) applyAccent((s.accentColor + ACCENT_PRESET_COUNT - 1) % ACCENT_PRESET_COUNT);
+      else if (sel==3) applyAutoScan(false);
+      else if (sel==4) applyShowBatteryPercent(false);
+    } else {
+      if (sel==0) applyNeoPixel(false);
+      else if (sel==1) applyLightColor((s.neopixelColor + NEOPIXEL_RAINBOW_MODE) % (NEOPIXEL_RAINBOW_MODE + 1));
+      else if (sel==2 && s.neopixelBrightness > 1) applyLightBrightness(s.neopixelBrightness - 1);
+    }
     changedByButtons=true;
     lastActionMs = now;
   }
   if ((rightNow && !rightWasDown) && (now - lastActionMs > ACTION_DEBOUNCE_MS)){
     auto& s=settings();
-    if (sel==0 && s.brightness<255)    { applyBrightness(s.brightness+8); }
-    else if (sel==1)                   { applyTheme(Theme::Light); }
-    else if (sel==2)                   { applyAccent((s.accentColor + 1) % ACCENT_PRESET_COUNT); }
-    else if (sel==3)                   { applyNeoPixel(true); }
-    else if (sel==4)                   { applyAutoScan(true); }
-    else if (sel==5)                   { applyShowBatteryPercent(true); }
+    if (page == 0) {
+      if (sel==0 && s.brightness<255) applyBrightness(s.brightness+8);
+      else if (sel==1) applyTheme(Theme::Light);
+      else if (sel==2) applyAccent((s.accentColor + 1) % ACCENT_PRESET_COUNT);
+      else if (sel==3) applyAutoScan(true);
+      else if (sel==4) applyShowBatteryPercent(true);
+    } else {
+      if (sel==0) applyNeoPixel(true);
+      else if (sel==1) applyLightColor((s.neopixelColor + 1) % (NEOPIXEL_RAINBOW_MODE + 1));
+      else if (sel==2 && s.neopixelBrightness < 10) applyLightBrightness(s.neopixelBrightness + 1);
+    }
     changedByButtons=true;
     lastActionMs = now;
   }
@@ -2303,6 +2511,18 @@ void loop(){
   handleTouch();
 
   if (changedByButtons || uiDirty) redrawIfChanged();
+  updateNeoPixelAnimation();
+
+  if (dirtySettings && lastChangeMs != 0 && millis() - lastChangeMs >= 1200) {
+    if (settingsSave()) {
+      dirtySettings = false;
+      lastChangeMs = 0;
+      Serial.println("[settings] autosaved to SD");
+    } else {
+      lastChangeMs = 0;
+      Serial.println("[settings] autosave failed; use Save when SD is available");
+    }
+  }
 
   delay(2);
 }

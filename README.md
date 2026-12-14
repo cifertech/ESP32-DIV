@@ -149,7 +149,7 @@ ESP32-DIV is an open-source, multi-band wireless toolkit built on the **ESP32-S3
 | SD File Manager | Browses and manages files on the SD card |
 | Update Firmware | Flashes new firmware from SD |
 | Touch Calibrate | Four-corner XPT2046 touchscreen calibration |
-| Settings | Brightness, dark/light theme, NeoPixel, background auto-scan |
+| Settings | General display settings and a Lighting tab for NeoPixel on/off, independent color or synchronized ROYGBIV mode, and 1–10 light level; settings autosave to SD when available, with dark/orange, 100/255 backlight, and half-level orange LEDs as defaults when no saved settings are found |
 
 </details>
 
@@ -195,7 +195,7 @@ ESP32DIV consists of two boards:
 - **SD Card Slot** – Stores logs and captured signals
 - **Push Buttons** – Navigation and interaction
 - **Antenna Connector** – External antenna support
-- **WS2812 NeoPixels** - Giving better feedback
+- **Four WS2812B NeoPixels** - ESP32-DIV V2 status lighting on GPIO1;
 - **Buzzer** - It shares a GPIO with the battery voltage divider, so using it is optional.
 
 ### 🛡️ Shield

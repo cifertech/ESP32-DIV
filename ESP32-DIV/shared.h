@@ -794,6 +794,14 @@ enum class Theme : uint8_t { Dark = 0, Light = 1 };
 #ifndef NEOPIXEL_BRIGHT_MAX
 #define NEOPIXEL_BRIGHT_MAX 64
 #endif
+#if defined(BOARD_ESP32_DIV_V2)
+#ifndef NEOPIXEL_PIN
+#define NEOPIXEL_PIN 1
+#endif
+#ifndef NEOPIXEL_COUNT
+#define NEOPIXEL_COUNT 4
+#endif
+#endif
 #ifndef SETTINGS_PATH
 #define SETTINGS_PATH "/config/settings.json"
 #endif
