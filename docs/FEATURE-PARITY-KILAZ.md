@@ -37,13 +37,13 @@ suggests. These are not gaps:
 
 | KILAZ name | This firmware |
 |---|---|
-| Evil Twin Detect | `analyzeNetworks()` flags duplicate SSIDs with different BSSIDs, shown in **WiFi Scanner → Deauth Detector** output |
+| Evil Twin Detect | Dedicated WiFi page 2 screen scans and cycles through APs sharing an SSID with different BSSIDs. Compares at most 64 APs, skips hidden names, and flags when truncated. This is a heuristic: legitimate mesh networks can match and spoofed BSSIDs are possible. |
 | Deauth Detector | **Deauth Detector** (full feature, counts per network) |
 | Probe Sniffer | Passive probe capture inside **Packet Monitor**, which additionally writes PCAP |
 | WiFi Geiger | **Fox Hunt** — same job, plus trend direction and history |
 | Bruteforce | **De Bruijn / Brute** (better: de Bruijn sequence rather than na&iuml;ve iteration) |
 | Brightness | **Settings → Brightness** |
-| Channel Analyzer | AP-per-channel counts already drawn by **WiFi Scanner**; a dedicated bar graph is a display change, not a new capability |
+| Channel Analyzer | Dedicated WiFi page 2 screen displays channel 1–14 AP counts as scaled bars from a Wi-Fi scan. Counts are not channel utilization or interference measurements; available channels depend on the radio configuration. |
 | Ping Scanner | **ARP Scanner** (local ARP discovery, not an ICMP ping sweep) |
 | Skimmer Detect | **Bluetooth → Skimmer Detect** |
 | MouseJack Detect | **2.4GHz → MouseJack Scan** |

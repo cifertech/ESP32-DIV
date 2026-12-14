@@ -9,6 +9,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "WifiHelpers.h"
+#include "WifiSurvey.h"
 #include "OuiLookup.h"
 #include "Eapol.h"
 #include "RemoteId.h"
@@ -10711,3 +10712,74 @@ void loop() {
   delay(10);
 }
 } // namespace TcpPortScan
+
+// Channel distribution and same-SSID observation, not RF utilization or proof
+// of a malicious AP. Both use a bounded snapshot of an ordinary Wi-Fi scan.
+namespace WifiSurvey {
+static wifi_survey::Snapshot snapshot;
+static bool detectTwins, scanned, failed;
+static size_t selected;
+static void draw(const char* message) {
+  featureClearContent(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, TFT_BLACK);
+  tft.setCursor(8, 40); tft.print(detectTwins ? "Evil Twin Detect" : "Channel Analyzer");
+  tft.setTextFont(1);
+  tft.setCursor(8, 62); tft.print(message);
+  if (scanned && !failed && detectTwins) {
+    const size_t matches = snapshot.duplicateCount();
+    tft.setCursor(8, 80); tft.printf("Same-SSID APs: %u", (unsigned)matches);
+    if (matches) {
+      const auto& ap = snapshot.aps[snapshot.duplicateAt(selected)];
+      tft.setCursor(8, 98); tft.printf("%u/%u  Ch %u  %d dBm", (unsigned)(selected+1), (unsigned)matches, ap.channel, ap.rssi);
+      tft.setCursor(8, 116); tft.printf("SSID: %.26s", ap.ssid);
+      tft.setCursor(8, 134); tft.printf("%02X:%02X:%02X:%02X:%02X:%02X", ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5]);
+    }
+    tft.setCursor(8, 156); tft.print("Shared SSIDs can be normal.");
+    tft.setCursor(8, 170); tft.print("Not proof of an attack.");
+    if (snapshot.total > snapshot.count) { tft.setCursor(8, 184); tft.print("First 64 APs compared only"); }
+  } else if (scanned && !failed) {
+    unsigned maxCount = 1;
+    for (unsigned i=0; i<14; ++i) if (snapshot.channels[i] > maxCount) maxCount = snapshot.channels[i];
+    for (unsigned i=0; i<14; ++i) {
+      const int x = 8 + (i/7)*116, y = 80 + (i%7)*17;
+      tft.setCursor(x,y); tft.printf("%2u:%3u", i+1, snapshot.channels[i]);
+      const int width = (snapshot.channels[i] * 52u) / maxCount;
+      if (width) tft.fillRect(x+42,y, width, 7, UI_TEXT);
+    }
+    tft.setCursor(8, 207); tft.printf("APs: %u (not airtime)", (unsigned)snapshot.total);
+  }
+  setTouchNavLabels("Scan", detectTwins ? "Next" : nullptr, "Exit", nullptr, nullptr);
+  redrawTouchButtonBar();
+}
+static void scan() {
+  snapshot = wifi_survey::Snapshot{}; selected = 0; scanned = false; failed = false;
+  draw("Scanning; please wait...");
+  WiFi.mode(WIFI_STA); WiFi.disconnect(true, true); delay(40); WiFi.scanDelete();
+  const int n = WiFi.scanNetworks(false, true, false, wifiStaScanMsPerChannel());
+  failed = n < 0;
+  if (!failed) for (int i = 0; i < n; ++i) {
+    const String ssid = WiFi.SSID(i);
+    snapshot.add(ssid.c_str(), WiFi.BSSID(i), WiFi.RSSI(i), WiFi.channel(i));
+  }
+  WiFi.scanDelete(); scanned = true;
+  draw(failed ? "Scan failed; try again" : "Scan complete");
+}
+void setup(bool twins) {
+  detectTwins = twins; scanned = false; failed = false; selected = 0;
+  snapshot = wifi_survey::Snapshot{};
+  pauseBackgroundRadioTasks(); setTouchButtonInputEnabled(true);
+  draw("Press Scan");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) scan();
+  if (detectTwins && isButtonPressedEdge(BTN_DOWN)) {
+    const size_t n = snapshot.duplicateCount();
+    if (n) { selected = (selected+1)%n; draw("Same SSID, different BSSID"); }
+  }
+  delay(20);
+}
+void exit() { WiFi.scanDelete(); WiFi.disconnect(true, true); }
+} // namespace WifiSurvey
