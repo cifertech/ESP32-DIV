@@ -195,7 +195,7 @@ ESP32DIV consists of two boards:
 - **SD Card Slot** – Stores logs and captured signals
 - **Push Buttons** – Navigation and interaction
 - **Antenna Connector** – External antenna support
-- **Four WS2812B NeoPixels** - ESP32-DIV V2 status lighting on GPIO1; controlled independently in Settings with a choice of color or synchronized ROYGBIV cycling
+- **Four WS2812B NeoPixels** - ESP32-DIV V2 status lighting on GPIO1;
 - **Buzzer** - It shares a GPIO with the battery voltage divider, so using it is optional.
 
 ### 🛡️ Shield
