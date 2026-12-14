@@ -49,7 +49,7 @@ export const BLUETOOTH_PAGES = [
     'BLE Scanner',
     'BLE Rubber Ducky',
   ],
-  ['Skimmer Detect'],
+  ['Skimmer Detect', 'Beacon Cloner'],
 ];
 
 export const SUBMENUS = {
@@ -76,6 +76,10 @@ export const SUBMENUS = {
     'Update Firmware',
     'Touch Calibrate',
     'SD File Manager',
+    'Device Info',
+    'Button Checker',
+    'WiFi Setup',
+    'TCP Port Scan',
     'Back to Main Menu',
   ],
   'RFID/NFC': [
@@ -90,7 +94,8 @@ export const SUBMENUS = {
     'Back to Main Menu',
   ],
   GPS: ['Wardriver', 'Satellite Scanner', 'Back to Main Menu'],
-  'IR Remote': ['Record', 'Saved Profile', 'Universal Controller', 'Back to Main Menu'],
+  'IR Remote': ['Record', 'Saved Profile', 'Universal Controller', 'Flipper Raw Import',
+    'Macro Sequencer', 'TV-B-Gone', 'IR Brute Force', 'Back to Main Menu'],
   About: ['Back to Main Menu'],
   Settings: ['Brightness', 'Theme', 'Accent', 'Touch Calibrate', 'Back to Main Menu'],
 };

@@ -89,6 +89,7 @@ const state = {
   pages: null,
   feature: null,
   showStatus: true,
+  history: [],
 };
 
 const screen = document.getElementById('screen');
@@ -209,6 +210,8 @@ function bootVersion() {
 /* ── main menu ───────────────────────────────────────────────────── */
 
 function openMenu() {
+  stopDatabaseTimers();
+  state.history = [];
   state.view = 'menu';
   state.selected = 0;
   state.title = '';
@@ -261,10 +264,20 @@ function openList(title, items) {
   render();
 }
 
+function saveList() {
+  if (state.view === 'list') {
+    state.history.push({ title: state.title, items: state.items, pages: state.pages,
+      page: state.page, selected: state.selected });
+  }
+}
+
 function goBack() {
-  if (state.view === 'feature') {
-    stopDashboardTimer();
-    return openMainItem(state.title);
+  if (state.view === 'feature' || (state.view === 'list' && state.history.length)) {
+    stopDatabaseTimers();
+    const previous = state.history.pop();
+    if (!previous) return openMenu();
+    Object.assign(state, previous, { view: 'list', feature: null });
+    return render();
   }
   if (state.view === 'list') {
     if (state.pages && state.page > 0) {
@@ -278,6 +291,7 @@ function goBack() {
 }
 
 function openFeature(name) {
+  saveList();
   state.view = 'feature';
   state.title = name;
   state.feature = name;
@@ -336,8 +350,9 @@ function renderList() {
 
 function activateListItem(item) {
   if (/back|main menu/i.test(item)) return openMenu();
-  if (item === 'Touch Calibrate') {
-    return openFeature(item);
+  if (state.title === 'More' && SUBMENUS[item]) {
+    saveList();
+    return openList(item, SUBMENUS[item]);
   }
   openFeature(item);
 }
@@ -359,7 +374,26 @@ function renderFeature() {
     return renderFoxHunt(panel);
   }
 
-  if (state.feature === 'Touch Calibrate') {
+  if (state.feature === 'Device Info') {
+    panel.append(
+      el('div', 'feature-line', 'Board: ESP32-DIV V2 (preview)'),
+      el('div', 'feature-line dim', 'Chip: ESP32-S3'),
+      el('div', 'feature-line dim', 'Battery: N/A (simulated)'),
+      el('div', 'feature-line warn', 'Heap and temperature unavailable'),
+    );
+  } else if (state.feature === 'Update Firmware') {
+    panel.append(
+      el('div', 'feature-line', 'SD Update: not simulated'),
+      el('div', 'feature-line warn', 'Web OTA disabled for security'),
+      el('div', 'feature-line dim', 'No firmware is written here.'),
+    );
+  } else if (state.feature === 'WiFi Setup' || state.feature === 'TCP Port Scan') {
+    panel.append(
+      el('div', 'feature-line', 'No network in browser preview.'),
+      el('div', 'feature-line dim', 'No credentials or traffic are sent.'),
+      el('div', 'feature-line warn', 'This feature is not simulated.'),
+    );
+  } else if (state.feature === 'Touch Calibrate') {
     panel.append(
       el('div', 'feature-line', 'Touch the four targets.'),
       el('div', 'feature-line dim', 'Preview only \u2014 nothing is saved.'),
@@ -577,6 +611,9 @@ function render() {
 let bootTimer = null;
 
 function startBoot() {
+  stopDatabaseTimers();
+  state.history = [];
+  state.feature = null;
   state.view = 'boot';
   state.bootStep = 0;
   render();
