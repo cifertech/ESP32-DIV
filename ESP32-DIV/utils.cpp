@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "icon.h"
 #include "gps.h"
+#include "NeoPixel.h"
 #include "shared.h"
 #include "utils.h"
 
@@ -2054,6 +2055,7 @@ static bool applyAccent(uint8_t preset){
   s.accentColor = preset;
   applyThemeToPalette(s.theme);
   buildPalette();
+  refreshNeoPixel();
   dirtySettings = true;
   uiDirty = true;
   lastChangeMs = millis();
@@ -2063,6 +2065,7 @@ static bool applyNeoPixel(bool en){
   auto& s = settings();
   if (s.neopixelEnabled == en) return false;
   s.neopixelEnabled = en;
+  refreshNeoPixel();
   dirtySettings = true;
   uiDirty = true;
   lastChangeMs = millis();

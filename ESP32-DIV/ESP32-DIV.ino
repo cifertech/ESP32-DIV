@@ -3,6 +3,7 @@
 #include <TFT_eSPI.h>
 #include <Wire.h>
 #include "SettingsStore.h"
+#include "NeoPixel.h"
 #include "Touchscreen.h"
 #include "config.h"
 #include "ducky.h"
@@ -4683,6 +4684,7 @@ void setup() {
 #endif
   applyThemeToPalette(settings().theme);
   setBrightness(settings().brightness);
+  beginNeoPixel();
 
 #if HAS_PCF8574_BUTTONS
   if (!initPcf8574Buttons()) {
