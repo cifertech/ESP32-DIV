@@ -2286,6 +2286,7 @@ static void handleTouch() {
       bool ok = settingsSave();
       if (ok) {
         dirtySettings = false;
+        lastChangeMs = 0;
         footerToast("Saved", UI.ok);
         delay(250);
         footerToast("      ", UI_BG);
@@ -2511,6 +2512,17 @@ void loop(){
 
   if (changedByButtons || uiDirty) redrawIfChanged();
   updateNeoPixelAnimation();
+
+  if (dirtySettings && lastChangeMs != 0 && millis() - lastChangeMs >= 1200) {
+    if (settingsSave()) {
+      dirtySettings = false;
+      lastChangeMs = 0;
+      Serial.println("[settings] autosaved to SD");
+    } else {
+      lastChangeMs = 0;
+      Serial.println("[settings] autosave failed; use Save when SD is available");
+    }
+  }
 
   delay(2);
 }

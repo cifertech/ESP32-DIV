@@ -4486,6 +4486,7 @@ void handleSettingsSubmenuButtons() {
 }
 
 void handleButtons() {
+    updateNeoPixelAnimation();
     if (in_sub_menu) {
         switch (current_menu_index) {
 

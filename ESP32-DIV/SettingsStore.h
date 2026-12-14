@@ -7,15 +7,19 @@
 #define SETTINGS_PATH "/config/settings.json"
 #endif
 
+constexpr uint8_t ACCENT_PRESET_COUNT = 7;
+constexpr uint8_t NEOPIXEL_RAINBOW_MODE = ACCENT_PRESET_COUNT;
+constexpr uint8_t NEOPIXEL_BRIGHTNESS_DEFAULT = 5;
+
 struct AppSettings {
 
-  uint8_t  brightness = BKL_LEVEL_MED;
+  uint8_t  brightness = 100;
   Theme    theme      = Theme::Dark;
   uint8_t  accentColor = 0;
 
-  bool     neopixelEnabled = false;
+  bool     neopixelEnabled = true;
   uint8_t  neopixelColor = 0;
-  uint8_t  neopixelBrightness = 10;
+  uint8_t  neopixelBrightness = NEOPIXEL_BRIGHTNESS_DEFAULT;
 
   bool     autoWifiScan    = true;
   bool     autoBleScan     = true;
@@ -33,9 +37,6 @@ struct AccentOption {
   const char* name;
   uint16_t color565;
 };
-
-constexpr uint8_t ACCENT_PRESET_COUNT = 7;
-constexpr uint8_t NEOPIXEL_RAINBOW_MODE = ACCENT_PRESET_COUNT;
 
 AppSettings& settings();
 uint8_t accentPresetClamp(uint8_t preset);

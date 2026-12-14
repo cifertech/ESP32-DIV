@@ -105,7 +105,9 @@ bool settingsLoad() {
   s.neopixelColor   = doc["neopixelColor"] | s.neopixelColor;
   if (s.neopixelColor > NEOPIXEL_RAINBOW_MODE) s.neopixelColor = 0;
   s.neopixelBrightness = doc["neopixelBrightness"] | s.neopixelBrightness;
-  if (s.neopixelBrightness < 1 || s.neopixelBrightness > 10) s.neopixelBrightness = 10;
+  if (s.neopixelBrightness < 1 || s.neopixelBrightness > 10) {
+    s.neopixelBrightness = NEOPIXEL_BRIGHTNESS_DEFAULT;
+  }
 
   s.autoWifiScan    = doc["autoWifiScan"]    | s.autoWifiScan;
   s.autoBleScan     = doc["autoBleScan"]     | s.autoBleScan;
@@ -166,7 +168,8 @@ bool settingsSave() {
   t["yMin"] = s.touchYMin;
   t["yMax"] = s.touchYMax;
 
-  bool ok = serializeJson(doc, f) > 0;
+  const size_t expectedBytes = measureJson(doc);
+  bool ok = serializeJson(doc, f) == expectedBytes;
   f.close();
   return ok;
 }
