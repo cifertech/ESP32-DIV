@@ -114,6 +114,7 @@ ESP32-DIV is an open-source, multi-band wireless toolkit built on the **ESP32-S3
 | IR Replay Attack | Captures real IR presses, visualizes, replays, and saves to SD |
 | IR Saved Profiles | Browses IR captures; preserves signal and carrier frequency |
 | Universal IR Controller | Built-in profiles, SD imports, favorites, and remote-style control |
+| Copy IR Controller | User-friendly UI that allows for cloning a complete RC, and saves to SD |
 
 </details>
 <details>
@@ -241,6 +242,7 @@ ESP32DIV consists of two boards:
 ### 1. Board Package & Toolchain Setup
 - **Arduino IDE:** 2.x recommended (or `arduino-cli`).
 - **ESP32 Core Package:** Espressif `esp32` board package **v2.0.14 - v2.0.17** (installed via Arduino Boards Manager: `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`).
+  (Remember to move `platform.txt` from `ESP32-DIV/Libraries/` into `/Arduino15/packages/esp32/hardware/esp32/2.0.1X/`, replacing the original)
 - **Target Boards & Settings:**
   - **ESP32-DIV V2:** Board: `ESP32S3 Dev Module`
     - Flash Size: `16MB (128Mb)`
@@ -286,7 +288,7 @@ Before compiling, you must copy the target display profile from `Libraries/` int
 ### 4. Common Build Troubleshooting
 - **`PCF8574.h: No such file or directory` or undefined `pcf.pinMode`:** Install `PCF8574 library` by **Renzo Mischianti** via the Library Manager.
 - **`Sketch too big / Sketch uses ... of program storage space`:** Change **Partition Scheme** in the Tools menu to `Huge APP (3MB No OTA/1MB SPIFFS)`.
-- **Linker error: `multiple definition of 'spi'` on ESP32-S3:** If using core 2.0.17+ with standalone SmartRC-CC1101, ensure CC1101 driver's internal boolean flag symbol is namespace-isolated from TFT_eSPI's hardware SPI instance.
+- **Linker error: `multiple definition of 'spi'` on ESP32-S3:** If using core 2.0.17+ with standalone SmartRC-CC1101, ensure CC1101 driver's internal boolean flag symbol is namespace-isolated from TFT_eSPI's hardware SPI instance. Ensure `platform.txt` from `Libraries/platform.txt`has been correctly installed into `/Arduino15/packages/esp32/hardware/esp32/2.0.1X/`
 
 <div>&nbsp;</div>
 
