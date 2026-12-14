@@ -49,7 +49,7 @@ export const BLUETOOTH_PAGES = [
     'BLE Scanner',
     'BLE Rubber Ducky',
   ],
-  ['Skimmer Detect', 'Beacon Cloner'],
+  ['Skimmer Detect', 'Beacon Cloner', 'Flipper Detect', 'Flipper Spam'],
 ];
 
 export const SUBMENUS = {

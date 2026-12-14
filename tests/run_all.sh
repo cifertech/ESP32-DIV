@@ -27,6 +27,8 @@ run "Flipper IR importer (mock SD)" python3 tests/firmware_logic/flipper_import_
 run "IR macro sequencer (mock SD)" python3 tests/firmware_logic/ir_macro_test.py
 run "TV-B-Gone sweep (mock IR)" python3 tests/firmware_logic/tv_power_test.py
 run "IR brute force (mock IR)" python3 tests/firmware_logic/ir_brute_test.py
+run "Flipper Detect and Spam (mock BLE)" python3 tests/firmware_logic/flipper_tools_test.py
+run "Fast Pair advertisement (mock BLE)" python3 tests/firmware_logic/fast_pair_test.py
 run "Beacon Cloner (mock BLE)" python3 tests/firmware_logic/beacon_cloner_test.py
 run "Security guards" python3 tests/firmware_logic/security_guards_test.py
 run "TCP scanner screen (mock Wi-Fi)" python3 tests/firmware_logic/tcp_scan_screen_test.py

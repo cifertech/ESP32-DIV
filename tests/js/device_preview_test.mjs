@@ -82,7 +82,7 @@ check(
   WIFI_PAGES.flat().includes('Fox Hunt'),
   'Fox Hunt is reachable from the WiFi submenu',
 );
-check(BLUETOOTH_PAGES[0].length === 8 && BLUETOOTH_PAGES[1].length === 2, 'BT pages 8+2');
+check(BLUETOOTH_PAGES[0].length === 8 && BLUETOOTH_PAGES[1].length === 4, 'BT pages 8+4');
 check(SUBMENUS['2.4GHz'].length === 7, '2.4GHz submenu length');
 check(SUBMENUS.More.length === 4, 'More submenu length');
 check(SUBMENUS['RFID/NFC'].length === 9, 'RFID submenu length');

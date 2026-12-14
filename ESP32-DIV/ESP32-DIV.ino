@@ -92,7 +92,7 @@ const char *wifi_page1_items[WIFI_PAGE1_FEATURES] = {
 
 // Bluetooth submenu uses the same paged footer layout as WiFi.
 static constexpr int BT_PAGE0_FEATURES = 8;
-static constexpr int BT_PAGE1_FEATURES = 2;
+static constexpr int BT_PAGE1_FEATURES = 4;
 static int bluetooth_submenu_page = 0;
 
 const char *bluetooth_page0_items[BT_PAGE0_FEATURES] = {
@@ -107,7 +107,9 @@ const char *bluetooth_page0_items[BT_PAGE0_FEATURES] = {
 
 const char *bluetooth_page1_items[BT_PAGE1_FEATURES] = {
     "Skimmer Detect",
-    "Beacon Cloner"};
+    "Beacon Cloner",
+    "Flipper Detect",
+    "Flipper Spam"};
 
 static FeatureUI::Button s_pagedFooterBtns[2];
 static int s_pagedFooterFocus = -1;  // 0=back, 1=page btn, -1=none
@@ -250,6 +252,8 @@ const unsigned char *bluetooth_page0_icons[BT_PAGE0_FEATURES] = {
 
 const unsigned char *bluetooth_page1_icons[BT_PAGE1_FEATURES] = {
     bitmap_icon_Wireless_4,
+    bitmap_icon_ble_jammer,
+    bitmap_icon_magnifying_glass,
     bitmap_icon_ble_jammer
 };
 
@@ -2109,6 +2113,29 @@ static void runBeaconCloner() {
     while (featureExitButtonPressed()) delay(20);
 }
 
+static void runFlipperTool(bool detect) {
+    feature_active = true;
+    feature_exit_requested = false;
+    FlipperTools::setup(detect);
+    while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
+    while (!feature_exit_requested) {
+        FlipperTools::loop();
+        if (featureExitButtonPressed()) feature_exit_requested = true;
+    }
+    FlipperTools::exit();
+    feature_active = false;
+    feature_exit_requested = false;
+    in_sub_menu = true;
+    is_main_menu = false;
+    submenu_initialized = false;
+    setTouchButtonInputEnabled(false);
+    setTouchNavLabels(nullptr, nullptr, nullptr, nullptr, nullptr);
+    resetTouchNavHeldState();
+    displaySubmenu();
+    delay(200);
+    while (featureExitButtonPressed()) delay(20);
+}
+
 void handleBluetoothSubmenuButtons() {
     if (isButtonPressed(BTN_UP)) {
         current_submenu_index = (current_submenu_index - 1 + active_submenu_size) % active_submenu_size;
@@ -2394,6 +2421,11 @@ void handleBluetoothSubmenuButtons() {
         }
         if (bluetooth_submenu_page == 0 && current_submenu_index == 7) {
             runBleDuckyFeature();
+        }
+
+        if (bluetooth_submenu_page == 1 && (current_submenu_index == 2 || current_submenu_index == 3)) {
+            runFlipperTool(current_submenu_index == 2);
+            return;
         }
 
         if (bluetooth_submenu_page == 1 && current_submenu_index == 1) {
@@ -2719,6 +2751,8 @@ void handleBluetoothSubmenuButtons() {
                     }
                 } else if (bluetooth_submenu_page == 0 && current_submenu_index == 7) {
                     runBleDuckyFeature();
+                } else if (bluetooth_submenu_page == 1 && (current_submenu_index == 2 || current_submenu_index == 3)) {
+                    runFlipperTool(current_submenu_index == 2);
                 } else if (bluetooth_submenu_page == 1 && current_submenu_index == 1) {
                     runBeaconCloner();
                 } else if (bluetooth_submenu_page == 1 && current_submenu_index == 0) {

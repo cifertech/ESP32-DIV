@@ -15,8 +15,8 @@ questionable legality in a competition setting.
 | | Count |
 |---|---|
 | Features KILAZ lists | 87 |
-| Menu-name matches (including approximate mappings) | 44 |
-| **No menu-name match** | **43** |
+| Menu-name matches (including approximate mappings) | 46 |
+| **No menu-name match** | **41** |
 | Listed by KILAZ but not physically possible as described | 3 |
 
 These are **name-based screening counts, not verified feature parity**. A match
@@ -153,7 +153,8 @@ SubGHz support.
 | Flock Detect | Pattern list from `colonelpanichacks/flock-you`. Contested accuracy. Presented by KILAZ as detection, but it matches advertisement signatures. |
 | BLE Fuzzer | Transmitting malformed BLE to unknown devices is a good way to break someone else's hardware. Low educational return. |
 | GATT Explorer | Useful for BLE work, moderate effort, no competition urgency. |
-| Android Spam / Flipper Spam | These exist to annoy people in crowds. Several competition rule sets treat deliberate disruption as disqualifying. |
+| Android Spam / Flipper Spam | The existing BLE Spoofer includes Google Fast Pair and a Samsung-format placeholder; Google model IDs now vary, but popups and Samsung compatibility are unverified. Flipper Spam broadcasts one selected 16-bit service signature as nonconnectable BLE advertising; it does not emulate a Flipper or GATT. Hardware testing remains necessary. |
+| Flipper Detect | Passive four-second scan for 16-bit advertised service UUIDs 0x3081–0x3083, reporting match count and strongest RSSI. It does not parse the 32/128-bit signatures supported by Ghost ESP. Signatures are spoofable and do not authenticate a device. |
 | Beacon Cloner | Implemented under Bluetooth page 2: scans for standard iBeacon manufacturer data, lets the operator select a result, and rebroadcasts its UUID, major, minor and TX-power field. It does not clone the source MAC or arbitrary BLE services. Hardware testing remains necessary. |
 | Freq Analyzer / Freq Scanner / Multi-Freq Scanner / FZ Analyzer | Four entries for roughly one feature: sweeping the CC1101 across bands. The existing SubGHz jammer already steps frequencies. This is naming, not capability. |
 | RAW Recorder | Overlaps `Replay Attack`. |
@@ -172,7 +173,7 @@ that present as an apparently valid input.
 
 **WiFi Setup** accepts a manually entered SSID and password and connects for the
 current session; it supports open networks. Credentials are not saved to flash
-by this feature, and the keyboard visibly displays the password while typing.
+by this feature, and the keyboard masks the password while typing.
 Other radio tools may disconnect or replace the connection. It does not provide
 saved profiles or a network scan in this screen.
 
