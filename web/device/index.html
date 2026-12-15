@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ESP32-DIV device preview (approximation)</title>
-<link rel="stylesheet" href="device.css?v=original-skull-2">
+<link rel="stylesheet" href="device.css?v=dedsec-mock-1">
 </head>
 <body>
 <header>
-  <h1>ESP32-DIV device preview</h1>
+  <h1>ESP32-DIV // DEDSEC-INSPIRED UI MOCK</h1>
   <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
-  <p class="sub">A browser-only preview of the V2 boot animation, menu, and a live
-    WiFi dashboard. Menu labels mirror the current firmware; layout and timing are approximations.</p>
+  <button id="btn-theme" class="theme-button" type="button" aria-pressed="true">Switch to stock palette</button>
+  <p class="sub">A fictional, DedSec-inspired visual skin for the V2 browser simulator. Red/white HUD accents and scanlines are mock styling; menu labels follow the firmware.</p>
   <p class="warn"><strong>Not an emulator.</strong> This page does not run ESP32 code,
     use any hardware, or transmit radio signals. The WiFi dashboard is a
     <em>simulation</em>: its counters come from a deterministic script, not from a
@@ -74,6 +74,6 @@
 <div id="live-region" aria-live="polite" class="visually-hidden"
      style="position:absolute;left:-9999px;top:-9999px;"></div>
 
-<script type="module" src="device.js?v=original-skull-2"></script>
+<script type="module" src="device.js?v=dedsec-mock-1"></script>
 </body>
 </html>

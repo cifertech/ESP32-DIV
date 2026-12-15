@@ -11,10 +11,10 @@ import {
   BLUETOOTH_PAGES,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js?v=original-skull-2';
-import { createWifiDashboard } from './wifi-dashboard.js?v=original-skull-2';
-import { createFoxHunt } from './fox-hunt.js?v=original-skull-2';
-import { BOOT_ART } from './boot-art.js?v=original-skull-2';
+} from './menu-data.js?v=dedsec-mock-1';
+import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-1';
+import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-1';
+import { BOOT_ART } from './boot-art.js?v=dedsec-mock-1';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -683,6 +683,16 @@ document.getElementById('btn-reboot').addEventListener('click', () => {
   clearTimeout(bootTimer);
   startBoot();
 });
+
+const themeButton = document.getElementById('btn-theme');
+if (document.body?.classList && themeButton) {
+  document.body.classList.add('dedsec-theme');
+  themeButton.addEventListener('click', () => {
+    const enabled = document.body.classList.toggle('dedsec-theme');
+    themeButton.textContent = enabled ? 'Switch to stock palette' : 'Switch to DedSec palette';
+    themeButton.setAttribute('aria-pressed', String(enabled));
+  });
+}
 document.getElementById('btn-menu').addEventListener('click', openMenu);
 document.getElementById('btn-back').addEventListener('click', goBack);
 document.getElementById('btn-next').addEventListener('click', nextPage);

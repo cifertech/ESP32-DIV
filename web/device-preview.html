@@ -451,6 +451,84 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fox-note-line { font-size: 6px; line-height: 1.4; color: var(--muted); }
 .fox-note-line.dim { color: #5a6478; }
 
+/* Optional DedSec-inspired mock skin. It changes only browser presentation;
+ * it does not alter firmware code or radio behavior. */
+body.dedsec-theme {
+  --bg: #080809;
+  --panel: #111113;
+  --line: #6d2228;
+  --text: #f1efed;
+  --muted: #a9a1a0;
+  --accent: #ef303b;
+  --screen-bg: #050506;
+  --screen-fg: #f1efed;
+  --screen-ui: #74232a;
+  --green: #ff3944;
+  --red: #ff3944;
+  --cyan: #eee9e4;
+  background:
+    radial-gradient(ellipse at 50% 12%, rgba(212, 29, 42, .15), transparent 48%),
+    linear-gradient(145deg, #0b0a0b, #050506 70%);
+}
+body.dedsec-theme header h1 {
+  letter-spacing: .16em;
+  font-size: clamp(18px, 3vw, 24px);
+  text-transform: uppercase;
+  text-shadow: 2px 0 rgba(239,48,59,.35), -2px 0 rgba(255,255,255,.12);
+}
+body.dedsec-theme .warn {
+  color: #f0dadd;
+  background: #160d0f;
+  border-color: #6d2228;
+}
+body.dedsec-theme .device {
+  background: linear-gradient(155deg, #292326 0%, #121012 46%, #080809 100%);
+  box-shadow: 0 0 0 1px #554044, 0 26px 60px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.06);
+}
+body.dedsec-theme .brand {
+  color: #f0444d;
+  letter-spacing: .4em;
+}
+body.dedsec-theme .screen-frame {
+  box-shadow: inset 0 0 0 1px #57262a, inset 0 0 22px rgba(0,0,0,.95), 0 0 22px rgba(212,29,42,.12);
+}
+body.dedsec-theme .screen::after {
+  content: '';
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+  pointer-events: none;
+  opacity: .12;
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, rgba(255,255,255,.22) 4px, transparent 5px);
+}
+body.dedsec-theme .statusbar { background: #211416; border-bottom-color: #61272c; }
+body.dedsec-theme .menu-cell.selected { background: #311317; }
+body.dedsec-theme .menu-cell.selected .glyph {
+  border-color: var(--accent);
+  box-shadow: 0 0 12px rgba(239,48,59,.42);
+}
+body.dedsec-theme .menu-cell .glyph { background: #171113; border-color: #492328; }
+body.dedsec-theme .reboot-button,
+.theme-button {
+  border: 1px solid #a72e38;
+  border-radius: 3px;
+  background: #241114;
+  color: #fff;
+  padding: 10px 16px;
+  font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .04em;
+  cursor: pointer;
+  margin: 6px;
+}
+body.dedsec-theme .reboot-button:hover,
+.theme-button:hover { background: #45161d; outline: 1px solid #ef303b; }
+body.dedsec-theme .controls button:not(.reboot-button):not(.theme-button) {
+  border-color: #512329;
+  background: #171113;
+  color: #f1efed;
+}
+body.dedsec-theme .controls button:hover { border-color: #ef303b; }
+
 </style>
 </head>
 <body>
@@ -1637,6 +1715,16 @@ document.getElementById('btn-reboot').addEventListener('click', () => {
   clearTimeout(bootTimer);
   startBoot();
 });
+
+const themeButton = document.getElementById('btn-theme');
+if (document.body?.classList && themeButton) {
+  document.body.classList.add('dedsec-theme');
+  themeButton.addEventListener('click', () => {
+    const enabled = document.body.classList.toggle('dedsec-theme');
+    themeButton.textContent = enabled ? 'Switch to stock palette' : 'Switch to DedSec palette';
+    themeButton.setAttribute('aria-pressed', String(enabled));
+  });
+}
 document.getElementById('btn-menu').addEventListener('click', openMenu);
 document.getElementById('btn-back').addEventListener('click', goBack);
 document.getElementById('btn-next').addEventListener('click', nextPage);
