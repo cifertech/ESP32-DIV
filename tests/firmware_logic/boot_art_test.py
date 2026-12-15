@@ -41,7 +41,7 @@ print('All ten skull frames and the logo match firmware bitmap pixels')
 # The preview used to load cached CSS/JS while serving the updated HTML.
 html = (root / 'web/device/index.html').read_text()
 app = (root / 'web/device/device.js').read_text()
-assert 'device.js?v=original-skull-2' in html
-assert 'device.css?v=original-skull-2' in html
-assert './boot-art.js?v=original-skull-2' in app
+assert 'device.js?v=dedsec-mock-2' in html
+assert 'device.css?v=dedsec-mock-2' in html
+assert './boot-art.js?v=dedsec-mock-2' in app
 assert "'boot-glow'" not in app and "'boot-ring'" not in app

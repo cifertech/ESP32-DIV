@@ -74,6 +74,13 @@ Both are fixed:
 - A visible badge (`this clone · v1.7.2-dev.<sha>`) appears on this fork's
   site, so its flashing page cannot be mistaken for the official one.
 
+The checked-in `manifest*.json` files are standalone ESP Web Tools fallbacks
+pinned to the latest published release assets. They must use the exact release
+asset names (the V2 image is `ESP32-DIV-v2-v1.7.2.bin`, not a source-tree
+`*-merged.bin` path). The dynamically generated manifest from `main.js` is
+preferred on the deployed site because it targets the freshly built Pages
+image for that deployment's commit.
+
 ## Local preview
 
     python3 -m http.server -d docs 8000

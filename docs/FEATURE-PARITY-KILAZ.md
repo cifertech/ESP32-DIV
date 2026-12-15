@@ -15,8 +15,8 @@ questionable legality in a competition setting.
 | | Count |
 |---|---|
 | Features KILAZ lists | 87 |
-| Menu-name matches (including approximate mappings) | 44 |
-| **No menu-name match** | **43** |
+| Menu-name matches (including approximate mappings) | 47 |
+| **No menu-name match** | **40** |
 | Listed by KILAZ but not physically possible as described | 3 |
 
 These are **name-based screening counts, not verified feature parity**. A match
@@ -37,13 +37,13 @@ suggests. These are not gaps:
 
 | KILAZ name | This firmware |
 |---|---|
-| Evil Twin Detect | `analyzeNetworks()` flags duplicate SSIDs with different BSSIDs, shown in **WiFi Scanner → Deauth Detector** output |
+| Evil Twin Detect | Dedicated WiFi page 2 screen scans and cycles through APs sharing an SSID with different BSSIDs. **Verify** runs a targeted active scan for the selected SSID on its channel and reports the number of distinct responding BSSIDs (bounded to 32 records). The initial comparison includes at most 64 APs and skips hidden names. This remains a heuristic: legitimate mesh networks can match, scan results can be incomplete, and BSSIDs can be spoofed. It does not deauthenticate or disrupt clients. |
 | Deauth Detector | **Deauth Detector** (full feature, counts per network) |
 | Probe Sniffer | Passive probe capture inside **Packet Monitor**, which additionally writes PCAP |
 | WiFi Geiger | **Fox Hunt** — same job, plus trend direction and history |
 | Bruteforce | **De Bruijn / Brute** (better: de Bruijn sequence rather than na&iuml;ve iteration) |
 | Brightness | **Settings → Brightness** |
-| Channel Analyzer | AP-per-channel counts already drawn by **WiFi Scanner**; a dedicated bar graph is a display change, not a new capability |
+| Channel Analyzer | Dedicated WiFi page 2 screen displays channel 1–14 AP counts as scaled bars from a Wi-Fi scan. Counts are not channel utilization or interference measurements; available channels depend on the radio configuration. |
 | Ping Scanner | **ARP Scanner** (local ARP discovery, not an ICMP ping sweep) |
 | Skimmer Detect | **Bluetooth → Skimmer Detect** |
 | MouseJack Detect | **2.4GHz → MouseJack Scan** |
@@ -147,13 +147,14 @@ SubGHz support.
 | Feature | Assessment |
 |---|---|
 | Station Tracker | Packet Monitor now records bounded association request/response observations per station and AP, reporting them on Serial at teardown. It is channel-dependent, tracks only twelve pairs, does not persist across sessions, and cannot prove a client remains associated. |
-| Rogue AP Scanner | Needs a user-maintained whitelist to be meaningful; a scan plus a stored list is a small addition. |
+| Rogue AP Scanner | **WiFi page 2 → Rogue AP Scanner** runs a bounded active scan, lets the user trust/untrust selected BSSIDs, and stores up to 24 trusted BSSIDs in NVS. “Not trusted” means only “not in your local list”—not proof of a rogue AP. The list is manually curated, BSSIDs can be spoofed, and only the first 24 scan results are retained for display. |
 | Pwnagotchi Detect | A beacon-fingerprint matcher. Novelty; low competition value. |
 | Camera Finder / WiFi Cam Detect | Pattern lists. The BLE side matches advertised names, so it reports what a device calls itself. Note this is a caution about the *method*, not a claim that nothing detects cameras: Wi-Fi cameras do emit traffic with recognisable characteristics, which is why KILAZ lists a separate traffic-pattern tool. |
 | Flock Detect | Pattern list from `colonelpanichacks/flock-you`. Contested accuracy. Presented by KILAZ as detection, but it matches advertisement signatures. |
 | BLE Fuzzer | Transmitting malformed BLE to unknown devices is a good way to break someone else's hardware. Low educational return. |
 | GATT Explorer | Useful for BLE work, moderate effort, no competition urgency. |
-| Android Spam / Flipper Spam | These exist to annoy people in crowds. Several competition rule sets treat deliberate disruption as disqualifying. |
+| Android Spam / Flipper Spam | The existing BLE Spoofer includes Google Fast Pair and a Samsung-format placeholder; Google model IDs now vary, but popups and Samsung compatibility are unverified. Flipper Spam broadcasts one selected 16-bit service signature as nonconnectable BLE advertising; it does not emulate a Flipper or GATT. Hardware testing remains necessary. |
+| Flipper Detect | Passive four-second scan for 16-bit advertised service UUIDs 0x3081–0x3083, reporting match count and strongest RSSI. It does not parse the 32/128-bit signatures supported by Ghost ESP. Signatures are spoofable and do not authenticate a device. |
 | Beacon Cloner | Implemented under Bluetooth page 2: scans for standard iBeacon manufacturer data, lets the operator select a result, and rebroadcasts its UUID, major, minor and TX-power field. It does not clone the source MAC or arbitrary BLE services. Hardware testing remains necessary. |
 | Freq Analyzer / Freq Scanner / Multi-Freq Scanner / FZ Analyzer | Four entries for roughly one feature: sweeping the CC1101 across bands. The existing SubGHz jammer already steps frequencies. This is naming, not capability. |
 | RAW Recorder | Overlaps `Replay Attack`. |
@@ -172,7 +173,7 @@ that present as an apparently valid input.
 
 **WiFi Setup** accepts a manually entered SSID and password and connects for the
 current session; it supports open networks. Credentials are not saved to flash
-by this feature, and the keyboard visibly displays the password while typing.
+by this feature, and the keyboard masks the password while typing.
 Other radio tools may disconnect or replace the connection. It does not provide
 saved profiles or a network scan in this screen.
 

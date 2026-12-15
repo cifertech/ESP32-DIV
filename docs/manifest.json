@@ -6,7 +6,7 @@
     {
       "chipFamily": "ESP32-S3",
       "parts": [
-        { "path": "firmware/ESP32-DIV-v2-v1.7.2-merged.bin?cb=20260806", "offset": 0 }
+        { "path": "https://github.com/deoviron3d/ESP32-DIV/releases/download/v1.7.2-build.973f20e/ESP32-DIV-v2-v1.7.2.bin", "offset": 0 }
       ]
     }
   ]

@@ -6,6 +6,7 @@
 #include "icon.h"
 #include "BleDisplay.h"
 #include "IBeacon.h"
+#include "FlipperBle.h"
 #include "shared.h"
 #include "utils.h"
 
@@ -263,6 +264,14 @@ bool generateSamsungAdvPacket(uint8_t modelIndex, BLEAdvertisementData& advData)
 bool generateGoogleAdvPacket(BLEAdvertisementData& advData) {
   uint8_t advDataRaw[GOOGLE_ADV_SIZE];
   memcpy(advDataRaw, GOOGLE_ADV_TEMPLATE, GOOGLE_ADV_SIZE);
+  // Model ID examples adapted from ESP32WifiPhisher (MIT); no promise that
+  // a given Android version resolves these IDs or displays a popup.
+  static const uint8_t modelIds[][3] = {
+    {0x47, 0x00, 0x00}, {0x92, 0xBB, 0xBD}, {0x82, 0x1F, 0x66},
+    {0xF5, 0x24, 0x94}, {0x71, 0x8F, 0xA4}, {0xCD, 0x82, 0x56}
+  };
+  const size_t model = static_cast<size_t>(random(sizeof(modelIds) / sizeof(modelIds[0])));
+  memcpy(advDataRaw + 8, modelIds[model], 3);
   advDataRaw[GOOGLE_ADV_SIZE - 1] = (uint8_t)(random(121) - 100);
   advData.addData(std::string((char*)advDataRaw, GOOGLE_ADV_SIZE));
   return true;
@@ -9745,3 +9754,92 @@ void exit() {
   initialized = false; scanner = nullptr; advertiser = nullptr;
 }
 } // namespace BeaconCloner
+
+// Flipper-style 16-bit service UUIDs are public, spoofable heuristics.
+// Detection is not authentication; broadcast does not emulate GATT services.
+namespace FlipperTools {
+static BLEScan* scanner;
+static BLEAdvertising* advertiser;
+static bool initialized, sending, isDetect;
+static uint16_t found;
+static int strongest;
+static unsigned selected;
+
+static void draw(const char* message) {
+  bleClearBody(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, TFT_BLACK);
+  tft.setCursor(10, 40); tft.print(isDetect ? "Flipper Detect" : "Flipper Spam");
+  tft.setCursor(10, 70); tft.print(message);
+  tft.setTextFont(1);
+  if (isDetect) {
+    tft.setCursor(10, 104); tft.printf("Matches: %u", (unsigned)found);
+    if (found) { tft.setCursor(10, 124); tft.printf("Best RSSI: %d dBm", strongest); }
+    tft.setCursor(10, 149); tft.print("UUID match is not identity");
+    setTouchNavLabels("Scan", nullptr, "Exit", nullptr, nullptr);
+  } else {
+    tft.setCursor(10, 104); tft.printf("16-bit UUID: %04X", (unsigned)flipper_ble::kServices[selected]);
+    tft.setCursor(10, 126); tft.print("Advertising only; no GATT");
+    tft.setCursor(10, 148); tft.print("Use only with permission");
+    setTouchNavLabels("Next", nullptr, "Exit", nullptr, sending ? "Stop" : "Start");
+  }
+  redrawTouchButtonBar();
+}
+static void stop() { if (advertiser) advertiser->stop(); sending = false; }
+static void scan() {
+  stop(); found = 0; strongest = -127;
+  draw("Scanning for 4 seconds...");
+  scanner->stop(); scanner->setAdvertisedDeviceCallbacks(nullptr);
+  scanner->clearResults(); scanner->setActiveScan(false);
+  BLEScanResults results = scanner->start(4, false);
+  for (int i = 0; i < results.getCount(); ++i) {
+    BLEAdvertisedDevice device = results.getDevice(i);
+    if (flipper_ble::hasSignature(device.getPayload(), device.getPayloadLength())) {
+      if (found != UINT16_MAX) ++found;
+      if (device.getRSSI() > strongest) strongest = device.getRSSI();
+    }
+  }
+  scanner->clearResults();
+  draw(found ? "Possible matches found" : "No matches found");
+}
+static void toggle() {
+  if (sending) { stop(); draw("Stopped"); return; }
+  const uint16_t uuid = flipper_ble::kServices[selected];
+  const uint8_t payload[] = {2, 1, 6, 3, 3, uint8_t(uuid), uint8_t(uuid >> 8),
+                             8, 9, 'F', 'l', 'i', 'p', 'p', 'e', 'r'};
+  BLEAdvertisementData adv;
+  adv.addData(std::string((const char*)payload, sizeof(payload)));
+  advertiser->stop();
+  advertiser->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
+  advertiser->setAdvertisementData(adv);
+  advertiser->setMinInterval(0x00a0); advertiser->setMaxInterval(0x00a0);
+  sending = advertiser->start();
+  draw(sending ? "Broadcasting" : "Broadcast failed");
+}
+void setup(bool detect) {
+  scanner = nullptr; advertiser = nullptr; initialized = sending = false;
+  isDetect = detect; found = 0; strongest = -127; selected = 0;
+  if (!bleRequireStackOrExit()) return;
+  pauseBackgroundRadioTasks(); setTouchButtonInputEnabled(true);
+  scanner = BLEDevice::getScan(); advertiser = BLEDevice::getAdvertising();
+  if (!scanner || !advertiser) { feature_exit_requested = true; return; }
+  scanner->stop(); advertiser->stop(); initialized = true;
+  draw(detect ? "Press Scan" : "Press Start");
+}
+void loop() {
+  if (!initialized) { feature_exit_requested = true; return; }
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) {
+    if (isDetect) scan();
+    else { stop(); selected = (selected + 1) % 3; draw("Press Start"); }
+  }
+  if (!isDetect && isButtonPressedEdge(BTN_RIGHT)) toggle();
+  delay(20);
+}
+void exit() {
+  stop();
+  if (scanner) { scanner->stop(); scanner->setAdvertisedDeviceCallbacks(nullptr); scanner->clearResults(); }
+  initialized = false; scanner = nullptr; advertiser = nullptr;
+}
+} // namespace FlipperTools

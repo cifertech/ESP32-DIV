@@ -9,6 +9,8 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "WifiHelpers.h"
+#include "WifiSurvey.h"
+#include "RogueApList.h"
 #include "OuiLookup.h"
 #include "Eapol.h"
 #include "RemoteId.h"
@@ -10711,3 +10713,221 @@ void loop() {
   delay(10);
 }
 } // namespace TcpPortScan
+
+// Channel distribution and same-SSID observation, not RF utilization or proof
+// of a malicious AP. Both use a bounded snapshot of an ordinary Wi-Fi scan.
+namespace WifiSurvey {
+static wifi_survey::Snapshot snapshot;
+static bool detectTwins, scanned, failed;
+static size_t selected;
+static bool verified = false;
+static uint8_t verifiedBssids = 0;
+static int8_t verifiedStrongestRssi = -127;
+static bool verifyFailed = false;
+static void draw(const char* message) {
+  featureClearContent(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, TFT_BLACK);
+  tft.setCursor(8, 40); tft.print(detectTwins ? "Evil Twin Detect" : "Channel Analyzer");
+  tft.setTextFont(1);
+  tft.setCursor(8, 62); tft.print(message);
+  if (scanned && !failed && detectTwins) {
+    const size_t matches = snapshot.duplicateCount();
+    tft.setCursor(8, 80); tft.printf("Same-SSID APs: %u", (unsigned)matches);
+    if (matches) {
+      const auto& ap = snapshot.aps[snapshot.duplicateAt(selected)];
+      tft.setCursor(8, 98); tft.printf("%u/%u  Ch %u  %d dBm", (unsigned)(selected+1), (unsigned)matches, ap.channel, ap.rssi);
+      tft.setCursor(8, 116); tft.printf("SSID: %.26s", ap.ssid);
+      tft.setCursor(8, 134); tft.printf("%02X:%02X:%02X:%02X:%02X:%02X", ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5]);
+    }
+    tft.setCursor(8, 156); tft.print("Shared SSIDs can be normal.");
+    tft.setCursor(8, 170); tft.print("Not proof of an attack.");
+    if (verified) {
+      tft.setCursor(8, 190); tft.setTextColor(verifyFailed ? UI_WARN : UI_OK, TFT_BLACK);
+      if (verifyFailed) tft.print("Targeted scan failed");
+      else tft.printf("Active scan: %u BSSID(s), strongest %d dBm", verifiedBssids, verifiedStrongestRssi);
+    }
+    if (snapshot.total > snapshot.count) { tft.setCursor(8, 207); tft.print("First 64 APs compared only"); }
+  } else if (scanned && !failed) {
+    unsigned maxCount = 1;
+    for (unsigned i=0; i<14; ++i) if (snapshot.channels[i] > maxCount) maxCount = snapshot.channels[i];
+    for (unsigned i=0; i<14; ++i) {
+      const int x = 8 + (i/7)*116, y = 80 + (i%7)*17;
+      tft.setCursor(x,y); tft.printf("%2u:%3u", i+1, snapshot.channels[i]);
+      const int width = (snapshot.channels[i] * 52u) / maxCount;
+      if (width) tft.fillRect(x+42,y, width, 7, UI_TEXT);
+    }
+    tft.setCursor(8, 207); tft.printf("APs: %u (not airtime)", (unsigned)snapshot.total);
+  }
+  setTouchNavLabels("Scan", detectTwins ? "Next" : nullptr, "Exit", nullptr, detectTwins ? "Verify" : nullptr);
+  redrawTouchButtonBar();
+}
+static void scan() {
+  snapshot = wifi_survey::Snapshot{}; selected = 0; scanned = false; failed = false;
+  verified = false; verifyFailed = false; verifiedBssids = 0; verifiedStrongestRssi = -127;
+  draw("Scanning; please wait...");
+  WiFi.mode(WIFI_STA); WiFi.disconnect(true, true); delay(40); WiFi.scanDelete();
+  const int n = WiFi.scanNetworks(false, true, false, wifiStaScanMsPerChannel());
+  failed = n < 0;
+  if (!failed) for (int i = 0; i < n; ++i) {
+    const String ssid = WiFi.SSID(i);
+    snapshot.add(ssid.c_str(), WiFi.BSSID(i), WiFi.RSSI(i), WiFi.channel(i));
+  }
+  WiFi.scanDelete(); scanned = true;
+  draw(failed ? "Scan failed; try again" : "Scan complete");
+}
+static void verifySelectedSsid() {
+  const size_t matches = snapshot.duplicateCount();
+  if (!detectTwins || !scanned || failed || !matches) return;
+  const size_t apIndex = snapshot.duplicateAt(selected);
+  if (apIndex >= snapshot.count) return;
+  const wifi_survey::Ap& target = snapshot.aps[apIndex];
+  verified = true; verifyFailed = false; verifiedBssids = 0; verifiedStrongestRssi = -127;
+  draw("Actively probing selected SSID...");
+
+  WiFi.scanDelete();
+  wifi_scan_config_t config = {};
+  config.ssid = reinterpret_cast<uint8_t*>(const_cast<char*>(target.ssid));
+  config.channel = target.channel;
+  config.show_hidden = true;
+  config.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+  config.scan_time.active.min = 100;
+  config.scan_time.active.max = 300;
+  if (esp_wifi_scan_start(&config, true) != ESP_OK) {
+    verifyFailed = true;
+    draw("Targeted scan failed");
+    return;
+  }
+  uint16_t count = 0;
+  if (esp_wifi_scan_get_ap_num(&count) != ESP_OK) {
+    verifyFailed = true;
+    draw("Could not read scan results");
+    return;
+  }
+  const uint16_t capacity = min(count, (uint16_t)32);
+  wifi_ap_record_t* records = capacity ? static_cast<wifi_ap_record_t*>(calloc(capacity, sizeof(wifi_ap_record_t))) : nullptr;
+  if (capacity && !records) {
+    verifyFailed = true;
+    draw("Not enough memory for results");
+    return;
+  }
+  uint16_t readCount = capacity;
+  const esp_err_t readResult = capacity ? esp_wifi_scan_get_ap_records(&readCount, records) : ESP_OK;
+  if (readResult != ESP_OK) {
+    free(records);
+    verifyFailed = true;
+    draw("Could not read scan results");
+    return;
+  }
+  for (uint16_t i = 0; i < readCount; ++i) {
+    if (strncmp(reinterpret_cast<const char*>(records[i].ssid), target.ssid, sizeof(records[i].ssid)) != 0) continue;
+    bool seen = false;
+    for (uint16_t j = 0; j < i; ++j) {
+      if (strncmp(reinterpret_cast<const char*>(records[j].ssid), target.ssid, sizeof(records[j].ssid)) == 0 &&
+          memcmp(records[j].bssid, records[i].bssid, sizeof(records[i].bssid)) == 0) { seen = true; break; }
+    }
+    if (!seen && verifiedBssids < UINT8_MAX) ++verifiedBssids;
+    if (records[i].rssi > verifiedStrongestRssi) verifiedStrongestRssi = records[i].rssi;
+  }
+  free(records);
+  draw("Active scan complete; heuristic only");
+}
+void setup(bool twins) {
+  detectTwins = twins; scanned = false; failed = false; selected = 0;
+  verified = false; verifyFailed = false; verifiedBssids = 0; verifiedStrongestRssi = -127;
+  snapshot = wifi_survey::Snapshot{};
+  pauseBackgroundRadioTasks(); setTouchButtonInputEnabled(true);
+  draw("Press Scan");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) scan();
+  if (detectTwins && isButtonPressedEdge(BTN_DOWN)) {
+    const size_t n = snapshot.duplicateCount();
+    if (n) { selected = (selected+1)%n; verified = false; draw("Same SSID, different BSSID"); }
+  }
+  if (detectTwins && isButtonPressedEdge(BTN_RIGHT)) verifySelectedSsid();
+  delay(20);
+}
+void exit() { WiFi.scanDelete(); WiFi.disconnect(true, true); }
+} // namespace WifiSurvey
+
+namespace RogueApScanner {
+static constexpr size_t kMaxRogueScanAps = 24;
+static wifi_survey::Ap s_aps[kMaxRogueScanAps]{};
+static size_t s_count = 0;
+static size_t s_total = 0;
+static rogue_ap::Allowlist s_trusted;
+static Preferences s_store;
+static size_t s_selected = 0;
+static bool s_scanned = false;
+static bool s_failed = false;
+static bool s_saveFailed = false;
+
+static bool trusted(const uint8_t* mac) { return s_trusted.contains(mac); }
+static void draw(const char* status) {
+  featureClearContent(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextFont(2); tft.setTextSize(1);
+  tft.setTextColor(UI_TEXT, TFT_BLACK); tft.setCursor(8, 40); tft.print("Rogue AP Scanner");
+  tft.setTextFont(1); tft.setCursor(8, 62); tft.print(status);
+  if (s_scanned && !s_failed) {
+    tft.setCursor(8, 82); tft.printf("APs %u/%u  Trusted %u/%u", (unsigned)s_count, (unsigned)s_total,
+                                      (unsigned)s_trusted.count, rogue_ap::kCapacity);
+    if (s_count) {
+      const auto& ap = s_aps[s_selected];
+      const bool ok = trusted(ap.bssid);
+      tft.setTextColor(ok ? UI_OK : UI_WARN, TFT_BLACK);
+      tft.setCursor(8, 104); tft.printf("%u/%u %s", (unsigned)(s_selected+1), (unsigned)s_count,
+                                        ok ? "TRUSTED" : "NOT TRUSTED");
+      tft.setTextColor(UI_TEXT, TFT_BLACK);
+      tft.setCursor(8, 122); tft.printf("SSID: %.27s", ap.ssid[0] ? ap.ssid : "(hidden)");
+      tft.setCursor(8, 140); tft.printf("BSSID %02X:%02X:%02X:%02X:%02X:%02X", ap.bssid[0], ap.bssid[1], ap.bssid[2], ap.bssid[3], ap.bssid[4], ap.bssid[5]);
+      tft.setCursor(8, 158); tft.printf("Ch %u  RSSI %d dBm", ap.channel, ap.rssi);
+      tft.setCursor(8, 180); tft.print("Untrusted does not mean rogue.");
+      tft.setCursor(8, 194); tft.print("Compare with your inventory.");
+      if (s_saveFailed) { tft.setTextColor(UI_WARN, TFT_BLACK); tft.setCursor(8, 212); tft.print("Whitelist save failed"); }
+    }
+  }
+  const char* trustLabel = s_count ? (trusted(s_aps[s_selected].bssid) ? "Remove" : "Trust") : nullptr;
+  setTouchNavLabels("Scan", "Next", "Exit", "Prev", trustLabel);
+  redrawTouchButtonBar();
+}
+static void scan() {
+  memset(s_aps, 0, sizeof(s_aps)); s_count=0; s_total=0; s_selected = 0; s_scanned = false; s_failed = false; s_saveFailed=false;
+  draw("Scanning nearby access points...");
+  WiFi.mode(WIFI_STA); WiFi.disconnect(true, true); delay(40); WiFi.scanDelete();
+  const int n=WiFi.scanNetworks(false,true,false,wifiStaScanMsPerChannel());
+  s_failed=n<0;
+  if (!s_failed) for(int i=0;i<n;i++) { const String ssid=WiFi.SSID(i); ++s_total; if (s_count < kMaxRogueScanAps) { wifi_survey::Ap& ap=s_aps[s_count++]; const char* name=ssid.c_str(); size_t len=0; while(len<32 && name[len]) { ap.ssid[len]=name[len]; ++len; } ap.ssid[len]=0; memcpy(ap.bssid,WiFi.BSSID(i),6); int r=WiFi.RSSI(i); ap.rssi=r < -127 ? -127 : r > 0 ? 0 : (int8_t)r; int ch=WiFi.channel(i); ap.channel=ch>=1 && ch<=14 ? (uint8_t)ch : 0; } }
+  WiFi.scanDelete(); s_scanned=true;
+  draw(s_failed ? "Scan failed; retry" : (s_total>s_count ? "Scan complete; first 24 shown" : "Scan complete"));
+}
+static void saveList() {
+  if (!s_store.begin("rogueap", false)) { s_saveFailed=true; return; }
+  const size_t n=s_store.putBytes("trusted", s_trusted.macs, (size_t)s_trusted.count*6);
+  s_store.end();
+  s_saveFailed=n!=(size_t)s_trusted.count*6;
+}
+void setup() {
+  s_selected=0; s_scanned=false; s_failed=false; s_saveFailed=false; memset(s_aps,0,sizeof(s_aps)); s_count=0; s_total=0; s_trusted=rogue_ap::Allowlist{};
+  if (s_store.begin("rogueap", true)) {
+    size_t n=s_store.getBytesLength("trusted");
+    if (n<=sizeof(s_trusted.macs) && n%6==0) { uint8_t data[sizeof(s_trusted.macs)]{}; if(n) s_store.getBytes("trusted",data,n); s_trusted.load(data,n); }
+    s_store.end();
+  }
+  pauseBackgroundRadioTasks(); setTouchButtonInputEnabled(true); draw("Mark known BSSIDs trusted.");
+}
+void loop() {
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) scan();
+  if (s_scanned && s_count) {
+    if (isButtonPressedEdge(BTN_DOWN)) { s_selected=(s_selected+1)%s_count; draw("Selected AP"); }
+    if (isButtonPressedEdge(BTN_UP)) { s_selected=(s_selected+s_count-1)%s_count; draw("Selected AP"); }
+    if (isButtonPressedEdge(BTN_RIGHT)) { s_saveFailed=!s_trusted.toggle(s_aps[s_selected].bssid); if(!s_saveFailed) saveList(); draw(s_saveFailed?"Whitelist full or save failed":"Whitelist updated"); }
+  }
+  delay(20);
+}
+void exit() { WiFi.scanDelete(); WiFi.disconnect(true,true); WifiScan::resumeBackgroundWifiScan(); }
+}

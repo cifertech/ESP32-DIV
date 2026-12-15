@@ -27,6 +27,10 @@ run "Flipper IR importer (mock SD)" python3 tests/firmware_logic/flipper_import_
 run "IR macro sequencer (mock SD)" python3 tests/firmware_logic/ir_macro_test.py
 run "TV-B-Gone sweep (mock IR)" python3 tests/firmware_logic/tv_power_test.py
 run "IR brute force (mock IR)" python3 tests/firmware_logic/ir_brute_test.py
+run "Wi-Fi survey (mock WiFi)" python3 tests/firmware_logic/wifi_survey_test.py
+run "Rogue AP trusted BSSID list" python3 tests/firmware_logic/rogue_ap_list_test.py
+run "Flipper Detect and Spam (mock BLE)" python3 tests/firmware_logic/flipper_tools_test.py
+run "Fast Pair advertisement (mock BLE)" python3 tests/firmware_logic/fast_pair_test.py
 run "Beacon Cloner (mock BLE)" python3 tests/firmware_logic/beacon_cloner_test.py
 run "Security guards" python3 tests/firmware_logic/security_guards_test.py
 run "TCP scanner screen (mock Wi-Fi)" python3 tests/firmware_logic/tcp_scan_screen_test.py
@@ -45,6 +49,7 @@ run "Upstream issue fixes (run)" /tmp/spectra_issue_fixes
 run "Jammer channel tables in band (issue #259)" python3 tools/check_jammer_tables.py
 run "Menu arrays match declared sizes (Fox Hunt)" python3 tools/check_menu_arrays.py
 run "KILAZ feature parity table" python3 tools/check_feature_parity.py
+run "ESP Web Tools manifests match release assets" python3 tests/test_esp_web_manifests.py
 run "OUI parser vs registry format" python3 tools/check_oui_parser.py
 run "Deauth frame geometry (issue #253)" python3 tools/check_deauth_frames.py
 run "Teardown paths, radio serialisation, capture pool (#126, #217, #274, #275)" \
