@@ -49,6 +49,7 @@ run "Upstream issue fixes (run)" /tmp/spectra_issue_fixes
 run "Jammer channel tables in band (issue #259)" python3 tools/check_jammer_tables.py
 run "Menu arrays match declared sizes (Fox Hunt)" python3 tools/check_menu_arrays.py
 run "KILAZ feature parity table" python3 tools/check_feature_parity.py
+run "ESP Web Tools manifests match release assets" python3 tests/test_esp_web_manifests.py
 run "OUI parser vs registry format" python3 tools/check_oui_parser.py
 run "Deauth frame geometry (issue #253)" python3 tools/check_deauth_frames.py
 run "Teardown paths, radio serialisation, capture pool (#126, #217, #274, #275)" \
