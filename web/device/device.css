@@ -521,3 +521,74 @@ body.dedsec-theme .controls button:not(.reboot-button):not(.theme-button) {
   color: #f1efed;
 }
 body.dedsec-theme .controls button:hover { border-color: #ef303b; }
+
+/* Extra HUD finish for the optional mock-only theme. */
+body.dedsec-theme .device::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 30px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0444d;
+  box-shadow: 0 0 7px #ef303b, 0 0 16px rgba(239,48,59,.55);
+}
+body.dedsec-theme .sim-badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 2px 4px;
+  color: #ffd9dc;
+  background: #351218;
+  border: 1px solid #87313b;
+  border-radius: 2px;
+  font-size: 7px;
+  letter-spacing: .16em;
+  vertical-align: 1px;
+}
+body.dedsec-theme .screen {
+  background-image: radial-gradient(ellipse at center, rgba(114,20,28,.10), transparent 72%);
+  box-shadow: inset 0 0 24px rgba(239,48,59,.045);
+}
+body.dedsec-theme .screen::before {
+  content: '';
+  position: absolute;
+  z-index: 19;
+  inset: 5px;
+  pointer-events: none;
+  opacity: .54;
+  background:
+    linear-gradient(var(--accent),var(--accent)) left top / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left top / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right top / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right top / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left bottom / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left bottom / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right bottom / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right bottom / 1px 12px no-repeat;
+}
+body.dedsec-theme .menu-cell.selected .glyph {
+  animation: dedsec-lock 1.7s ease-in-out infinite;
+}
+body.dedsec-theme .feature-title {
+  text-shadow: 1px 0 rgba(239,48,59,.6), -1px 0 rgba(255,255,255,.2);
+}
+body.dedsec-theme .karma-live:not(:empty),
+body.dedsec-theme .fox-live:not(:empty) {
+  color: #ffd9dc;
+  border-color: #a72e38;
+  background: rgba(116,35,42,.18);
+}
+body.dedsec-theme .controls h2 {
+  color: #f0444d;
+  text-transform: uppercase;
+  letter-spacing: .18em;
+}
+body.dedsec-theme .hint { border-left-color: #a72e38; }
+@keyframes dedsec-lock {
+  0%, 100% { box-shadow: 0 0 5px rgba(239,48,59,.24); }
+  50% { box-shadow: 0 0 13px rgba(239,48,59,.58); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.dedsec-theme .menu-cell.selected .glyph { animation: none; }
+}
