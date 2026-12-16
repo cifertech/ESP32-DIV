@@ -3,6 +3,7 @@
 #include <TFT_eSPI.h>
 #include <Wire.h>
 #include "SettingsStore.h"
+#include "MenuNav.h"
 #include "Touchscreen.h"
 #include "config.h"
 #include "ducky.h"
@@ -2859,21 +2860,16 @@ void handleBluetoothSubmenuButtons() {
 }
 
 void handleNRFSubmenuButtons() {
+    if (active_submenu_size <= 0) return;
     if (isButtonPressed(BTN_UP)) {
-        current_submenu_index = (current_submenu_index - 1 + active_submenu_size) % active_submenu_size;
-        if (current_submenu_index < 0) {
-            current_submenu_index = NUM_SUBMENU_ITEMS - 1;
-        }
+        current_submenu_index = wrapMenuIndex(current_submenu_index, -1, active_submenu_size);
         last_interaction_time = millis();
         displaySubmenu();
         delay(200);
     }
 
     if (isButtonPressed(BTN_DOWN)) {
-        current_submenu_index = (current_submenu_index + 1) % active_submenu_size;
-        if (current_submenu_index >= NUM_SUBMENU_ITEMS) {
-            current_submenu_index = 0;
-        }
+        current_submenu_index = wrapMenuIndex(current_submenu_index, 1, active_submenu_size);
         last_interaction_time = millis();
         displaySubmenu();
         delay(200);
@@ -3334,21 +3330,16 @@ void handleNRFSubmenuButtons() {
 }
 
 void handleSubGHzSubmenuButtons() {
+    if (active_submenu_size <= 0) return;
     if (isButtonPressed(BTN_UP)) {
-        current_submenu_index = (current_submenu_index - 1 + active_submenu_size) % active_submenu_size;
-        if (current_submenu_index < 0) {
-            current_submenu_index = NUM_SUBMENU_ITEMS - 1;
-        }
+        current_submenu_index = wrapMenuIndex(current_submenu_index, -1, active_submenu_size);
         last_interaction_time = millis();
         displaySubmenu();
         delay(200);
     }
 
     if (isButtonPressed(BTN_DOWN)) {
-        current_submenu_index = (current_submenu_index + 1) % active_submenu_size;
-        if (current_submenu_index >= NUM_SUBMENU_ITEMS) {
-            current_submenu_index = 0;
-        }
+        current_submenu_index = wrapMenuIndex(current_submenu_index, 1, active_submenu_size);
         last_interaction_time = millis();
         displaySubmenu();
         delay(200);

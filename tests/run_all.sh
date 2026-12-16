@@ -21,6 +21,10 @@ run() {
 }
 
 run "C++ firmware helpers" ./tests/run_tests.sh
+run "Menu cursor wraps within active submenu" \
+  g++ -std=c++17 -Wall -Wextra -Werror -IESP32-DIV \
+  tests/firmware_logic/menu_nav.cpp -o /tmp/spectra_menu_nav
+run "Menu cursor wrap behavior" /tmp/spectra_menu_nav
 run "Device Info screen (host stubs)" python3 tests/firmware_logic/device_info_test.py
 run "Tools section screens (host stubs)" python3 tests/firmware_logic/tools_section_test.py
 run "Flipper IR importer (mock SD)" python3 tests/firmware_logic/flipper_import_test.py
