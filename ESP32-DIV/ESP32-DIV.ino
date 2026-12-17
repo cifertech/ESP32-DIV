@@ -929,8 +929,10 @@ static bool isTouchNavSlotDown(int idx) {
 
 bool isPhysicalButtonPressed(int buttonPin) {
 #if HAS_PCF8574_BUTTONS
-  if (getPcf8574Address() != 0) {
-    return !pcf.digitalRead(buttonPin);
+  if (getPcf8574Address() != 0 && i2cBusLock(50)) {
+    const bool pressed = !pcf.digitalRead(buttonPin);
+    i2cBusUnlock();
+    return pressed;
   }
 #endif
   return false;
@@ -969,9 +971,10 @@ bool isTouchNavButtonPressedEdge(int buttonPin) {
 
 bool isButtonPressedEdge(int buttonPin) {
 #if HAS_PCF8574_BUTTONS
-  if (getPcf8574Address() != 0) {
+  if (getPcf8574Address() != 0 && i2cBusLock(50)) {
     const int idx = buttonPin % 8;
     const bool cur = pcf.digitalRead(buttonPin);
+    i2cBusUnlock();
     const bool edge = !cur && s_pcfButtonLastState[idx];
     s_pcfButtonLastState[idx] = cur;
     if (edge) {
@@ -1394,6 +1397,8 @@ static void runSimple(void (*setupFn)(), void (*loopFn)(), void (*exitFn)() = nu
     setTouchButtonInputEnabled(true);
     setupFn();
     if (isNotificationVisible() && !feature_active) {
+        // Wait for release of the launch SELECT press so the error message stays visible.
+        while (featureExitButtonPressed()) delay(20);
         while (!feature_exit_requested && !featureExitButtonPressed()) {
             int tx, ty;
             if (readTouchXY(tx, ty) && notificationHandleTouch(tx, ty) != NotificationAction::None) {

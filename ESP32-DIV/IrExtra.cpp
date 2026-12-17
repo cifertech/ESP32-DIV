@@ -87,6 +87,11 @@ void hvacLoop() {
 
 void hvacExit() {
   s_run = false;
+  // On ESP32-DIV V2, IR_TX_PIN (GPIO 14) is shared with nRF24 #3 CE.
+  // Skip releasing when IR_TX_PIN aliases SD_CS (e.g. V1 GPIO 5).
+#if (!defined(SD_CS) || (IR_TX_PIN != SD_CS)) && (!defined(CSN_PIN_1) || (IR_TX_PIN != CSN_PIN_1))
+  pinMode(IR_TX_PIN, INPUT);
+#endif
 }
 
 }  // namespace IrExtra

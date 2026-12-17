@@ -12,11 +12,11 @@ Preferences s_p;
 bool s_open = false;
 unsigned long s_lastTouch = 0;
 
-void ensure() {
+bool ensure() {
   if (!s_open) {
-    s_p.begin("divx", false);
-    s_open = true;
+    s_open = s_p.begin("divx", false);
   }
+  return s_open;
 }
 
 }  // namespace
@@ -24,12 +24,12 @@ void ensure() {
 namespace SettingsExtra {
 
 uint8_t screenTimeout() {
-  ensure();
+  if (!ensure()) return 30;
   return s_p.getUChar("tmo", 30);
 }
 
 void setScreenTimeout(uint8_t s) {
-  ensure();
+  if (!ensure()) return;
   s_p.putUChar("tmo", s);
 }
 
@@ -43,12 +43,12 @@ void setLedEnabled(bool e) {
 }
 
 uint8_t region() {
-  ensure();
+  if (!ensure()) return 0;
   return s_p.getUChar("rgn", 0);
 }
 
 void setRegion(uint8_t r) {
-  ensure();
+  if (!ensure()) return;
   s_p.putUChar("rgn", r % 3);
 }
 

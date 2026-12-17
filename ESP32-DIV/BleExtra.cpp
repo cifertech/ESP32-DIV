@@ -132,6 +132,7 @@ void listSetup(const char* title, const char* note) {
     s_hits = new (std::nothrow) Hit[kMaxHits];
   }
   pauseBackgroundRadioTasks();
+  BleScan::exit();
   s_bleReady = s_hits ? ensureBleStackReady() : false;
   header(title, note);
   clearList();
@@ -267,6 +268,7 @@ void fuzzSetup() {
   s_run = false;
   s_advActive = false;
   pauseBackgroundRadioTasks();
+  BleScan::exit();
   s_bleReady = ensureBleStackReady();
   header("BLE Fuzzer", "Random mfr AD frames (auth only)");
   if (!s_bleReady) {

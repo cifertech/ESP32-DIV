@@ -1,4 +1,5 @@
 #include "config.h"
+#include "Cc1101Probe.h"
 #include "SubExtra.h"
 #include "SignalTables.h"
 #include <RCSwitch.h>
@@ -13,6 +14,7 @@ RCSwitch sw;
 uint8_t s_i = 0;
 uint8_t s_walk = 0;
 bool s_run = false;
+bool s_ready = false;
 unsigned long s_t = 0;
 
 void updateNav() {
@@ -20,12 +22,15 @@ void updateNav() {
   redrawTouchButtonBar();
 }
 
-void beginTx(float mhz) {
+bool beginTx(float mhz) {
   pauseBackgroundRadioTasks();
   reclaimSharedSpiBus();
+  holdSdInactiveOnSharedSpi();
+  if (!cc1101Probe()) {
+    return false;
+  }
   ELECHOUSE_cc1101.setSpiPin(CC1101_SCK, CC1101_MISO, CC1101_MOSI, CC1101_CS);
   ELECHOUSE_cc1101.setGDO(CC1101_GDO0, CC1101_GDO2);
-  holdSdInactiveOnSharedSpi();
   ELECHOUSE_cc1101.Init();
   ELECHOUSE_cc1101.setSidle();
   ELECHOUSE_cc1101.setCCMode(0);
@@ -37,6 +42,7 @@ void beginTx(float mhz) {
   sw.enableTransmit(SUBGHZ_TX_PIN);
   sw.setProtocol(1);
   sw.setRepeatTransmit(4);
+  return true;
 }
 
 void drawHeader(const char* title, const char* note) {
@@ -65,9 +71,12 @@ void drawLine(int y, const char* text, uint16_t color = TFT_WHITE) {
 
 void endTx() {
   s_run = false;
-  sw.disableTransmit();
-  pinMode(SUBGHZ_TX_PIN, INPUT);
-  ELECHOUSE_cc1101.setSidle();
+  if (s_ready) {
+    sw.disableTransmit();
+    pinMode(SUBGHZ_TX_PIN, INPUT);
+    ELECHOUSE_cc1101.setSidle();
+    s_ready = false;
+  }
   pinMode(CC1101_CS, OUTPUT);
   digitalWrite(CC1101_CS, HIGH);
   restoreSdAfterSharedSpi();
@@ -80,8 +89,13 @@ namespace SubExtra {
 void teslaSetup() {
   s_i = 0;
   s_run = false;
+  s_ready = false;
   s_t = 0;
-  beginTx(315.0f);
+  if (!beginTx(315.0f)) {
+    showFeatureUnavailable("Tesla Charge Port", "CC1101 not found.");
+    return;
+  }
+  s_ready = true;
   drawHeader("Tesla Charge Port", "Placeholder OOK table (unverified)");
   char buf[32];
   snprintf(buf, sizeof(buf), "code %u / %u", (unsigned)(s_i + 1), (unsigned)ARRAY_SIZE(kTeslaPort));
@@ -94,6 +108,10 @@ void teslaLoop() {
   if (feature_exit_requested) return;
   if (isButtonPressedEdge(BTN_LEFT)) {
     feature_exit_requested = true;
+    return;
+  }
+  if (!s_ready) {
+    delay(15);
     return;
   }
   if (isButtonPressedEdge(BTN_RIGHT)) {
@@ -123,8 +141,13 @@ void doorbellSetup() {
   s_i = 0;
   s_walk = 0;
   s_run = false;
+  s_ready = false;
   s_t = 0;
-  beginTx(433.92f);
+  if (!beginTx(433.92f)) {
+    showFeatureUnavailable("Doorbell Brute", "CC1101 not found.");
+    return;
+  }
+  s_ready = true;
   drawHeader("Doorbell Brute", "Placeholder OOK table (unverified)");
   drawLine(62, kDoorbells[s_i].brand);
   drawLine(86, "walk 0 / 255", UI_DIM_TEXT);
@@ -136,6 +159,10 @@ void doorbellLoop() {
   if (feature_exit_requested) return;
   if (isButtonPressedEdge(BTN_LEFT)) {
     feature_exit_requested = true;
+    return;
+  }
+  if (!s_ready) {
+    delay(15);
     return;
   }
   if (isButtonPressedEdge(BTN_RIGHT)) {
@@ -166,8 +193,13 @@ void doorbellExit() { endTx(); }
 void garageSetup() {
   s_i = 0;
   s_run = false;
+  s_ready = false;
   s_t = 0;
-  beginTx(315.0f);
+  if (!beginTx(315.0f)) {
+    showFeatureUnavailable("Garage Protocols", "CC1101 not found.");
+    return;
+  }
+  s_ready = true;
   drawHeader("Garage Protocols", "Placeholder OOK table (unverified)");
   drawLine(62, kGarage[s_i].brand);
 }
@@ -178,6 +210,10 @@ void garageLoop() {
   if (feature_exit_requested) return;
   if (isButtonPressedEdge(BTN_LEFT)) {
     feature_exit_requested = true;
+    return;
+  }
+  if (!s_ready) {
+    delay(15);
     return;
   }
   if (isButtonPressedEdge(BTN_RIGHT)) {

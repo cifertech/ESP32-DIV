@@ -1,4 +1,5 @@
 #include "config.h"
+#include "Cc1101Probe.h"
 #include "SubSweep.h"
 #include <new>
 
@@ -26,18 +27,23 @@ int s_maxRssi = -128;
 int32_t s_sumRssi = 0;
 uint16_t s_samples = 0;
 bool s_bugActive = false;
+bool s_ready = false;
 
-void initCc1101Rx() {
+bool initCc1101Rx() {
   reclaimSharedSpiBus();
+  holdSdInactiveOnSharedSpi();
+  if (!cc1101Probe()) {
+    return false;
+  }
   ELECHOUSE_cc1101.setSpiPin(CC1101_SCK, CC1101_MISO, CC1101_MOSI, CC1101_CS);
   ELECHOUSE_cc1101.setGDO(CC1101_GDO0, CC1101_GDO2);
-  holdSdInactiveOnSharedSpi();
   ELECHOUSE_cc1101.Init();
   ELECHOUSE_cc1101.setCCMode(0);
   ELECHOUSE_cc1101.setModulation(0);
   ELECHOUSE_cc1101.setRxBW(500.0);
   ELECHOUSE_cc1101.setMHZ(kBand[s_idx] / 1000000.0f);
   ELECHOUSE_cc1101.SetRx();
+  return true;
 }
 
 void tune(uint8_t i) {
@@ -94,8 +100,10 @@ void drawBand() {
   if (s_mode == PROTOVIEW) {
     if (s_samples == 0 || rssi < s_minRssi) s_minRssi = rssi;
     if (s_samples == 0 || rssi > s_maxRssi) s_maxRssi = rssi;
-    s_sumRssi += rssi;
-    if (s_samples < 65535) s_samples++;
+    if (s_samples < 65535) {
+      s_sumRssi += rssi;
+      s_samples++;
+    }
     char buf[40];
     snprintf(buf, sizeof(buf), "min %d avg %ld max %d",
              s_minRssi, (long)(s_sumRssi / (int32_t)s_samples), s_maxRssi);
@@ -104,8 +112,11 @@ void drawBand() {
 }
 
 void flushRawToSd() {
+  if (!s_raw || s_rawN == 0) return;
   // CC1101 and SD share SPI on ESP32-DIV V2; park CC1101 before remounting SD.
-  ELECHOUSE_cc1101.setSidle();
+  if (s_ready) {
+    ELECHOUSE_cc1101.setSidle();
+  }
   pinMode(CC1101_CS, OUTPUT);
   digitalWrite(CC1101_CS, HIGH);
   restoreSdAfterSharedSpi();
@@ -129,7 +140,12 @@ void flushRawToSd() {
     }
   }
 
-  initCc1101Rx();
+  if (!initCc1101Rx()) {
+    s_ready = false;
+    s_run = false;
+    updateNav();
+    showStatusLine("CC1101 lost", UI_WARN);
+  }
 }
 
 }  // namespace
@@ -137,6 +153,7 @@ void flushRawToSd() {
 void setup(Mode m) {
   s_mode = m;
   s_run = false;
+  s_ready = false;
   s_idx = 0;
   s_rawN = 0;
   s_lastHop = 0;
@@ -150,12 +167,16 @@ void setup(Mode m) {
     delete[] s_raw;
     s_raw = nullptr;
   }
+
+  pauseBackgroundRadioTasks();
+  if (!initCc1101Rx()) {
+    showFeatureUnavailable(modeName(), "CC1101 not found.");
+    return;
+  }
+  s_ready = true;
   if (s_mode == RAW_REC) {
     s_raw = new (std::nothrow) uint16_t[kRawMax];
   }
-
-  pauseBackgroundRadioTasks();
-  initCc1101Rx();
 
   featureClearContent(TFT_BLACK);
   drawStatusBar(currentBatteryVoltage, true);
@@ -177,6 +198,10 @@ void loop() {
   if (feature_exit_requested) return;
   if (isButtonPressedEdge(BTN_LEFT)) {
     feature_exit_requested = true;
+    return;
+  }
+  if (!s_ready) {
+    delay(15);
     return;
   }
   if (isButtonPressedEdge(BTN_SELECT)) {
@@ -220,7 +245,10 @@ void exit() {
   s_run = false;
   delete[] s_raw;
   s_raw = nullptr;
-  ELECHOUSE_cc1101.setSidle();
+  if (s_ready) {
+    ELECHOUSE_cc1101.setSidle();
+    s_ready = false;
+  }
   pinMode(CC1101_CS, OUTPUT);
   digitalWrite(CC1101_CS, HIGH);
   restoreSdAfterSharedSpi();

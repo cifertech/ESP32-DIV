@@ -83,6 +83,9 @@ void setTouchNavLabels(const char* left, const char* down, const char* center,
                        const char* up, const char* right);
 bool initPcf8574Buttons();
 uint8_t getPcf8574Address();
+/** Serializes Wire (PCF8574 / IP5306) access across Core 0 and Core 1. */
+bool i2cBusLock(uint32_t timeoutMs = 100);
+void i2cBusUnlock();
 /** Pins the PCF8574 was found on. False when it was never found, in which case
  *  sda/scl are untouched. Other I2C devices should use these so they share the
  *  bus the expander actually answered on. */

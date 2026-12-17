@@ -1,4 +1,5 @@
 #include "config.h"
+#include "Cc1101Probe.h"
 #include "SubDecoders.h"
 
 #ifndef FEATURE_TEXT
@@ -13,6 +14,8 @@ const uint32_t kFreq[] = { 315000000, 433920000, 915000000 };
 const uint8_t kFreqN = ARRAY_SIZE(kFreq);
 uint8_t s_fi = 0;
 bool s_run = false;
+bool s_ready = false;
+uint8_t s_overflows = 0;
 
 uint8_t crc8(const uint8_t* d, uint8_t n) {
   uint8_t c = 0;
@@ -49,29 +52,39 @@ void updateNav() {
   redrawTouchButtonBar();
 }
 
-void initRadio() {
+bool initRadio() {
   reclaimSharedSpiBus();
+  holdSdInactiveOnSharedSpi();
+  if (!cc1101Probe()) {
+    return false;
+  }
   ELECHOUSE_cc1101.setSpiPin(CC1101_SCK, CC1101_MISO, CC1101_MOSI, CC1101_CS);
   ELECHOUSE_cc1101.setGDO(CC1101_GDO0, CC1101_GDO2);
-  holdSdInactiveOnSharedSpi();
   ELECHOUSE_cc1101.Init();
   ELECHOUSE_cc1101.setCCMode(1);
   ELECHOUSE_cc1101.setModulation(2);
   ELECHOUSE_cc1101.setMHZ(kFreq[s_fi] / 1000000.0f);
   ELECHOUSE_cc1101.SetRx();
+  return true;
 }
 
 }  // namespace
 
 void setup(Kind k) {
+  static const char* const kNames[] = { "TPMS", "Weather", "Smart Meter", "Sensors", "Relay Det" };
   s_kind = k;
   s_fi = 0;
   s_run = false;
+  s_ready = false;
+  s_overflows = 0;
 
   pauseBackgroundRadioTasks();
-  initRadio();
+  if (!initRadio()) {
+    showFeatureUnavailable(kNames[s_kind], "CC1101 not found.");
+    return;
+  }
+  s_ready = true;
 
-  static const char* const kNames[] = { "TPMS", "Weather", "Smart Meter", "Sensors", "Relay Det" };
   featureClearContent(TFT_BLACK);
   drawStatusBar(currentBatteryVoltage, true);
   tft.setTextFont(2);
@@ -97,6 +110,10 @@ void loop() {
     feature_exit_requested = true;
     return;
   }
+  if (!s_ready) {
+    delay(15);
+    return;
+  }
   if (isButtonPressedEdge(BTN_RIGHT)) {
     s_fi = (s_fi + 1) % kFreqN;
     ELECHOUSE_cc1101.setSidle();
@@ -116,13 +133,21 @@ void loop() {
 
   const uint8_t status = ELECHOUSE_cc1101.SpiReadStatus(CC1101_RXBYTES);
   if (status & 0x80) {
-    // RX FIFO overflow: flush and re-enter RX.
+    // RX FIFO overflow: flush and re-enter RX; cap repeated faults.
+    if (++s_overflows >= 5) {
+      s_run = false;
+      s_ready = false;
+      updateNav();
+      show("RX FIFO fault", UI_WARN);
+      return;
+    }
     ELECHOUSE_cc1101.setSidle();
     ELECHOUSE_cc1101.SpiStrobe(CC1101_SFRX);
     ELECHOUSE_cc1101.SetRx();
     delay(5);
     return;
   }
+  s_overflows = 0;
   uint8_t n = status & 0x7F;
   if (!n) {
     delay(10);
@@ -170,7 +195,10 @@ void loop() {
 
 void exit() {
   s_run = false;
-  ELECHOUSE_cc1101.setSidle();
+  if (s_ready) {
+    ELECHOUSE_cc1101.setSidle();
+    s_ready = false;
+  }
   pinMode(CC1101_CS, OUTPUT);
   digitalWrite(CC1101_CS, HIGH);
   restoreSdAfterSharedSpi();

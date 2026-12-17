@@ -12,6 +12,7 @@
 #include "OuiLookup.h"
 #include "config.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "icon.h"
 #include "gps.h"
@@ -470,6 +471,23 @@ bool lastSdCardState = false;
 static TaskHandle_t statusBarTaskHandle = nullptr;
 static volatile bool statusBarDirty = true;
 static constexpr uint32_t kStatusBarWardBlinkHalfMs = 900;
+static SemaphoreHandle_t s_i2cMutex = nullptr;
+
+static void ensureI2cMutex() {
+  if (!s_i2cMutex) {
+    s_i2cMutex = xSemaphoreCreateMutex();
+  }
+}
+
+bool i2cBusLock(uint32_t timeoutMs) {
+  ensureI2cMutex();
+  if (!s_i2cMutex) return true;
+  return xSemaphoreTake(s_i2cMutex, pdMS_TO_TICKS(timeoutMs)) == pdTRUE;
+}
+
+void i2cBusUnlock() {
+  if (s_i2cMutex) xSemaphoreGive(s_i2cMutex);
+}
 
 void requestStatusBarRedraw() {
   statusBarDirty = true;
@@ -491,19 +509,21 @@ static constexpr uint32_t kIp5306PollIntervalMs = 1500;
 
 static bool ip5306ReadLevelRaw(uint8_t& rawLevel) {
   if (!s_ip5306Present) return false;
+  if (!i2cBusLock(100)) return false;
+  bool ok = false;
   Wire.beginTransmission(kIp5306I2cAddr);
   Wire.write(kIp5306RegBatteryLevel);
-  if (Wire.endTransmission(false) != 0) {
-    return false;
+  if (Wire.endTransmission(false) == 0) {
+    // requestFrom() returns uint8_t on core 2.x and size_t on some 3.x builds;
+    // compare as unsigned so neither warns.
+    const auto received = Wire.requestFrom((uint8_t)kIp5306I2cAddr, (uint8_t)1);
+    if ((unsigned)received == 1u && Wire.available() >= 1) {
+      rawLevel = (uint8_t)Wire.read();
+      ok = true;
+    }
   }
-  // requestFrom() returns uint8_t on core 2.x and size_t on some 3.x builds;
-  // compare as unsigned so neither warns.
-  const auto received = Wire.requestFrom((uint8_t)kIp5306I2cAddr, (uint8_t)1);
-  if ((unsigned)received != 1u || Wire.available() < 1) {
-    return false;
-  }
-  rawLevel = (uint8_t)Wire.read();
-  return true;
+  i2cBusUnlock();
+  return ok;
 }
 
 static float readFuelGaugeVoltage() {
@@ -511,6 +531,9 @@ static float readFuelGaugeVoltage() {
 
   // Probe once; a missing gauge must not stall every status-bar refresh.
   if (!s_ip5306Probed) {
+    if (!i2cBusLock(100)) {
+      return kBatteryVoltageUnknown;
+    }
     s_ip5306Probed = true;
     // The gauge may be read before initPcf8574Buttons() has started the I2C
     // bus (and on boards that have no PCF8574 at all). If the expander was
@@ -526,6 +549,7 @@ static float readFuelGaugeVoltage() {
     Wire.setTimeOut(50);
     Wire.beginTransmission(kIp5306I2cAddr);
     s_ip5306Present = (Wire.endTransmission() == 0);
+    i2cBusUnlock();
     if (s_ip5306Present) {
       Serial.printf("[FUEL] IP5306 found at 0x%02X\n", kIp5306I2cAddr);
     } else {
@@ -862,10 +886,11 @@ static void statusBarTask(void* ) {
 
 void startStatusBarTask() {
   if (statusBarTaskHandle != nullptr) return;
+  ensureI2cMutex();
   xTaskCreatePinnedToCore(
     statusBarTask,
     "statusBar",
-    2048,
+    4096,
     nullptr,
     1,
     &statusBarTaskHandle,
@@ -1052,6 +1077,8 @@ static void configurePcfPins() {
 }
 
 bool initPcf8574Buttons() {
+  ensureI2cMutex();
+  if (!i2cBusLock(200)) return false;
   /* Try each candidate pin pair in turn. Board revisions move the expander
    * between pin pairs (V2.1 uses 8/9), and an address scan cannot help: it
    * runs on whatever bus Wire already opened, so an expander on other pins is
@@ -1093,6 +1120,7 @@ bool initPcf8574Buttons() {
         s_pcf8574Scl = pins.scl;
         Serial.printf("[PCF8574] found at 0x%02X\n", addr);
         configurePcfPins();
+        i2cBusUnlock();
         return true;
       }
     }
@@ -1103,11 +1131,13 @@ bool initPcf8574Buttons() {
       s_pcf8574Scl = pins.scl;
       Serial.printf("[PCF8574] using fixed address 0x%02X\n", s_pcf8574Addr);
       configurePcfPins();
+      i2cBusUnlock();
       return true;
     }
 #endif
   }
 
+  i2cBusUnlock();
   Serial.println("[PCF8574] not found on any candidate pin pair; touch-only mode");
   return false;
 }
