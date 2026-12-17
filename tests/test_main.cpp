@@ -22,6 +22,7 @@
 #include "OuiLookup.h"
 #include "TouchMap.h"
 #include "WifiHelpers.h"
+#include "WpaHashWriter.h"
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -756,6 +757,97 @@ static void testFlipperIr() {
   flipper_ir::field(s, "data: 1"); CHECK(!flipper_ir::valid(s));
 }
 
+static void testWpaHashWriter() {
+  const uint8_t pmkid[16] = {
+      0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+      0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
+  const uint8_t ap[6] = {0xAA, 0xBB, 0xCC, 0x01, 0x02, 0x03};
+  const uint8_t sta[6] = {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC};
+  const uint8_t zeroMac[6] = {0};
+  const uint8_t essid[] = {'T', 'e', 's', 't'};
+  const uint8_t maxEssid[WPA_ESSID_MAX] = {
+      'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P',
+      'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '0', '1', '2', '3', '4', '5'};
+  const uint8_t nonce[32] = {
+      0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+      0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+      0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+      0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F};
+  uint8_t eapol[WPA_EAPOL_MAX];
+  for (size_t i = 0; i < sizeof(eapol); ++i) eapol[i] = (uint8_t)i;
+
+  WpaLine line;
+  // Valid PMKID line: 9 fields / 8 asterisks, uppercase hex.
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, sta, essid, sizeof(essid)), WPA_OK);
+  CHECK(!line.overflow);
+  const char* expectPmkid =
+      "WPA*01*00112233445566778899AABBCCDDEEFF*AABBCC010203*123456789ABC*54657374***";
+  CHECK(std::strcmp(line.buf, expectPmkid) == 0);
+  CHECK_EQ(line.len, std::strlen(expectPmkid));
+  int stars = 0;
+  for (size_t i = 0; i < line.len; ++i) if (line.buf[i] == '*') ++stars;
+  CHECK_EQ(stars, 8);
+
+  // PMKID validation errors.
+  CHECK_EQ(wpaWritePmkid(nullptr, pmkid, ap, sta, essid, 4), WPA_ERR_ARGS);
+  CHECK_EQ(wpaWritePmkid(&line, nullptr, ap, sta, essid, 4), WPA_ERR_ARGS);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, zeroMac, sta, essid, 4), WPA_ERR_ARGS);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, zeroMac, essid, 4), WPA_ERR_ARGS);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, nullptr, sta, essid, 4), WPA_ERR_ARGS);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, sta, nullptr, 4), WPA_ERR_ESSID);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, sta, essid, 0), WPA_ERR_ESSID);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, sta, maxEssid, WPA_ESSID_MAX + 1), WPA_ERR_ESSID);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, sta, essid, 1), WPA_OK);
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, sta, maxEssid, WPA_ESSID_MAX), WPA_OK);
+
+  // Valid EAPOL lines for all four hcxtools pair codes.
+  const uint8_t shortEapol[4] = {0x01, 0x03, 0x00, 0x5F};
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, sizeof(essid), nonce,
+                         shortEapol, sizeof(shortEapol), WPA_PAIR_M1M2), WPA_OK);
+  const char* expectEapol =
+      "WPA*02*00112233445566778899AABBCCDDEEFF*AABBCC010203*123456789ABC*54657374*"
+      "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F*"
+      "0103005F*00";
+  CHECK(std::strcmp(line.buf, expectEapol) == 0);
+  CHECK_EQ(line.len, std::strlen(expectEapol));
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 4, nonce, shortEapol, 4, WPA_PAIR_M1M4), WPA_OK);
+  CHECK(std::strcmp(line.buf + line.len - 3, "*02") == 0);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 4, nonce, shortEapol, 4, WPA_PAIR_M2M3), WPA_OK);
+  CHECK(std::strcmp(line.buf + line.len - 3, "*04") == 0);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 4, nonce, shortEapol, 4, WPA_PAIR_M3M4), WPA_OK);
+  CHECK(std::strcmp(line.buf + line.len - 3, "*06") == 0);
+
+  // Worst-case valid EAPOL line (32-byte ESSID + 256-byte EAPOL) must fit without overflow.
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, maxEssid, WPA_ESSID_MAX, nonce,
+                         eapol, WPA_EAPOL_MAX, WPA_PAIR_M2M3), WPA_OK);
+  CHECK(!line.overflow);
+  CHECK_EQ(line.len, 711u);
+  stars = 0;
+  for (size_t i = 0; i < line.len; ++i) if (line.buf[i] == '*') ++stars;
+  CHECK_EQ(stars, 8);
+  CHECK(std::strcmp(line.buf + line.len - 3, "*04") == 0);
+
+  // EAPOL validation errors.
+  CHECK_EQ(wpaWriteEapol(nullptr, pmkid, ap, sta, essid, 4, nonce, shortEapol, 4, 0), WPA_ERR_EAPOL);
+  CHECK_EQ(wpaWriteEapol(&line, nullptr, ap, sta, essid, 4, nonce, shortEapol, 4, 0), WPA_ERR_EAPOL);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 4, nullptr, shortEapol, 4, 0), WPA_ERR_EAPOL);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 4, nonce, nullptr, 4, 0), WPA_ERR_EAPOL);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 4, nonce, shortEapol, 3, 0), WPA_ERR_EAPOL);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 4, nonce, eapol, WPA_EAPOL_MAX + 1, 0), WPA_ERR_EAPOL);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, zeroMac, sta, essid, 4, nonce, shortEapol, 4, 0), WPA_ERR_ARGS);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, zeroMac, essid, 4, nonce, shortEapol, 4, 0), WPA_ERR_ARGS);
+  CHECK_EQ(wpaWriteEapol(&line, pmkid, ap, sta, essid, 0, nonce, shortEapol, 4, 0), WPA_ERR_ESSID);
+
+  // Overflow guard truncates safely, stays NUL-terminated, and clears on rewrite.
+  wpaReset(&line);
+  for (size_t i = 0; i < WPA_LINE_MAX + 20; ++i) wpaPut(&line, "A");
+  CHECK(line.overflow);
+  CHECK_EQ(line.len, (size_t)(WPA_LINE_MAX - 1));
+  CHECK_EQ(line.buf[WPA_LINE_MAX - 1], '\0');
+  CHECK_EQ(wpaWritePmkid(&line, pmkid, ap, sta, essid, 4), WPA_OK);
+  CHECK(!line.overflow);
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
@@ -770,6 +862,7 @@ int main() {
   testStationTracker();
   testFlipperIr();
   testIrTiming();
+  testWpaHashWriter();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
