@@ -24,6 +24,7 @@
 #include "WifiHelpers.h"
 #include "WpaHashWriter.h"
 #include "KarmaAp.h"
+#include "HiddenAp.h"
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -924,6 +925,85 @@ static void testKarmaAp() {
   CHECK_EQ(k.slot[1].hits, 0xFFFF);
 }
 
+static void testHiddenAp() {
+  HiddenEntry table[HIDDEN_MAX];
+  uint8_t count = 99;
+  const uint8_t bssidA[6] = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01};
+  const uint8_t bssidB[6] = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x02};
+  const uint8_t name[] = {'C', 'l', 'o', 'a', 'k'};
+
+  // Null pointer guards.
+  hiddenInit(nullptr, &count);
+  hiddenInit(table, nullptr);
+  CHECK(!hiddenSameMac(nullptr, bssidA));
+  CHECK(!hiddenSameMac(bssidA, nullptr));
+  CHECK_EQ(hiddenFind(nullptr, bssidA), -1);
+  CHECK_EQ(hiddenFind(table, nullptr), -1);
+  CHECK_EQ(hiddenBeacon(nullptr, &count, bssidA, 0), HIDDEN_IGNORE);
+  CHECK_EQ(hiddenBeacon(table, nullptr, bssidA, 0), HIDDEN_IGNORE);
+  CHECK_EQ(hiddenBeacon(table, &count, nullptr, 0), HIDDEN_IGNORE);
+  CHECK_EQ(hiddenReveal(nullptr, bssidA, name, sizeof(name)), HIDDEN_IGNORE);
+  CHECK_EQ(hiddenReveal(table, nullptr, name, sizeof(name)), HIDDEN_IGNORE);
+
+  hiddenInit(table, &count);
+  CHECK_EQ(count, 0);
+
+  // Non-empty beacon SSID is ignored.
+  CHECK_EQ(hiddenBeacon(table, &count, bssidA, 5), HIDDEN_IGNORE);
+  CHECK_EQ(count, 0);
+
+  // First zero-length beacon records; second increments beacons.
+  CHECK_EQ(hiddenBeacon(table, &count, bssidA, 0), HIDDEN_NEW);
+  CHECK_EQ(count, 1);
+  int idx = hiddenFind(table, bssidA);
+  CHECK_EQ(idx, 0);
+  CHECK(!table[idx].revealed);
+  CHECK_EQ(table[idx].beacons, 1);
+  CHECK_EQ(hiddenBeacon(table, &count, bssidA, 0), HIDDEN_KNOWN);
+  CHECK_EQ(table[idx].beacons, 2);
+  CHECK_EQ(count, 1);
+
+  // Beacon saturation at 0xFFFF.
+  table[idx].beacons = 0xFFFF;
+  CHECK_EQ(hiddenBeacon(table, &count, bssidA, 0), HIDDEN_KNOWN);
+  CHECK_EQ(table[idx].beacons, 0xFFFF);
+
+  // Reveal validation and state transitions.
+  CHECK_EQ(hiddenReveal(table, bssidB, name, sizeof(name)), HIDDEN_IGNORE);
+  CHECK_EQ(hiddenReveal(table, bssidA, nullptr, 3), HIDDEN_IGNORE);
+  CHECK_EQ(hiddenReveal(table, bssidA, name, 0), HIDDEN_IGNORE);
+  const uint8_t overlong[HIDDEN_SSID_MAX + 1] = {0};
+  CHECK_EQ(hiddenReveal(table, bssidA, overlong, sizeof(overlong)), HIDDEN_IGNORE);
+  CHECK_EQ(hiddenReveal(table, bssidA, name, sizeof(name)), HIDDEN_REVEALED);
+  CHECK(table[idx].revealed);
+  CHECK_EQ(table[idx].len, sizeof(name));
+  CHECK(std::strcmp(table[idx].ssid, "Cloak") == 0);
+  const uint8_t other[] = {'O', 't', 'h', 'e', 'r'};
+  CHECK_EQ(hiddenReveal(table, bssidA, other, sizeof(other)), HIDDEN_KNOWN);
+  CHECK(std::strcmp(table[idx].ssid, "Cloak") == 0);
+
+  // Full table rejects new BSSIDs; max-length SSID and embedded NUL copy cleanly.
+  uint8_t mac[6] = {0xAA, 0xBB, 0xCC, 0x00, 0x00, 0x00};
+  for (int i = 1; i < HIDDEN_MAX; ++i) {
+    mac[5] = (uint8_t)i;
+    CHECK_EQ(hiddenBeacon(table, &count, mac, 0), HIDDEN_NEW);
+  }
+  CHECK_EQ(count, HIDDEN_MAX);
+  mac[5] = 0xFE;
+  CHECK_EQ(hiddenBeacon(table, &count, mac, 0), HIDDEN_FULL);
+  CHECK_EQ(count, HIDDEN_MAX);
+
+  mac[5] = 1;
+  uint8_t maxName[HIDDEN_SSID_MAX];
+  for (size_t i = 0; i < HIDDEN_SSID_MAX; ++i) maxName[i] = (uint8_t)('a' + (i % 26));
+  maxName[3] = 0x00;
+  CHECK_EQ(hiddenReveal(table, mac, maxName, HIDDEN_SSID_MAX), HIDDEN_REVEALED);
+  const int mIdx = hiddenFind(table, mac);
+  CHECK_EQ(table[mIdx].len, HIDDEN_SSID_MAX);
+  CHECK(std::memcmp(table[mIdx].ssid, maxName, HIDDEN_SSID_MAX) == 0);
+  CHECK_EQ(table[mIdx].ssid[HIDDEN_SSID_MAX], '\0');
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
@@ -940,6 +1020,7 @@ int main() {
   testIrTiming();
   testWpaHashWriter();
   testKarmaAp();
+  testHiddenAp();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
