@@ -56,6 +56,11 @@ header { text-align: center; max-width: 760px; margin-bottom: 28px; }
   cursor: pointer;
 }
 .reboot-button:hover, .reboot-button:focus-visible { background: #3975ee; outline: 2px solid white; outline-offset: 2px; }
+.boot-stepper { display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; margin: 4px 0 10px; }
+.boot-stepper button { border: 1px solid #20305a; border-radius: 6px; padding: 7px 10px; color: var(--text); background: #0b101c; cursor: pointer; font: 600 12px ui-sans-serif, system-ui, sans-serif; }
+.boot-stepper button:disabled { opacity: .42; cursor: not-allowed; }
+#boot-step-label { min-width: 150px; color: var(--muted); font: 11px ui-monospace, monospace; }
+body.dedsec-theme .boot-stepper button:not(:disabled) { border-color: #a72e38; }
 
 h1 {
   font-size: 22px;
@@ -612,6 +617,12 @@ body.dedsec-theme .hint { border-left-color: #a72e38; }
 <header>
   <h1>ESP32-DIV device preview</h1>
   <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
+  <div class="boot-stepper" aria-label="Boot preview controls">
+    <button id="btn-boot-mode" type="button" aria-pressed="false">Manual boot steps</button>
+    <button id="btn-boot-prev" type="button" aria-label="Previous boot step" disabled>◀ Prev</button>
+    <span id="boot-step-label" role="status">Automatic boot</span>
+    <button id="btn-boot-next" type="button" aria-label="Next boot step" disabled>Next ▶</button>
+  </div>
   <p class="sub">Self-contained copy of the browser-only preview. Open this
     file directly from disk &mdash; no server, no network.</p>
   <p class="warn"><strong>Not an emulator.</strong> Does not run ESP32 code,
@@ -1711,6 +1722,7 @@ function renderFoxHunt(panel) {
 
 function render() {
   layer.replaceChildren();
+  updateBootControls();
   if (state.view === 'boot') {
     layer.append(BOOT_STEPS[state.bootStep].render());
     return;
@@ -1734,14 +1746,39 @@ function render() {
 /* ── boot sequence ───────────────────────────────────────────────── */
 
 let bootTimer = null;
+state.bootManual = false;
+
+function updateBootControls() {
+  const mode = document.getElementById('btn-boot-mode');
+  const previous = document.getElementById('btn-boot-prev');
+  const next = document.getElementById('btn-boot-next');
+  const label = document.getElementById('boot-step-label');
+  if (!mode || !previous || !next || !label) return;
+  const inBoot = state.view === 'boot';
+  mode.setAttribute('aria-pressed', String(state.bootManual));
+  mode.textContent = state.bootManual ? 'Automatic boot' : 'Manual boot steps';
+  previous.disabled = !inBoot || !state.bootManual || state.bootStep === 0;
+  next.disabled = !inBoot || !state.bootManual;
+  if (!inBoot) {
+    label.textContent = 'Boot complete';
+    return;
+  }
+  const name = state.bootStep < 20
+    ? `Loading frame ${state.bootStep + 1}/20`
+    : state.bootStep === 20 ? 'Logo' : 'Recent updates';
+  label.textContent = `${name} · step ${state.bootStep + 1}/${BOOT_STEPS.length}`;
+  next.textContent = state.bootStep === BOOT_STEPS.length - 1 ? 'Finish ▶' : 'Next ▶';
+}
 
 function startBoot() {
+  clearTimeout(bootTimer);
   stopDatabaseTimers();
   state.history = [];
   state.feature = null;
   state.view = 'boot';
   state.bootStep = 0;
   render();
+  if (state.bootManual) return;
   const advance = () => {
     if (state.bootStep >= BOOT_STEPS.length - 1) {
       openMenu();
@@ -1752,6 +1789,19 @@ function startBoot() {
     bootTimer = setTimeout(advance, BOOT_STEPS[state.bootStep].ms);
   };
   bootTimer = setTimeout(advance, BOOT_STEPS[0].ms);
+}
+
+function stepBoot(delta) {
+  if (!state.bootManual || state.view !== 'boot') return;
+  clearTimeout(bootTimer);
+  const nextStep = state.bootStep + delta;
+  if (nextStep < 0) return;
+  if (nextStep >= BOOT_STEPS.length) {
+    openMenu();
+    return;
+  }
+  state.bootStep = nextStep;
+  render();
 }
 
 /* ── input ───────────────────────────────────────────────────────── */
@@ -1806,10 +1856,13 @@ document.addEventListener('keydown', (event) => {
 
 /* ── controls ────────────────────────────────────────────────────── */
 
-document.getElementById('btn-reboot').addEventListener('click', () => {
-  clearTimeout(bootTimer);
+document.getElementById('btn-reboot').addEventListener('click', () => startBoot());
+document.getElementById('btn-boot-mode').addEventListener('click', () => {
+  state.bootManual = !state.bootManual;
   startBoot();
 });
+document.getElementById('btn-boot-prev').addEventListener('click', () => stepBoot(-1));
+document.getElementById('btn-boot-next').addEventListener('click', () => stepBoot(1));
 
 const themeButton = document.getElementById('btn-theme');
 if (document.body?.classList && themeButton) {

@@ -43,4 +43,14 @@ const updateTimer = timers.shift();
 check(updateTimer && updateTimer.ms === 2200, 'update card duration missing');
 updateTimer.fn();
 check(layer.children.length > 1, 'menu not reached after preview update card');
-console.log('V2 boot preview: firmware frames/logo plus preview-only recent updates passed');
+
+// Restart in manual mode and step through every boot stage without timers.
+get('btn-boot-mode').listeners.click();
+check(get('boot-step-label').textContent.includes('step 1/22'), 'manual mode did not restart at first boot frame');
+check(timers.length === 0, 'manual mode unexpectedly scheduled an automatic step');
+for (let i = 1; i < 22; i++) get('btn-boot-next').listeners.click();
+check(get('boot-step-label').textContent.includes('Recent updates'), 'manual stepping did not reach final update stage');
+check(layer.children[0].children[0].children.some((n) => n.textContent.includes('Image layout validation')), 'manual mode update card missing');
+get('btn-boot-next').listeners.click();
+check(layer.children.length > 1, 'manual finish did not enter the menu');
+console.log('V2 boot preview: timed sequence and every manual boot step passed');

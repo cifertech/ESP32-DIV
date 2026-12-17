@@ -602,6 +602,7 @@ function renderFoxHunt(panel) {
 
 function render() {
   layer.replaceChildren();
+  updateBootControls();
   if (state.view === 'boot') {
     layer.append(BOOT_STEPS[state.bootStep].render());
     return;
@@ -625,14 +626,39 @@ function render() {
 /* ── boot sequence ───────────────────────────────────────────────── */
 
 let bootTimer = null;
+state.bootManual = false;
+
+function updateBootControls() {
+  const mode = document.getElementById('btn-boot-mode');
+  const previous = document.getElementById('btn-boot-prev');
+  const next = document.getElementById('btn-boot-next');
+  const label = document.getElementById('boot-step-label');
+  if (!mode || !previous || !next || !label) return;
+  const inBoot = state.view === 'boot';
+  mode.setAttribute('aria-pressed', String(state.bootManual));
+  mode.textContent = state.bootManual ? 'Automatic boot' : 'Manual boot steps';
+  previous.disabled = !inBoot || !state.bootManual || state.bootStep === 0;
+  next.disabled = !inBoot || !state.bootManual;
+  if (!inBoot) {
+    label.textContent = 'Boot complete';
+    return;
+  }
+  const name = state.bootStep < 20
+    ? `Loading frame ${state.bootStep + 1}/20`
+    : state.bootStep === 20 ? 'Logo' : 'Recent updates';
+  label.textContent = `${name} · step ${state.bootStep + 1}/${BOOT_STEPS.length}`;
+  next.textContent = state.bootStep === BOOT_STEPS.length - 1 ? 'Finish ▶' : 'Next ▶';
+}
 
 function startBoot() {
+  clearTimeout(bootTimer);
   stopDatabaseTimers();
   state.history = [];
   state.feature = null;
   state.view = 'boot';
   state.bootStep = 0;
   render();
+  if (state.bootManual) return;
   const advance = () => {
     if (state.bootStep >= BOOT_STEPS.length - 1) {
       openMenu();
@@ -643,6 +669,19 @@ function startBoot() {
     bootTimer = setTimeout(advance, BOOT_STEPS[state.bootStep].ms);
   };
   bootTimer = setTimeout(advance, BOOT_STEPS[0].ms);
+}
+
+function stepBoot(delta) {
+  if (!state.bootManual || state.view !== 'boot') return;
+  clearTimeout(bootTimer);
+  const nextStep = state.bootStep + delta;
+  if (nextStep < 0) return;
+  if (nextStep >= BOOT_STEPS.length) {
+    openMenu();
+    return;
+  }
+  state.bootStep = nextStep;
+  render();
 }
 
 /* ── input ───────────────────────────────────────────────────────── */
@@ -697,10 +736,13 @@ document.addEventListener('keydown', (event) => {
 
 /* ── controls ────────────────────────────────────────────────────── */
 
-document.getElementById('btn-reboot').addEventListener('click', () => {
-  clearTimeout(bootTimer);
+document.getElementById('btn-reboot').addEventListener('click', () => startBoot());
+document.getElementById('btn-boot-mode').addEventListener('click', () => {
+  state.bootManual = !state.bootManual;
   startBoot();
 });
+document.getElementById('btn-boot-prev').addEventListener('click', () => stepBoot(-1));
+document.getElementById('btn-boot-next').addEventListener('click', () => stepBoot(1));
 
 const themeButton = document.getElementById('btn-theme');
 if (document.body?.classList && themeButton) {

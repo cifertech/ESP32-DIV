@@ -49,6 +49,11 @@ header { text-align: center; max-width: 760px; margin-bottom: 28px; }
   cursor: pointer;
 }
 .reboot-button:hover, .reboot-button:focus-visible { background: #3975ee; outline: 2px solid white; outline-offset: 2px; }
+.boot-stepper { display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; margin: 4px 0 10px; }
+.boot-stepper button { border: 1px solid #20305a; border-radius: 6px; padding: 7px 10px; color: var(--text); background: #0b101c; cursor: pointer; font: 600 12px ui-sans-serif, system-ui, sans-serif; }
+.boot-stepper button:disabled { opacity: .42; cursor: not-allowed; }
+#boot-step-label { min-width: 150px; color: var(--muted); font: 11px ui-monospace, monospace; }
+body.dedsec-theme .boot-stepper button:not(:disabled) { border-color: #a72e38; }
 
 h1 {
   font-size: 22px;
