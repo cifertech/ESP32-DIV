@@ -62,20 +62,14 @@ jobs:
       # A release must never publish bytes nobody checked. These are the same
       # checks the deploy ran, repeated here because this job's only input is
       # an artifact fetched over the network.
+      # Also validate the partition-table header: a bootloader and app at
+      # plausible offsets are not enough if the merged image's flash layout is
+      # missing or shifted.
       - name: Verify images are real ESP images
         run: |
           set -euo pipefail
-          declare -A BOOT=( [v2]=0 [v1]=4096 [cyd]=4096 )
           for id in v2 v1 cyd; do
-            f="images/esp32-div-$id-merged.bin"
-            test -f "$f" || { echo "::error::$f missing"; exit 1; }
-            magic=$(od -An -tx1 -j "${BOOT[$id]}" -N1 "$f" | tr -d ' \n')
-            [ "$magic" = "e9" ] || { echo "::error::$f: no bootloader magic"; exit 1; }
-            app=$(od -An -tx1 -j 65536 -N1 "$f" | tr -d ' \n')
-            [ "$app" = "e9" ] || { echo "::error::$f: no app at 0x10000"; exit 1; }
-            size=$(stat -c%s "$f")
-            [ "$size" -ge 400000 ] && [ "$size" -le 16777216 ] || { echo "::error::$f: bad size $size"; exit 1; }
-            echo "verified $id ($((size/1024)) KiB)"
+            python3 tools/verify_merged_firmware.py "$id" "images/esp32-div-$id-merged.bin"
           done
 
       # Name the assets the way the desktop flasher already infers a chip from:

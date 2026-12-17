@@ -59,6 +59,7 @@ jobs:
         run: |
           python3 -m unittest tests.test_tools
           python3 -m unittest tests.test_web_server
+          python3 -m unittest tests.test_verify_merged_firmware
 
   llm-integration:
     name: LLM red-team (offline)
