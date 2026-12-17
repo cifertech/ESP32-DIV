@@ -15,15 +15,19 @@ questionable legality in a competition setting.
 | | Count |
 |---|---|
 | Features KILAZ lists | 87 |
-| Menu-name matches (including approximate mappings) | 47 |
-| **No menu-name match** | **40** |
+| Menu-name matches (including approximate mappings) | 68 |
+| **No menu-name match** | **19** |
 | Listed by KILAZ but not physically possible as described | 3 |
 
 These are **name-based screening counts, not verified feature parity**. A match
 can be partial or misleading: for example, an RF scanner is not necessarily a
 waterfall analyzer, and ARP discovery is not an ICMP ping sweep. Likewise, a
-missing menu name does not prove a capability is absent. Each feature must be
-checked against its description and tested on hardware before claiming parity.
+missing menu name does not prove a capability is absent. Many entries imported
+into the Wi-Fi page 3, Bluetooth page 3, 2.4 GHz page 2, SubGHz pages 2–3, and
+IR HVAC menus are placeholder tables, generic CC1101 FIFO decoders, or spoofable
+BLE name-match heuristics that have not been validated on physical hardware.
+Each feature must be checked against its description and tested on hardware
+before claiming parity.
 
 These counts are checked by `tools/check_feature_parity.py`, which reads the
 firmware's own submenu arrays and the captured KILAZ list. The first draft of

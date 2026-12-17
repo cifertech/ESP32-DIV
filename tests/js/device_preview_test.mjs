@@ -75,14 +75,19 @@ const page0 = declared('WIFI_PAGE0_FEATURES');
 const page1 = declared('WIFI_PAGE1_FEATURES');
 check(page0 > 0 && page1 > 0, 'WiFi page counts found in the sketch');
 check(
-  WIFI_PAGES[0].length === page0 && WIFI_PAGES[1].length === page1,
-  `WiFi pages match firmware (${page0}+${page1})`,
+  WIFI_PAGES[0].length === page0 && WIFI_PAGES[1].length === page1 && WIFI_PAGES[2].length === declared('WIFI_PAGE2_FEATURES'),
+  `WiFi pages match firmware (${page0}+${page1}+${declared('WIFI_PAGE2_FEATURES')})`,
 );
 check(
   WIFI_PAGES.flat().includes('Fox Hunt'),
   'Fox Hunt is reachable from the WiFi submenu',
 );
-check(BLUETOOTH_PAGES[0].length === 8 && BLUETOOTH_PAGES[1].length === 4, 'BT pages 8+4');
+check(
+  BLUETOOTH_PAGES[0].length === 8 &&
+    BLUETOOTH_PAGES[1].length === 4 &&
+    BLUETOOTH_PAGES[2].length === declared('BT_PAGE2_FEATURES'),
+  `BT pages 8+4+${declared('BT_PAGE2_FEATURES')}`,
+);
 check(SUBMENUS['2.4GHz'].length === 7, '2.4GHz submenu length');
 check(SUBMENUS.More.length === 4, 'More submenu length');
 check(SUBMENUS['RFID/NFC'].length === 9, 'RFID submenu length');
@@ -95,7 +100,9 @@ const firmwareItems = (name) => {
 };
 for (const [firmware, actual] of [
   ['wifi_page0_items', WIFI_PAGES[0]], ['wifi_page1_items', WIFI_PAGES[1]],
+  ['wifi_page2_items', WIFI_PAGES[2]],
   ['bluetooth_page0_items', BLUETOOTH_PAGES[0]], ['bluetooth_page1_items', BLUETOOTH_PAGES[1]],
+  ['bluetooth_page2_items', BLUETOOTH_PAGES[2]],
   ['tools_submenu_items', SUBMENUS.Tools], ['ir_submenu_items', SUBMENUS['IR Remote']],
 ]) {
   const expected = firmwareItems(firmware);

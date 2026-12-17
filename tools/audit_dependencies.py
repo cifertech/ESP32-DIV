@@ -79,9 +79,9 @@ API_REQUIREMENTS = {
 
 # Methods the sketch calls on ELECHOUSE_cc1101. All 14 must exist in any pin.
 CC1101_METHODS = [
-    "Init", "SetRx", "SetTx", "SpiStrobe", "SpiWriteReg", "getRssi",
-    "setCCMode", "setGDO", "setMHZ", "setModulation", "setPA", "setRxBW",
-    "setSidle", "setSpiPin",
+    "Init", "SetRx", "SetTx", "SpiReadReg", "SpiReadStatus", "SpiStrobe",
+    "SpiWriteReg", "getRssi", "setCCMode", "setGDO", "setMHZ",
+    "setModulation", "setPA", "setRxBW", "setSidle", "setSpiPin",
 ]
 
 

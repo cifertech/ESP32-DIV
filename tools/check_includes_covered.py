@@ -46,6 +46,7 @@ CORE_HEADERS = {
     "SPIFFS.h", "esp_wifi.h", "esp_system.h", "esp_timer.h", "esp_pm.h",
     "esp_bt.h", "esp_bt_main.h", "esp_event.h", "esp_event_loop.h",
     "esp_gap_bt_api.h", "esp_wifi_types.h", "esp_arduino_version.h",
+    "esp_random.h",
     "esp32-hal.h", "soc/soc.h", "driver/gpio.h", "driver/rtc_io.h",
     "lwip/etharp.h", "lwip/netif.h", "lwip/inet.h", "lwip/sockets.h", "mbedtls/base64.h",
     "errno.h", "fcntl.h", "unistd.h", "sys/socket.h", "sys/select.h", "netinet/in.h",

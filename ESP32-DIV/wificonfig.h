@@ -20,6 +20,8 @@
 #include <string>
 #include "WiFi.h"
 #include "FftCompat.h"
+#include "Eapol.h"
+#include "StationTracker.h"
 #include "esp_event.h"
 #include "esp_event_loop.h"
 #include "esp_system.h"
@@ -38,6 +40,10 @@ namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
   void ptmTeardown();
+  size_t getPmkidCount();
+  const eapol::Pmkid* getPmkidAt(size_t index);
+  size_t getStationCount();
+  const station_tracker::Table::Entry* getStationAt(size_t index);
 }
 
 namespace BeaconSpammer {

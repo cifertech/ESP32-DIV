@@ -35,6 +35,8 @@
 #include "esp_gap_bt_api.h"
 
 #include "FftCompat.h"
+#include "Eapol.h"
+#include "StationTracker.h"
 #include "ELECHOUSE_CC1101_SRC_DRV.h"
 #include "utils.h"
 #include "shared.h"
@@ -161,6 +163,10 @@ namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
   void ptmTeardown();
+  size_t getPmkidCount();
+  const eapol::Pmkid* getPmkidAt(size_t index);
+  size_t getStationCount();
+  const station_tracker::Table::Entry* getStationAt(size_t index);
 }
 namespace BeaconSpammer {
   void beaconSpamSetup();
@@ -230,3 +236,61 @@ namespace FlipperTools { void setup(bool detect); void loop(); void exit(); }
 
 namespace WifiSurvey { void setup(bool twins); void loop(); void exit(); }
 namespace RogueApScanner { void setup(); void loop(); void exit(); }
+void showFeatureUnavailable(const char* featureName, const char* requirement);
+
+/* ───────────── Additional feature packs ───────────── */
+namespace Offensive {
+  bool autoArm(const char* tool);
+  bool budgetExpired();
+  void resetBudget();
+}
+namespace SubSweep {
+  enum Mode { FREQ_SCAN, MULTI_FREQ, FZ_ANALYZER, RAW_REC, PROTOVIEW, BUG_SWEEPER };
+  void setup(Mode m);
+  void loop();
+  void exit();
+}
+namespace SubDecoders {
+  enum Kind { TPMS, WEATHER, METER, SENSORS, RELAY };
+  void setup(Kind k);
+  void loop();
+  void exit();
+}
+namespace SubExtra {
+  void teslaSetup();    void teslaLoop();    void teslaExit();
+  void doorbellSetup(); void doorbellLoop(); void doorbellExit();
+  void garageSetup();   void garageLoop();   void garageExit();
+}
+namespace TwoFourGhz {
+  void analyzerSetup(); void analyzerLoop(); void analyzerExit();
+  void multiSetup();    void multiLoop();    void multiExit();
+  void droneSetup();    void droneLoop();    void droneExit();
+  void wifiCamSetup();  void wifiCamLoop();  void wifiCamExit();
+}
+namespace BleExtra {
+  void gattSetup();    void gattLoop();    void gattExit();
+  void fuzzSetup();    void fuzzLoop();    void fuzzExit();
+  void trackerSetup(); void trackerLoop(); void trackerExit();
+  void cameraSetup();  void cameraLoop();  void cameraExit();
+  void flockSetup();   void flockLoop();   void flockExit();
+  void pwnSetup();     void pwnLoop();     void pwnExit();
+}
+namespace WifiExtra {
+  void stationSetup();    void stationLoop();    void stationExit();
+  void hashExportSetup(); void hashExportLoop(); void hashExportExit();
+}
+namespace IrExtra {
+  void hvacSetup();
+  void hvacLoop();
+  void hvacExit();
+}
+namespace SettingsExtra {
+  uint8_t screenTimeout();
+  void setScreenTimeout(uint8_t s);
+  bool ledEnabled();
+  void setLedEnabled(bool e);
+  uint8_t region();
+  void setRegion(uint8_t r);
+  void licenseScreen();
+  void touch();
+}
