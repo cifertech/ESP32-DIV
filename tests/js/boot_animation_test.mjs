@@ -33,5 +33,14 @@ check(layer.children[0].children.some((n) => n.textContent === BOOT_ART.version)
 const timer = timers.shift();
 check(timer && timer.ms === 500, 'logo duration differs from setup()');
 timer.fn();
-check(layer.children.length > 1, 'menu not reached after boot');
-console.log('V2 boot preview: 20 firmware bitmap frames, logo and timing passed');
+const card = layer.children[0].children[0];
+const labels = card.children.map((node) => node.textContent);
+check(labels.includes('RECENT UPDATES'), 'preview update title missing');
+check(labels.some((text) => text.includes('Safer submenu navigation')), 'navigation fix missing');
+check(labels.some((text) => text.includes('Image layout validation')), 'flash validation update missing');
+check(labels.some((text) => text.includes('not shown on device boot')), 'preview-only note missing');
+const updateTimer = timers.shift();
+check(updateTimer && updateTimer.ms === 2200, 'update card duration missing');
+updateTimer.fn();
+check(layer.children.length > 1, 'menu not reached after preview update card');
+console.log('V2 boot preview: firmware frames/logo plus preview-only recent updates passed');

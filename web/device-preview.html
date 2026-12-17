@@ -214,6 +214,12 @@ h1 {
 .boot-title { top: 70.3125%; left: 28.57%; font-size: 14px; }
 .boot-sub { top: 76.5625%; left: 28.57%; font-size: 8px; }
 .boot-ver { top: 92.1875%; left: 40%; font-size: 8px; }
+.boot-update { display: grid; place-items: center; padding: 12px; box-sizing: border-box; }
+.boot-update-card { width: 100%; box-sizing: border-box; border: 1px solid #3975ee; border-left-width: 3px; padding: 14px 12px 12px; background: #080d18; color: #dce6ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.boot-update-kicker { color: #7eabff; font-size: 8px; letter-spacing: .08em; margin-bottom: 10px; }
+.boot-update-title { color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .06em; margin-bottom: 12px; }
+.boot-update-line { border-top: 1px solid #182746; padding: 8px 0 0; margin-top: 7px; font-size: 8px; line-height: 1.35; }
+.boot-update-foot { color: #8290a8; font-size: 7px; line-height: 1.4; margin-top: 12px; }
 
 /* ── Menu grid ────────────────────────────────────────────────── */
 .menu-grid {
@@ -1162,7 +1168,10 @@ function stopDatabaseTimers() {
   stopHuntTimer();
 }
 
-// setup(): 10 bitmap frames, 100 ms each, repeated twice, then 500 ms logo.
+// Firmware setup(): 10 bitmap frames, 100 ms each, repeated twice, then
+// the 500 ms logo. The preview adds a short, explicitly preview-only update
+// card so recent firmware changes are visible without pretending the physical
+// device displays a changelog during boot.
 const BOOT_ART = window.SPECTRA_BOOT_ART;
 const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS } =
   window.SPECTRA_PREVIEW_DATA;
@@ -1170,6 +1179,7 @@ const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS } =
 const BOOT_STEPS = [
   ...Array.from({ length: 20 }, (_, i) => ({ ms: 100, render: () => bootLoading(i % 10) })),
   { ms: 500, render: bootLogo },
+  { ms: 2200, render: bootUpdateNotes },
 ];
 
 const GLYPHS = {
@@ -1305,6 +1315,20 @@ function bootLogo() {
     el('div', 'boot-title', 'ESP32-DIV'),
     el('div', 'boot-sub', 'by CiferTech'),
     el('div', 'boot-ver', BOOT_ART.version));
+  return wrap;
+}
+
+function bootUpdateNotes() {
+  const wrap = el('div', 'boot-layer boot-update');
+  const card = el('section', 'boot-update-card');
+  card.append(
+    el('div', 'boot-update-kicker', 'PREVIEW · V2 / ESP32-S3'),
+    el('div', 'boot-update-title', 'RECENT UPDATES'),
+    el('div', 'boot-update-line', 'MENU  ·  Safer submenu navigation'),
+    el('div', 'boot-update-line', 'FLASH · Image layout validation'),
+    el('div', 'boot-update-line', 'UI       ·  Navy palette restored'),
+    el('div', 'boot-update-foot', 'Preview notes only — not shown on device boot'));
+  wrap.append(card);
   return wrap;
 }
 
