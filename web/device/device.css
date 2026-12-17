@@ -296,6 +296,8 @@ h1 {
   font-size: 8px; color: var(--screen-ui); cursor: pointer;
   border: 1px solid #2c333f; border-radius: 3px; padding: 2px 6px;
 }
+.tool-preview-step { margin-top: 8px; padding: 7px 9px; border: 1px solid #3975ee; border-radius: 5px; background: #0b1428; color: #dce6ff; font: 700 8px ui-monospace, monospace; cursor: pointer; }
+.tool-preview-step:hover, .tool-preview-step:focus-visible { background: #142955; outline: 1px solid #80aaff; }
 
 /* ── Controls ─────────────────────────────────────────────────── */
 .controls { width: 300px; }

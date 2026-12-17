@@ -311,6 +311,7 @@ function openFeature(name) {
   state.view = 'feature';
   state.title = name;
   state.feature = name;
+  state.previewStep = 0;
   state.selected = 0;
   state.items = [];
   // Two features have a running simulation behind them.
@@ -373,7 +374,54 @@ function activateListItem(item) {
   openFeature(item);
 }
 
-/* ── feature screen (static, clearly labelled) ───────────────────── */
+/* ── generic tool screens: local mock UI only, never hardware actions ── */
+
+export function toolPreviewModel(name) {
+  const risky = /jam|deauth|flood|spoof|replay|inject|brute|disrupt|clone|attack|spam|kill/i.test(name);
+  const observational = /scan|detect|sniff|monitor|analy|reader|wardrive|satellite|hunt/i.test(name);
+  const category = observational ? 'Passive tool preview'
+    : /settings|setup|calibrat|brightness|theme|accent/i.test(name) ? 'Settings preview'
+      : /file|profile|record|save|macro|update|serial/i.test(name) ? 'Local workflow preview'
+        : 'Feature UI preview';
+  const sampleRows = observational
+    ? ['Sample: TEST-NET / LAB-ONLY', 'Sample signal: -58 dBm (generated)']
+    : /update/i.test(name)
+      ? ['Firmware update flow: preview only', 'No firmware is downloaded or written']
+      : /tcp|port/i.test(name)
+        ? ['Target: 192.0.2.1 (documentation-only address)', 'Mock result: 80/tcp closed · no connection made']
+        : /wifi setup/i.test(name)
+        ? ['Network: DEMO-NET (placeholder)', 'Credentials are not requested or stored']
+        : /serial/i.test(name)
+          ? ['[preview] serial console ready', '[preview] no device is connected']
+          : /file|profile|record|save|macro/i.test(name)
+            ? ['Storage: simulated', 'No SD card or files are accessed']
+            : ['Status: ready (simulated)', 'Inputs and results are local placeholders'];
+  return { risky, category, sampleRows };
+}
+
+function renderToolSimulation(panel) {
+  const model = toolPreviewModel(state.feature);
+  const step = state.previewStep || 0;
+  const states = model.risky
+    ? ['READY · NO RADIO ACTION', 'BLOCKED · SIMULATION ONLY', 'PREVIEW COMPLETE · NO SIGNAL SENT']
+    : ['READY · LOCAL PREVIEW', 'DEMO RUNNING · LOCAL ONLY', 'DEMO COMPLETE · NO DEVICE ACTION'];
+  panel.className += ' tool-preview';
+  panel.append(
+    el('div', 'feature-line accent', model.category),
+    el('div', 'feature-line', states[step % states.length]),
+  );
+  model.sampleRows.forEach((row) => panel.append(el('div', 'feature-line dim', row)));
+  panel.append(el('div', 'feature-line warn', 'Simulation only: no radio, network, storage, or firmware action.'));
+  const advance = el('button', 'tool-preview-step', model.risky ? 'Step UI preview (actions blocked)' : 'Step local demo');
+  advance.type = 'button';
+  click(advance, () => {
+    state.previewStep = (step + 1) % states.length;
+    render();
+  });
+  panel.append(advance);
+}
+
+/* ── feature screens ─────────────────────────────────────────────── */
 
 function renderFeature() {
   const wrap = document.createDocumentFragment();
@@ -397,33 +445,8 @@ function renderFeature() {
       el('div', 'feature-line dim', 'Battery: N/A (simulated)'),
       el('div', 'feature-line warn', 'Heap and temperature unavailable'),
     );
-  } else if (state.feature === 'Update Firmware') {
-    panel.append(
-      el('div', 'feature-line', 'SD Update: not simulated'),
-      el('div', 'feature-line warn', 'Web OTA disabled for security'),
-      el('div', 'feature-line dim', 'No firmware is written here.'),
-    );
-  } else if (state.feature === 'WiFi Setup' || state.feature === 'TCP Port Scan') {
-    panel.append(
-      el('div', 'feature-line', 'No network in browser preview.'),
-      el('div', 'feature-line dim', 'No credentials or traffic are sent.'),
-      el('div', 'feature-line warn', 'This feature is not simulated.'),
-    );
-  } else if (state.feature === 'Touch Calibrate') {
-    panel.append(
-      el('div', 'feature-line', 'Touch the four targets.'),
-      el('div', 'feature-line dim', 'Preview only \u2014 nothing is saved.'),
-      el('div', 'feature-line warn', 'Calibration validates 12-bit ranges'),
-      el('div', 'feature-line warn', 'and requires fresh presses.'),
-    );
   } else {
-    panel.append(
-      el('div', 'feature-line', 'Feature screen not simulated.'),
-      el('div', 'feature-line dim', ''),
-      el('div', 'feature-line dim', 'The preview recreates the boot'),
-      el('div', 'feature-line dim', 'animation and menu layout only.'),
-      el('div', 'feature-line dim', 'It does not run firmware.'),
-    );
+    renderToolSimulation(panel);
   }
 
   const back = el('div', 'feature-back', '\u25c0 Back');

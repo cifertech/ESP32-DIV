@@ -58,6 +58,18 @@ await import(`${ROOT}web/device/device.js`);
 const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS } = await import(
   `${ROOT}web/device/menu-data.js`
 );
+const { toolPreviewModel } = await import(`${ROOT}web/device/device.js`);
+
+const allToolNames = [...WIFI_PAGES.flat(), ...BLUETOOTH_PAGES.flat(),
+  ...Object.values(SUBMENUS).flat()]
+  .filter((name) => !/back|main menu/i.test(name));
+const uniqueToolNames = [...new Set(allToolNames)];
+for (const name of uniqueToolNames) {
+  const model = toolPreviewModel(name);
+  check(model.category.length > 0 && model.sampleRows.length > 0,
+    `${name} has a concrete preview model`);
+}
+check(uniqueToolNames.length >= 45, 'preview model covers all firmware tool entries');
 
 check(MAIN_MENU.length === 8, 'main menu has 8 items (firmware NUM_MENU_ITEMS)');
 check(MAIN_MENU[0].label === 'WiFi', 'first main item is WiFi');
@@ -133,7 +145,7 @@ check(screenLayer.textContent.includes('IR Remote'), 'More opens IR submenu entr
 press('Enter');
 check(screenLayer.textContent.includes('IR Brute Force'), 'IR submenu opens with current entries');
 press('Enter');
-check(screenLayer.textContent.includes('Feature screen not simulated.'), 'feature is labelled not simulated');
+check(screenLayer.textContent.includes('Simulation only: no radio'), 'IR feature has a safe, clearly labelled simulation');
 press('Escape');
 check(screenLayer.textContent.includes('IR Brute Force'), 'back from feature returns to IR submenu');
 press('Escape');
@@ -143,7 +155,7 @@ for (let i = 0; i < 6; i++) press('ArrowDown');
 press('Enter');
 check(screenLayer.textContent.includes('TCP Port Scan'), 'Tools menu includes TCP Port Scan');
 press('ArrowDown'); press('Enter');
-check(screenLayer.textContent.includes('Web OTA disabled for security'), 'update screen shows security state');
+check(screenLayer.textContent.includes('No firmware is downloaded or written'), 'update screen clearly remains preview-only');
 press('Escape');
 check(screenLayer.textContent.includes('Device Info'), 'feature back restores Tools');
 

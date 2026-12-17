@@ -75,6 +75,8 @@ def inline_fox_hunt() -> str:
 
 def inline_app() -> str:
     source = (DEVICE / "device.js").read_text(encoding="utf-8")
+    # Drop module-only syntax for the offline single-file build.
+    source = source.replace("export function toolPreviewModel", "function toolPreviewModel")
     # Drop the ES-module imports; the data and the dashboard are inlined.
     source = re.sub(
         r"^import \{[^}]*\} from '\./menu-data\.js(?:\?[^']*)?';\n", "", source, flags=re.M
