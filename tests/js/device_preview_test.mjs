@@ -66,7 +66,7 @@ const allToolNames = [...WIFI_PAGES.flat(), ...BLUETOOTH_PAGES.flat(),
 const uniqueToolNames = [...new Set(allToolNames)];
 for (const name of uniqueToolNames) {
   const model = toolPreviewModel(name);
-  check(model.category.length > 0 && ['scanner','ports','wifi-setup','console','update','gps','rfid','ir','storage','settings','control'].includes(model.type),
+  check(model.category.length > 0 && ['radio-list','wifi-list','ble-list','spectrum','ports','wifi-setup','console','update','gps','rfid','ir','storage','settings','action','karma','hunt','info'].includes(model.type),
     `${name} maps to an appropriate preview layout (${model.type})`);
 }
 check(uniqueToolNames.length >= 45, 'preview model covers all firmware tool entries');
@@ -155,7 +155,7 @@ for (let i = 0; i < 6; i++) press('ArrowDown');
 press('Enter');
 check(screenLayer.textContent.includes('TCP Port Scan'), 'Tools menu includes TCP Port Scan');
 press('ArrowDown'); press('Enter');
-check(screenLayer.textContent.includes('Write operationdisabled'), 'update screen keeps firmware writing disabled');
+check(screenLayer.textContent.includes('Write to flashdisabled'), 'update screen keeps firmware writing disabled');
 press('Escape');
 check(screenLayer.textContent.includes('Device Info'), 'feature back restores Tools');
 
