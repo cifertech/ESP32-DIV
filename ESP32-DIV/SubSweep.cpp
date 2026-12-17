@@ -85,7 +85,7 @@ void drawBand() {
   tft.printf("%.2f MHz", kBand[s_idx] / 1000000.0f);
 
   const int rssi = ELECHOUSE_cc1101.getRssi();
-  const int barW = constrain(map(rssi, -110, -30, 0, barMaxW), 0, barMaxW);
+  const int barW = constrain(::map(rssi, -110, -30, 0, barMaxW), 0, barMaxW);
   tft.fillRect(6, 92, barW, 14, FEATURE_TEXT);
   tft.setCursor(6, 114);
   tft.printf("RSSI %d dBm", rssi);

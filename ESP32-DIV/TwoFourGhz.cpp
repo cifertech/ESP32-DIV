@@ -38,7 +38,9 @@ bool nrfBegin(RF24& r) {
 #endif
   pinMode(CSN_PIN_1, OUTPUT);
   digitalWrite(CSN_PIN_1, HIGH);
-  return r.begin() && r.setAutoAck(false) && r.setDataRate(RF24_1MBPS);
+  if (!r.begin()) return false;
+  r.setAutoAck(false);
+  return r.setDataRate(RF24_1MBPS);
 }
 
 void hdr(const char* t) {
