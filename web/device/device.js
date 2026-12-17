@@ -63,10 +63,14 @@ function stopDatabaseTimers() {
   stopHuntTimer();
 }
 
-// setup(): 10 bitmap frames, 100 ms each, repeated twice, then 500 ms logo.
+// Firmware setup(): 10 bitmap frames, 100 ms each, repeated twice, then
+// the 500 ms logo. The preview adds a short, explicitly preview-only update
+// card so recent firmware changes are visible without pretending the physical
+// device displays a changelog during boot.
 const BOOT_STEPS = [
   ...Array.from({ length: 20 }, (_, i) => ({ ms: 100, render: () => bootLoading(i % 10) })),
   { ms: 500, render: bootLogo },
+  { ms: 2200, render: bootUpdateNotes },
 ];
 
 const GLYPHS = {
@@ -202,6 +206,20 @@ function bootLogo() {
     el('div', 'boot-title', 'ESP32-DIV'),
     el('div', 'boot-sub', 'by CiferTech'),
     el('div', 'boot-ver', BOOT_ART.version));
+  return wrap;
+}
+
+function bootUpdateNotes() {
+  const wrap = el('div', 'boot-layer boot-update');
+  const card = el('section', 'boot-update-card');
+  card.append(
+    el('div', 'boot-update-kicker', 'PREVIEW · V2 / ESP32-S3'),
+    el('div', 'boot-update-title', 'RECENT UPDATES'),
+    el('div', 'boot-update-line', 'MENU  ·  Safer submenu navigation'),
+    el('div', 'boot-update-line', 'FLASH · Image layout validation'),
+    el('div', 'boot-update-line', 'UI       ·  Navy palette restored'),
+    el('div', 'boot-update-foot', 'Preview notes only — not shown on device boot'));
+  wrap.append(card);
   return wrap;
 }
 
