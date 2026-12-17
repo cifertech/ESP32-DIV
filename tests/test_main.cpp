@@ -25,6 +25,7 @@
 #include "WpaHashWriter.h"
 #include "KarmaAp.h"
 #include "HiddenAp.h"
+#include "ProbeFlood.h"
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -1004,6 +1005,100 @@ static void testHiddenAp() {
   CHECK_EQ(table[mIdx].ssid[HIDDEN_SSID_MAX], '\0');
 }
 
+static void testProbeFlood() {
+  PfState s;
+  uint8_t buf[PF_FRAME_MAX];
+
+  // Null pointer guards.
+  CHECK_EQ(pfRand(nullptr), 0u);
+  uint32_t seed = 0;
+  pfRandomMac(nullptr, s.mac);
+  pfRandomMac(&seed, nullptr);
+  pfInit(nullptr);
+  CHECK(!pfSetSsid(nullptr, "x", 1));
+  CHECK(!pfSetInterval(nullptr, PF_DEFAULT_MS));
+  CHECK(!pfDue(nullptr, 0));
+  pfMarkSent(nullptr, 0);
+  pfMarkFailed(nullptr);
+  CHECK_EQ(pfBuildFrame(nullptr, buf, sizeof(buf)), 0u);
+  CHECK_EQ(pfBuildFrame(&s, nullptr, sizeof(buf)), 0u);
+
+  // Init defaults.
+  pfInit(&s);
+  CHECK_EQ(s.sent, 0u);
+  CHECK_EQ(s.failed, 0u);
+  CHECK_EQ(s.intervalMs, PF_DEFAULT_MS);
+  CHECK(!s.running);
+  CHECK_EQ(s.mode, PF_WILDCARD);
+  CHECK_EQ(s.ssidLen, 0u);
+
+  // Deterministic PRNG (including zero seed) and LAA unicast MAC bits.
+  uint32_t s1 = 0, s2 = 0;
+  uint8_t m1[6], m2[6];
+  pfRandomMac(&s1, m1);
+  pfRandomMac(&s2, m2);
+  CHECK(std::memcmp(m1, m2, 6) == 0);
+  CHECK_EQ(m1[0] & 0x03, 0x02);
+  std::memcpy(s.mac, m1, 6);
+
+  // SSID and interval validation.
+  CHECK(!pfSetSsid(&s, nullptr, 0));
+  const char tooLong[PF_SSID_MAX + 2] = "012345678901234567890123456789012";
+  CHECK(!pfSetSsid(&s, tooLong, PF_SSID_MAX + 1));
+  CHECK(pfSetSsid(&s, "LabNet", 6));
+  CHECK_EQ(s.mode, PF_DIRECTED);
+  CHECK_EQ(s.ssidLen, 6u);
+  CHECK(std::strcmp(s.ssid, "LabNet") == 0);
+
+  CHECK(!pfSetInterval(&s, PF_MIN_MS - 1));
+  CHECK(pfSetInterval(&s, 20));
+  CHECK_EQ(s.intervalMs, 20u);
+
+  // Pacing and 32-bit millis() wraparound.
+  CHECK(!pfDue(&s, 100));
+  s.running = true;
+  CHECK(pfDue(&s, 100));
+  pfMarkSent(&s, 0xFFFFFFFCu);
+  CHECK_EQ(s.sent, 1u);
+  CHECK(!pfDue(&s, 0xFFFFFFFCu + 19u));
+  CHECK(pfDue(&s, 0x00000010u));  // 20 ms elapsed across wrap
+  pfMarkFailed(&s);
+  CHECK_EQ(s.failed, 1u);
+  s.sent = 0xFFFFFFFFu;
+  s.failed = 0xFFFFFFFFu;
+  pfMarkSent(&s, 10);
+  pfMarkFailed(&s);
+  CHECK_EQ(s.sent, 0xFFFFFFFFu);
+  CHECK_EQ(s.failed, 0xFFFFFFFFu);
+
+  // Directed probe request: verify IEEE 802.11 management header offsets.
+  const size_t n = pfBuildFrame(&s, buf, sizeof(buf));
+  CHECK_EQ(n, 24u + 2u + 6u + 4u);
+  CHECK_EQ(buf[0], 0x40); CHECK_EQ(buf[1], 0x00);      // frame control: probe req
+  CHECK_EQ(buf[2], 0x00); CHECK_EQ(buf[3], 0x00);      // duration
+  for (int i = 0; i < 6; ++i) CHECK_EQ(buf[4 + i], 0xFF);    // addr1: DA
+  CHECK(std::memcmp(buf + 10, s.mac, 6) == 0);               // addr2: SA
+  for (int i = 0; i < 6; ++i) CHECK_EQ(buf[16 + i], 0xFF);   // addr3: BSSID
+  CHECK_EQ(buf[22], 0x00); CHECK_EQ(buf[23], 0x00);    // seq/frag
+  CHECK_EQ(buf[24], 0x00); CHECK_EQ(buf[25], 6u);      // SSID IE
+  CHECK(std::memcmp(buf + 26, "LabNet", 6) == 0);
+  CHECK_EQ(buf[32], 0x01); CHECK_EQ(buf[33], 0x02);
+  CHECK_EQ(buf[34], 0x82); CHECK_EQ(buf[35], 0x84);
+
+  // Small buffer handling: too small -> 0, exact without rates -> need.
+  CHECK_EQ(pfBuildFrame(&s, buf, 31), 0u);
+  CHECK_EQ(pfBuildFrame(&s, buf, 32), 32u);
+
+  // Wildcard probe and corrupted ssidLen guard.
+  CHECK(pfSetSsid(&s, "", 0));
+  CHECK_EQ(s.mode, PF_WILDCARD);
+  CHECK_EQ(pfBuildFrame(&s, buf, sizeof(buf)), 30u);
+  CHECK_EQ(buf[24], 0x00); CHECK_EQ(buf[25], 0x00);
+  CHECK_EQ(buf[26], 0x01); CHECK_EQ(buf[27], 0x02);
+  s.ssidLen = PF_SSID_MAX + 1;
+  CHECK_EQ(pfBuildFrame(&s, buf, sizeof(buf)), 0u);
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
@@ -1021,6 +1116,7 @@ int main() {
   testWpaHashWriter();
   testKarmaAp();
   testHiddenAp();
+  testProbeFlood();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
