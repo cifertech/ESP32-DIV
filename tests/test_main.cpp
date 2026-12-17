@@ -23,6 +23,7 @@
 #include "TouchMap.h"
 #include "WifiHelpers.h"
 #include "WpaHashWriter.h"
+#include "KarmaAp.h"
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -848,6 +849,81 @@ static void testWpaHashWriter() {
   CHECK(!line.overflow);
 }
 
+static void testKarmaAp() {
+  KarmaTable k;
+  karmaInit(nullptr);
+  CHECK_EQ(karmaFind(nullptr, (const uint8_t*)"a", 1), -1);
+  CHECK_EQ(karmaObserve(nullptr, (const uint8_t*)"a", 1), KARMA_IGNORE);
+  CHECK_EQ(karmaOldest(nullptr), -1);
+  karmaDrop(nullptr, 0);
+
+  karmaInit(&k);
+  CHECK_EQ(k.count, 0);
+  CHECK_EQ(k.probeTotal, 0);
+  CHECK_EQ(k.ignoredBroadcast, 0);
+  CHECK_EQ(karmaOldest(&k), -1);
+
+  // Broadcast / null / overlong probes are ignored.
+  CHECK_EQ(karmaObserve(&k, (const uint8_t*)"", 0), KARMA_IGNORE);
+  CHECK_EQ(karmaObserve(&k, nullptr, 0), KARMA_IGNORE);
+  CHECK_EQ(karmaObserve(&k, nullptr, 4), KARMA_IGNORE);
+  const uint8_t tooLong[KARMA_SSID_MAX + 1] = {0};
+  CHECK_EQ(karmaObserve(&k, tooLong, sizeof(tooLong)), KARMA_IGNORE);
+  CHECK_EQ(k.probeTotal, 4);
+  CHECK_EQ(k.ignoredBroadcast, 2);
+  CHECK_EQ(k.count, 0);
+
+  // First sighting raises, repeat increments hits.
+  const uint8_t home[] = {'H', 'o', 'm', 'e'};
+  CHECK_EQ(karmaObserve(&k, home, sizeof(home)), KARMA_RAISE);
+  CHECK_EQ(k.count, 1);
+  int idx = karmaFind(&k, home, sizeof(home));
+  CHECK_EQ(idx, 0);
+  CHECK(std::strcmp(k.slot[idx].ssid, "Home") == 0);
+  CHECK_EQ(k.slot[idx].hits, 1);
+  CHECK_EQ(karmaObserve(&k, home, sizeof(home)), KARMA_KNOWN);
+  CHECK_EQ(k.slot[idx].hits, 2);
+  CHECK_EQ(k.count, 1);
+
+  // Embedded NUL bytes compare by exact length.
+  const uint8_t binA[4] = {'A', 0x00, 'B', '1'};
+  const uint8_t binB[4] = {'A', 0x00, 'B', '2'};
+  CHECK_EQ(karmaObserve(&k, binA, sizeof(binA)), KARMA_RAISE);
+  CHECK_EQ(karmaObserve(&k, binB, sizeof(binB)), KARMA_RAISE);
+  CHECK_EQ(karmaFind(&k, binA, sizeof(binA)), 1);
+  CHECK_EQ(karmaFind(&k, binB, sizeof(binB)), 2);
+
+  // Fill remaining slots; 17th distinct SSID returns KARMA_FULL.
+  for (int i = 3; i < KARMA_MAX_APS; ++i) {
+    char name[16];
+    const int n = std::snprintf(name, sizeof(name), "AP%d", i);
+    CHECK_EQ(karmaObserve(&k, (const uint8_t*)name, (size_t)n), KARMA_RAISE);
+  }
+  CHECK_EQ(k.count, KARMA_MAX_APS);
+  const uint8_t extra[] = {'E', 'x', 't', 'r', 'a'};
+  CHECK_EQ(karmaObserve(&k, extra, sizeof(extra)), KARMA_FULL);
+
+  // Lowest-hit eviction picks slot 1 (hits == 1; slot 0 has hits == 2).
+  CHECK_EQ(karmaOldest(&k), 1);
+
+  // Dropping frees the slot and rejects bad indices cleanly.
+  karmaDrop(&k, -1);
+  karmaDrop(&k, KARMA_MAX_APS);
+  karmaDrop(&k, 1);
+  karmaDrop(&k, 1);
+  CHECK_EQ(k.count, KARMA_MAX_APS - 1);
+  CHECK_EQ(karmaObserve(&k, extra, sizeof(extra)), KARMA_RAISE);
+  CHECK_EQ(k.count, KARMA_MAX_APS);
+  CHECK_EQ(karmaFind(&k, extra, sizeof(extra)), 1);
+
+  // Saturated hits (all 0xFFFF) must still select an eviction slot instead of -1.
+  for (int i = 0; i < KARMA_MAX_APS; ++i) k.slot[i].hits = 0xFFFF;
+  CHECK_EQ(karmaOldest(&k), 0);
+  // Hit counter stays saturated at 0xFFFF on repeat observation.
+  CHECK_EQ(karmaObserve(&k, extra, sizeof(extra)), KARMA_KNOWN);
+  CHECK_EQ(k.slot[1].hits, 0xFFFF);
+}
+
 int main() {
   testTouchMapAxis();
   testTouchCalibrationValid();
@@ -863,6 +939,7 @@ int main() {
   testFlipperIr();
   testIrTiming();
   testWpaHashWriter();
+  testKarmaAp();
 
   std::printf("%d checks, %d failure(s)\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
