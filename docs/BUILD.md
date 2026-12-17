@@ -23,7 +23,7 @@ remains unverified.
 | Board | ESP32S3 Dev Module (V2) / ESP32 Dev Module (V1, CYD) |
 | Flash size | 16 MB |
 | Partition scheme | Minimal SPIFFS |
-| PSRAM | OPI PSRAM |
+| PSRAM | Disabled (`ESP32-S3-WROOM-1U-N16` has no PSRAM; GPIOs 35–37 drive TFT/touch) |
 | Upload speed | 921600 |
 
 ### Why core 2.0.17 and not 3.x
@@ -278,8 +278,8 @@ The sketch folder must be named `ESP32-DIV` to match `ESP32-DIV.ino`. If you
 cloned this repository, it already is.
 
 ```bash
-# ESP32-DIV V2 is an ESP32-S3 board
-arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi \
+# ESP32-DIV V2 is an ESP32-S3-WROOM-1U-N16 board (no PSRAM; GPIOs 35-37 drive TFT/touch)
+arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs \
   ESP32-DIV
 
 # V1 and CYD are classic ESP32
@@ -291,7 +291,7 @@ arduino-cli compile --fqbn esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_s
 |---|---|
 | Flash size | 16 MB |
 | Partition scheme | Minimal SPIFFS |
-| PSRAM (V2 only) | OPI PSRAM |
+| PSRAM (V2 only) | Disabled (V2 schematic/BOM use `ESP32-S3-WROOM-1U-N16`) |
 
 ### 6. Flash
 
@@ -300,7 +300,7 @@ arduino-cli compile --fqbn esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_s
 arduino-cli board list
 
 # upload
-arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi \
+arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs \
   ESP32-DIV
 ```
 

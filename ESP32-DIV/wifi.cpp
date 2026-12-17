@@ -1108,7 +1108,28 @@ void ptmLoop() {
   // of the UI. It is cleared in ptmSetup(), at capture start.
   rssiSum = 0;
   }
+
+size_t getPmkidCount() {
+  return pmkidCount;
 }
+
+const eapol::Pmkid* getPmkidAt(size_t index) {
+  return (index < pmkidCount) ? &pmkids[index] : nullptr;
+}
+
+size_t getStationCount() {
+  size_t n = 0;
+  for (size_t i = 0; i < station_tracker::Table::capacity; ++i) {
+    if (stationObservations.at(i)) n++;
+  }
+  return n;
+}
+
+const station_tracker::Table::Entry* getStationAt(size_t index) {
+  return stationObservations.at(index);
+}
+
+}  // namespace PacketMonitor
 
 namespace BeaconSpammer {
 

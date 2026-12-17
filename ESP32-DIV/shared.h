@@ -439,7 +439,7 @@ static const int16_t kPcf8574CandidatesCyd[][2] = {{-1, -1}};
 #define SD_CD    38
 #endif
 #ifndef SD_CS_PIN
-#define SD_CS_PIN 5
+#define SD_CS_PIN SD_CS
 #endif
 
 /* PN532 RFID/NFC (SPI).

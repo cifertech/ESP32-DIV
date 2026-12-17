@@ -2823,10 +2823,17 @@ void subjammerLoop() {
     subjammerHandleNavButtons();
 
 #if HAS_PCF8574_BUTTONS
-    int btnLeftState = pcf.digitalRead(JAM_BTN_LEFT);
-    int btnRightState = pcf.digitalRead(JAM_BTN_RIGHT);
-    int btnUpState = pcf.digitalRead(JAM_BTN_UP);
-    int btnDownState = pcf.digitalRead(JAM_BTN_DOWN);
+    int btnLeftState = HIGH;
+    int btnRightState = HIGH;
+    int btnUpState = HIGH;
+    int btnDownState = HIGH;
+    if (getPcf8574Address() != 0 && i2cBusLock(50)) {
+      btnLeftState = pcf.digitalRead(JAM_BTN_LEFT);
+      btnRightState = pcf.digitalRead(JAM_BTN_RIGHT);
+      btnUpState = pcf.digitalRead(JAM_BTN_UP);
+      btnDownState = pcf.digitalRead(JAM_BTN_DOWN);
+      i2cBusUnlock();
+    }
 #else
     int btnLeftState = isPhysicalButtonPressed(BTN_LEFT) ? LOW : HIGH;
     int btnRightState = isPhysicalButtonPressed(BTN_RIGHT) ? LOW : HIGH;
@@ -3684,10 +3691,17 @@ void subBruteLoop() {
   bruteHandleNavButtons();
 
 #if HAS_PCF8574_BUTTONS
-  const int btnLeftState = pcf.digitalRead(BTN_LEFT);
-  const int btnRightState = pcf.digitalRead(BTN_RIGHT);
-  const int btnUpState = pcf.digitalRead(BTN_UP);
-  const int btnDownState = pcf.digitalRead(BTN_DOWN);
+  int btnLeftState = HIGH;
+  int btnRightState = HIGH;
+  int btnUpState = HIGH;
+  int btnDownState = HIGH;
+  if (getPcf8574Address() != 0 && i2cBusLock(50)) {
+    btnLeftState = pcf.digitalRead(BTN_LEFT);
+    btnRightState = pcf.digitalRead(BTN_RIGHT);
+    btnUpState = pcf.digitalRead(BTN_UP);
+    btnDownState = pcf.digitalRead(BTN_DOWN);
+    i2cBusUnlock();
+  }
 #else
   const int btnLeftState = isPhysicalButtonPressed(BTN_LEFT) ? LOW : HIGH;
   const int btnRightState = isPhysicalButtonPressed(BTN_RIGHT) ? LOW : HIGH;

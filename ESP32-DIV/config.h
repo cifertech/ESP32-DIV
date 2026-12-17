@@ -35,6 +35,8 @@
 #include "esp_gap_bt_api.h"
 
 #include "FftCompat.h"
+#include "Eapol.h"
+#include "StationTracker.h"
 #include "ELECHOUSE_CC1101_SRC_DRV.h"
 #include "utils.h"
 #include "shared.h"
@@ -161,6 +163,10 @@ namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
   void ptmTeardown();
+  size_t getPmkidCount();
+  const eapol::Pmkid* getPmkidAt(size_t index);
+  size_t getStationCount();
+  const station_tracker::Table::Entry* getStationAt(size_t index);
 }
 namespace BeaconSpammer {
   void beaconSpamSetup();
@@ -230,3 +236,15 @@ namespace FlipperTools { void setup(bool detect); void loop(); void exit(); }
 
 namespace WifiSurvey { void setup(bool twins); void loop(); void exit(); }
 namespace RogueApScanner { void setup(); void loop(); void exit(); }
+void showFeatureUnavailable(const char* featureName, const char* requirement);
+
+/* ───────────── Additional feature packs ───────────── */
+#include "OffensiveMode.h"
+#include "SubSweep.h"
+#include "SubDecoders.h"
+#include "SubExtra.h"
+#include "TwoFourGhz.h"
+#include "BleExtra.h"
+#include "WifiExtra.h"
+#include "IrExtra.h"
+#include "SettingsExtra.h"

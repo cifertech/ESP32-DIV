@@ -23,7 +23,7 @@ export const MAIN_MENU = [
   { label: 'About', icon: 'question' },
 ];
 
-/* WiFi submenu is paged: 8 items, then 6. */
+/* WiFi submenu is paged: 8 items, 7 items, then 2 items. */
 export const WIFI_PAGES = [
   [
     'Packet Monitor',
@@ -36,6 +36,7 @@ export const WIFI_PAGES = [
     'Hidden SSID Revealer',
   ],
   ['WPS Scanner', 'ARP Scanner', 'Karma Attack', 'Fox Hunt', 'Channel Analyzer', 'Evil Twin Detect', 'Rogue AP Scanner'],
+  ['Station Tracker', 'Hash Export'],
 ];
 
 export const BLUETOOTH_PAGES = [
@@ -50,6 +51,7 @@ export const BLUETOOTH_PAGES = [
     'BLE Rubber Ducky',
   ],
   ['Skimmer Detect', 'Beacon Cloner', 'Flipper Detect', 'Flipper Spam'],
+  ['GATT Explorer', 'BLE Fuzzer', 'Tracker Detector', 'Camera Finder', 'Flock Detect', 'Pwnagotchi Detect'],
 ];
 
 export const SUBMENUS = {
@@ -95,7 +97,7 @@ export const SUBMENUS = {
   ],
   GPS: ['Wardriver', 'Satellite Scanner', 'Back to Main Menu'],
   'IR Remote': ['Record', 'Saved Profile', 'Universal Controller', 'Flipper Raw Import',
-    'Macro Sequencer', 'TV-B-Gone', 'IR Brute Force', 'Back to Main Menu'],
+    'Macro Sequencer', 'TV-B-Gone', 'IR Brute Force', 'HVAC Controller', 'Back to Main Menu'],
   About: ['Back to Main Menu'],
   Settings: ['Brightness', 'Theme', 'Accent', 'Touch Calibrate', 'Back to Main Menu'],
 };
