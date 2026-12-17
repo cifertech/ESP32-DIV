@@ -42,7 +42,10 @@ jobs:
             id: v2
             boot_offset: "0x0"
             flag: BOARD_ESP32_DIV_V2
-            fqbn: esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs,PSRAM=opi
+            # Schematic/v2/Main-Schematic.jpg (U5) and main-BOM.xls specify
+            # ESP32-S3-WROOM-1U-N16 (16 MB flash, no PSRAM). Do not enable
+            # PSRAM=opi: GPIOs 35-37 drive the ILI9341 TFT and XPT2046 touch.
+            fqbn: esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs
             setup: User_Setup v2.h
           - name: V1 (classic ESP32)
             id: v1

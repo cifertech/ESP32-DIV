@@ -1388,7 +1388,7 @@ static void runWifiSurvey(bool twins) {
     while (featureExitButtonPressed()) delay(20);
 }
 
-static void runSimple(void (*setupFn)(), void (*loopFn)(), void (*exitFn)() = nullptr) {
+static void runSimple(void (*setupFn)(), void (*loopFn)(), void (*exitFn)() = nullptr, bool selectExits = true) {
     feature_active = true;
     feature_exit_requested = false;
     setTouchButtonInputEnabled(true);
@@ -1417,7 +1417,7 @@ static void runSimple(void (*setupFn)(), void (*loopFn)(), void (*exitFn)() = nu
     while (!feature_exit_requested && featureExitButtonPressed()) delay(20);
     while (!feature_exit_requested) {
         loopFn();
-        if (featureExitButtonPressed()) feature_exit_requested = true;
+        if (selectExits && featureExitButtonPressed()) feature_exit_requested = true;
     }
     if (exitFn) exitFn();
     feature_active = false;
@@ -1771,11 +1771,11 @@ void handleWiFiSubmenuButtons() {
             }
         }
         if (wifi_submenu_page == 2 && current_submenu_index == 0) {
-            runSimple(WifiExtra::stationSetup, WifiExtra::stationLoop, WifiExtra::stationExit);
+            runSimple(WifiExtra::stationSetup, WifiExtra::stationLoop, WifiExtra::stationExit, false);
             return;
         }
         if (wifi_submenu_page == 2 && current_submenu_index == 1) {
-            runSimple(WifiExtra::hashExportSetup, WifiExtra::hashExportLoop, WifiExtra::hashExportExit);
+            runSimple(WifiExtra::hashExportSetup, WifiExtra::hashExportLoop, WifiExtra::hashExportExit, false);
             return;
         }
         if (wifi_submenu_page == 1 && (current_submenu_index == 4 || current_submenu_index == 5)) {
@@ -2234,10 +2234,10 @@ void handleWiFiSubmenuButtons() {
                         delay(200);
                     }
                 } else if (wifi_submenu_page == 2 && current_submenu_index == 0) {
-                    runSimple(WifiExtra::stationSetup, WifiExtra::stationLoop, WifiExtra::stationExit);
+                    runSimple(WifiExtra::stationSetup, WifiExtra::stationLoop, WifiExtra::stationExit, false);
                     return;
                 } else if (wifi_submenu_page == 2 && current_submenu_index == 1) {
-                    runSimple(WifiExtra::hashExportSetup, WifiExtra::hashExportLoop, WifiExtra::hashExportExit);
+                    runSimple(WifiExtra::hashExportSetup, WifiExtra::hashExportLoop, WifiExtra::hashExportExit, false);
                     return;
                 } else if (wifi_submenu_page == 1 && (current_submenu_index == 4 || current_submenu_index == 5)) {
                     runWifiSurvey(current_submenu_index == 5);
@@ -2714,12 +2714,12 @@ void handleBluetoothSubmenuButtons() {
 
         if (bluetooth_submenu_page == 2) {
             switch (current_submenu_index) {
-                case 0: runSimple(BleExtra::gattSetup, BleExtra::gattLoop, BleExtra::gattExit); break;
-                case 1: runSimple(BleExtra::fuzzSetup, BleExtra::fuzzLoop, BleExtra::fuzzExit); break;
-                case 2: runSimple(BleExtra::trackerSetup, BleExtra::trackerLoop, BleExtra::trackerExit); break;
-                case 3: runSimple(BleExtra::cameraSetup, BleExtra::cameraLoop, BleExtra::cameraExit); break;
-                case 4: runSimple(BleExtra::flockSetup, BleExtra::flockLoop, BleExtra::flockExit); break;
-                case 5: runSimple(BleExtra::pwnSetup, BleExtra::pwnLoop, BleExtra::pwnExit); break;
+                case 0: runSimple(BleExtra::gattSetup, BleExtra::gattLoop, BleExtra::gattExit, false); break;
+                case 1: runSimple(BleExtra::fuzzSetup, BleExtra::fuzzLoop, BleExtra::fuzzExit, false); break;
+                case 2: runSimple(BleExtra::trackerSetup, BleExtra::trackerLoop, BleExtra::trackerExit, false); break;
+                case 3: runSimple(BleExtra::cameraSetup, BleExtra::cameraLoop, BleExtra::cameraExit, false); break;
+                case 4: runSimple(BleExtra::flockSetup, BleExtra::flockLoop, BleExtra::flockExit, false); break;
+                case 5: runSimple(BleExtra::pwnSetup, BleExtra::pwnLoop, BleExtra::pwnExit, false); break;
                 default: break;
             }
             return;
@@ -3054,12 +3054,12 @@ void handleBluetoothSubmenuButtons() {
                     runBleDuckyFeature();
                 } else if (bluetooth_submenu_page == 2) {
                     switch (current_submenu_index) {
-                        case 0: runSimple(BleExtra::gattSetup, BleExtra::gattLoop, BleExtra::gattExit); break;
-                        case 1: runSimple(BleExtra::fuzzSetup, BleExtra::fuzzLoop, BleExtra::fuzzExit); break;
-                        case 2: runSimple(BleExtra::trackerSetup, BleExtra::trackerLoop, BleExtra::trackerExit); break;
-                        case 3: runSimple(BleExtra::cameraSetup, BleExtra::cameraLoop, BleExtra::cameraExit); break;
-                        case 4: runSimple(BleExtra::flockSetup, BleExtra::flockLoop, BleExtra::flockExit); break;
-                        case 5: runSimple(BleExtra::pwnSetup, BleExtra::pwnLoop, BleExtra::pwnExit); break;
+                        case 0: runSimple(BleExtra::gattSetup, BleExtra::gattLoop, BleExtra::gattExit, false); break;
+                        case 1: runSimple(BleExtra::fuzzSetup, BleExtra::fuzzLoop, BleExtra::fuzzExit, false); break;
+                        case 2: runSimple(BleExtra::trackerSetup, BleExtra::trackerLoop, BleExtra::trackerExit, false); break;
+                        case 3: runSimple(BleExtra::cameraSetup, BleExtra::cameraLoop, BleExtra::cameraExit, false); break;
+                        case 4: runSimple(BleExtra::flockSetup, BleExtra::flockLoop, BleExtra::flockExit, false); break;
+                        case 5: runSimple(BleExtra::pwnSetup, BleExtra::pwnLoop, BleExtra::pwnExit, false); break;
                         default: break;
                     }
                     return;
@@ -3138,10 +3138,10 @@ static void launchNrfSelection() {
         }
     } else {
         switch (current_submenu_index) {
-            case 0: runSimple(TwoFourGhz::analyzerSetup, TwoFourGhz::analyzerLoop, TwoFourGhz::analyzerExit); break;
-            case 1: runSimple(TwoFourGhz::multiSetup, TwoFourGhz::multiLoop, TwoFourGhz::multiExit); break;
-            case 2: runSimple(TwoFourGhz::droneSetup, TwoFourGhz::droneLoop, TwoFourGhz::droneExit); break;
-            case 3: runSimple(TwoFourGhz::wifiCamSetup, TwoFourGhz::wifiCamLoop, TwoFourGhz::wifiCamExit); break;
+            case 0: runSimple(TwoFourGhz::analyzerSetup, TwoFourGhz::analyzerLoop, TwoFourGhz::analyzerExit, false); break;
+            case 1: runSimple(TwoFourGhz::multiSetup, TwoFourGhz::multiLoop, TwoFourGhz::multiExit, false); break;
+            case 2: runSimple(TwoFourGhz::droneSetup, TwoFourGhz::droneLoop, TwoFourGhz::droneExit, false); break;
+            case 3: runSimple(TwoFourGhz::wifiCamSetup, TwoFourGhz::wifiCamLoop, TwoFourGhz::wifiCamExit, false); break;
             default: break;
         }
     }
@@ -3255,22 +3255,22 @@ void handleSubGHzSubmenuButtons() {
             else if (current_submenu_index == 2) runSimple(SubBrute::subBruteSetup, SubBrute::subBruteLoop);
             else if (current_submenu_index == 3) runSimple(jammingdetector::Setup, jammingdetector::Loop, [] { jammingdetector::Teardown(); });
             else if (current_submenu_index == 4) runSimple(SavedProfile::saveSetup, SavedProfile::saveLoop);
-            else if (current_submenu_index == 5) runSimple(SubExtra::teslaSetup, SubExtra::teslaLoop, SubExtra::teslaExit);
+            else if (current_submenu_index == 5) runSimple(SubExtra::teslaSetup, SubExtra::teslaLoop, SubExtra::teslaExit, false);
         } else if (subghz_submenu_page == 1) {
-            if (current_submenu_index == 0) runSimple([] { SubSweep::setup(SubSweep::FREQ_SCAN); }, SubSweep::loop, SubSweep::exit);
-            else if (current_submenu_index == 1) runSimple([] { SubSweep::setup(SubSweep::MULTI_FREQ); }, SubSweep::loop, SubSweep::exit);
-            else if (current_submenu_index == 2) runSimple([] { SubSweep::setup(SubSweep::FZ_ANALYZER); }, SubSweep::loop, SubSweep::exit);
-            else if (current_submenu_index == 3) runSimple([] { SubSweep::setup(SubSweep::RAW_REC); }, SubSweep::loop, SubSweep::exit);
-            else if (current_submenu_index == 4) runSimple([] { SubSweep::setup(SubSweep::BUG_SWEEPER); }, SubSweep::loop, SubSweep::exit);
-            else if (current_submenu_index == 5) runSimple([] { SubSweep::setup(SubSweep::PROTOVIEW); }, SubSweep::loop, SubSweep::exit);
-            else if (current_submenu_index == 6) runSimple(SubExtra::doorbellSetup, SubExtra::doorbellLoop, SubExtra::doorbellExit);
-            else if (current_submenu_index == 7) runSimple(SubExtra::garageSetup, SubExtra::garageLoop, SubExtra::garageExit);
+            if (current_submenu_index == 0) runSimple([] { SubSweep::setup(SubSweep::FREQ_SCAN); }, SubSweep::loop, SubSweep::exit, false);
+            else if (current_submenu_index == 1) runSimple([] { SubSweep::setup(SubSweep::MULTI_FREQ); }, SubSweep::loop, SubSweep::exit, false);
+            else if (current_submenu_index == 2) runSimple([] { SubSweep::setup(SubSweep::FZ_ANALYZER); }, SubSweep::loop, SubSweep::exit, false);
+            else if (current_submenu_index == 3) runSimple([] { SubSweep::setup(SubSweep::RAW_REC); }, SubSweep::loop, SubSweep::exit, false);
+            else if (current_submenu_index == 4) runSimple([] { SubSweep::setup(SubSweep::BUG_SWEEPER); }, SubSweep::loop, SubSweep::exit, false);
+            else if (current_submenu_index == 5) runSimple([] { SubSweep::setup(SubSweep::PROTOVIEW); }, SubSweep::loop, SubSweep::exit, false);
+            else if (current_submenu_index == 6) runSimple(SubExtra::doorbellSetup, SubExtra::doorbellLoop, SubExtra::doorbellExit, false);
+            else if (current_submenu_index == 7) runSimple(SubExtra::garageSetup, SubExtra::garageLoop, SubExtra::garageExit, false);
         } else {
-            if (current_submenu_index == 0) runSimple([] { SubDecoders::setup(SubDecoders::TPMS); }, SubDecoders::loop, SubDecoders::exit);
-            else if (current_submenu_index == 1) runSimple([] { SubDecoders::setup(SubDecoders::WEATHER); }, SubDecoders::loop, SubDecoders::exit);
-            else if (current_submenu_index == 2) runSimple([] { SubDecoders::setup(SubDecoders::METER); }, SubDecoders::loop, SubDecoders::exit);
-            else if (current_submenu_index == 3) runSimple([] { SubDecoders::setup(SubDecoders::SENSORS); }, SubDecoders::loop, SubDecoders::exit);
-            else if (current_submenu_index == 4) runSimple([] { SubDecoders::setup(SubDecoders::RELAY); }, SubDecoders::loop, SubDecoders::exit);
+            if (current_submenu_index == 0) runSimple([] { SubDecoders::setup(SubDecoders::TPMS); }, SubDecoders::loop, SubDecoders::exit, false);
+            else if (current_submenu_index == 1) runSimple([] { SubDecoders::setup(SubDecoders::WEATHER); }, SubDecoders::loop, SubDecoders::exit, false);
+            else if (current_submenu_index == 2) runSimple([] { SubDecoders::setup(SubDecoders::METER); }, SubDecoders::loop, SubDecoders::exit, false);
+            else if (current_submenu_index == 3) runSimple([] { SubDecoders::setup(SubDecoders::SENSORS); }, SubDecoders::loop, SubDecoders::exit, false);
+            else if (current_submenu_index == 4) runSimple([] { SubDecoders::setup(SubDecoders::RELAY); }, SubDecoders::loop, SubDecoders::exit, false);
         }
         return;
     }
@@ -3320,22 +3320,22 @@ void handleSubGHzSubmenuButtons() {
                     else if (current_submenu_index == 2) runSimple(SubBrute::subBruteSetup, SubBrute::subBruteLoop);
                     else if (current_submenu_index == 3) runSimple(jammingdetector::Setup, jammingdetector::Loop, [] { jammingdetector::Teardown(); });
                     else if (current_submenu_index == 4) runSimple(SavedProfile::saveSetup, SavedProfile::saveLoop);
-                    else if (current_submenu_index == 5) runSimple(SubExtra::teslaSetup, SubExtra::teslaLoop, SubExtra::teslaExit);
+                    else if (current_submenu_index == 5) runSimple(SubExtra::teslaSetup, SubExtra::teslaLoop, SubExtra::teslaExit, false);
                 } else if (subghz_submenu_page == 1) {
-                    if (current_submenu_index == 0) runSimple([] { SubSweep::setup(SubSweep::FREQ_SCAN); }, SubSweep::loop, SubSweep::exit);
-                    else if (current_submenu_index == 1) runSimple([] { SubSweep::setup(SubSweep::MULTI_FREQ); }, SubSweep::loop, SubSweep::exit);
-                    else if (current_submenu_index == 2) runSimple([] { SubSweep::setup(SubSweep::FZ_ANALYZER); }, SubSweep::loop, SubSweep::exit);
-                    else if (current_submenu_index == 3) runSimple([] { SubSweep::setup(SubSweep::RAW_REC); }, SubSweep::loop, SubSweep::exit);
-                    else if (current_submenu_index == 4) runSimple([] { SubSweep::setup(SubSweep::BUG_SWEEPER); }, SubSweep::loop, SubSweep::exit);
-                    else if (current_submenu_index == 5) runSimple([] { SubSweep::setup(SubSweep::PROTOVIEW); }, SubSweep::loop, SubSweep::exit);
-                    else if (current_submenu_index == 6) runSimple(SubExtra::doorbellSetup, SubExtra::doorbellLoop, SubExtra::doorbellExit);
-                    else if (current_submenu_index == 7) runSimple(SubExtra::garageSetup, SubExtra::garageLoop, SubExtra::garageExit);
+                    if (current_submenu_index == 0) runSimple([] { SubSweep::setup(SubSweep::FREQ_SCAN); }, SubSweep::loop, SubSweep::exit, false);
+                    else if (current_submenu_index == 1) runSimple([] { SubSweep::setup(SubSweep::MULTI_FREQ); }, SubSweep::loop, SubSweep::exit, false);
+                    else if (current_submenu_index == 2) runSimple([] { SubSweep::setup(SubSweep::FZ_ANALYZER); }, SubSweep::loop, SubSweep::exit, false);
+                    else if (current_submenu_index == 3) runSimple([] { SubSweep::setup(SubSweep::RAW_REC); }, SubSweep::loop, SubSweep::exit, false);
+                    else if (current_submenu_index == 4) runSimple([] { SubSweep::setup(SubSweep::BUG_SWEEPER); }, SubSweep::loop, SubSweep::exit, false);
+                    else if (current_submenu_index == 5) runSimple([] { SubSweep::setup(SubSweep::PROTOVIEW); }, SubSweep::loop, SubSweep::exit, false);
+                    else if (current_submenu_index == 6) runSimple(SubExtra::doorbellSetup, SubExtra::doorbellLoop, SubExtra::doorbellExit, false);
+                    else if (current_submenu_index == 7) runSimple(SubExtra::garageSetup, SubExtra::garageLoop, SubExtra::garageExit, false);
                 } else {
-                    if (current_submenu_index == 0) runSimple([] { SubDecoders::setup(SubDecoders::TPMS); }, SubDecoders::loop, SubDecoders::exit);
-                    else if (current_submenu_index == 1) runSimple([] { SubDecoders::setup(SubDecoders::WEATHER); }, SubDecoders::loop, SubDecoders::exit);
-                    else if (current_submenu_index == 2) runSimple([] { SubDecoders::setup(SubDecoders::METER); }, SubDecoders::loop, SubDecoders::exit);
-                    else if (current_submenu_index == 3) runSimple([] { SubDecoders::setup(SubDecoders::SENSORS); }, SubDecoders::loop, SubDecoders::exit);
-                    else if (current_submenu_index == 4) runSimple([] { SubDecoders::setup(SubDecoders::RELAY); }, SubDecoders::loop, SubDecoders::exit);
+                    if (current_submenu_index == 0) runSimple([] { SubDecoders::setup(SubDecoders::TPMS); }, SubDecoders::loop, SubDecoders::exit, false);
+                    else if (current_submenu_index == 1) runSimple([] { SubDecoders::setup(SubDecoders::WEATHER); }, SubDecoders::loop, SubDecoders::exit, false);
+                    else if (current_submenu_index == 2) runSimple([] { SubDecoders::setup(SubDecoders::METER); }, SubDecoders::loop, SubDecoders::exit, false);
+                    else if (current_submenu_index == 3) runSimple([] { SubDecoders::setup(SubDecoders::SENSORS); }, SubDecoders::loop, SubDecoders::exit, false);
+                    else if (current_submenu_index == 4) runSimple([] { SubDecoders::setup(SubDecoders::RELAY); }, SubDecoders::loop, SubDecoders::exit, false);
                 }
                 return;
             }
@@ -3944,7 +3944,7 @@ void handleOtherSubmenuButtons() {
                     delay(200);
                 }
             } else if (current_submenu_index == 7) {
-                runSimple(IrExtra::hvacSetup, IrExtra::hvacLoop, IrExtra::hvacExit);
+                runSimple(IrExtra::hvacSetup, IrExtra::hvacLoop, IrExtra::hvacExit, false);
             } else if (current_submenu_index == 6) {
                 in_sub_menu = true;
                 feature_active = true;
@@ -4237,7 +4237,7 @@ void handleOtherSubmenuButtons() {
                     delay(200);
                 }
             } else if (current_submenu_index == 7) {
-                runSimple(IrExtra::hvacSetup, IrExtra::hvacLoop, IrExtra::hvacExit);
+                runSimple(IrExtra::hvacSetup, IrExtra::hvacLoop, IrExtra::hvacExit, false);
             } else if (current_submenu_index == 6) {
                 in_sub_menu = true;
                 feature_active = true;
