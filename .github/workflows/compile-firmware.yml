@@ -158,7 +158,7 @@ jobs:
           if [ "$rc" -ne 0 ]; then
             # Emit the first errors as annotations. ::error:: lines are capped
             # at 10 per step, so take the first few distinct ones.
-            grep -E '(error:|fatal error:|undefined reference|No such file)' compile.log \
+            grep -E '(error:|fatal error:|undefined reference|multiple definition|first defined here|overflowed|will not fit|exceeds available|section .* overlaps|relocation truncated|Sketch too big|cannot find|No such file|ld: )' compile.log \
               | grep -v '^::' | head -8 | while IFS= read -r line; do
                 echo "::error title=${{ matrix.profile.name }} compile::${line:0:400}"
               done
