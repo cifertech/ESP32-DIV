@@ -377,48 +377,115 @@ function activateListItem(item) {
 /* ── generic tool screens: local mock UI only, never hardware actions ── */
 
 export function toolPreviewModel(name) {
-  const risky = /jam|deauth|flood|spoof|replay|inject|brute|disrupt|clone|attack|spam|kill/i.test(name);
-  const observational = /scan|detect|sniff|monitor|analy|reader|wardrive|satellite|hunt/i.test(name);
-  const category = observational ? 'Passive tool preview'
-    : /settings|setup|calibrat|brightness|theme|accent/i.test(name) ? 'Settings preview'
-      : /file|profile|record|save|macro|update|serial/i.test(name) ? 'Local workflow preview'
-        : 'Feature UI preview';
-  const sampleRows = observational
-    ? ['Sample: TEST-NET / LAB-ONLY', 'Sample signal: -58 dBm (generated)']
-    : /update/i.test(name)
-      ? ['Firmware update flow: preview only', 'No firmware is downloaded or written']
-      : /tcp|port/i.test(name)
-        ? ['Target: 192.0.2.1 (documentation-only address)', 'Mock result: 80/tcp closed · no connection made']
-        : /wifi setup/i.test(name)
-        ? ['Network: DEMO-NET (placeholder)', 'Credentials are not requested or stored']
-        : /serial/i.test(name)
-          ? ['[preview] serial console ready', '[preview] no device is connected']
-          : /file|profile|record|save|macro/i.test(name)
-            ? ['Storage: simulated', 'No SD card or files are accessed']
-            : ['Status: ready (simulated)', 'Inputs and results are local placeholders'];
-  return { risky, category, sampleRows };
+  const risky = /jam|deauth|flood|spoof|replay|inject|brute|disrupt|clone|attack|spam|kill|emulat/i.test(name);
+  let type = 'control';
+  if (/tcp.*port|port.*scan/i.test(name)) type = 'ports';
+  else if (/wifi setup/i.test(name)) type = 'wifi-setup';
+  else if (/serial/i.test(name)) type = 'console';
+  else if (/update/i.test(name)) type = 'update';
+  else if (/gps|wardrive|satellite/i.test(name)) type = 'gps';
+  else if (/rfid|nfc|card|tag|access/i.test(name)) type = 'rfid';
+  else if (/ir remote|universal controller|tv-b-gone|ir brute|macro sequencer|flipper raw|record/i.test(name)) type = 'ir';
+  else if (/file|profile|saved|sd/i.test(name)) type = 'storage';
+  else if (/brightness|theme|accent|calibrat|button checker|settings/i.test(name)) type = 'settings';
+  else if (/scan|detect|sniff|monitor|analy|reader|hunt/i.test(name)) type = 'scanner';
+
+  const categories = {
+    ports: 'TCP CONNECT SCAN · MOCK DATA',
+    'wifi-setup': 'WI-FI CONFIGURATION · LOCAL PREVIEW',
+    console: 'SERIAL MONITOR · MOCK OUTPUT',
+    update: 'FIRMWARE UPDATE · PREVIEW ONLY',
+    gps: 'GPS STATUS · GENERATED DATA',
+    rfid: 'RFID / NFC · READ-ONLY MOCK',
+    ir: 'INFRARED CONTROLS · VISUAL MOCK',
+    storage: 'SD / PROFILE STORAGE · MOCK CONTENTS',
+    settings: 'DEVICE SETTINGS · NOT PERSISTED',
+    scanner: 'PASSIVE SCAN · GENERATED RESULTS',
+    control: risky ? 'ACTION PANEL · OUTPUT DISABLED' : 'TOOL PANEL · LOCAL PREVIEW',
+  };
+  return { name, type, risky, category: categories[type] };
 }
 
 function renderToolSimulation(panel) {
   const model = toolPreviewModel(state.feature);
   const step = state.previewStep || 0;
-  const states = model.risky
-    ? ['READY · NO RADIO ACTION', 'BLOCKED · SIMULATION ONLY', 'PREVIEW COMPLETE · NO SIGNAL SENT']
-    : ['READY · LOCAL PREVIEW', 'DEMO RUNNING · LOCAL ONLY', 'DEMO COMPLETE · NO DEVICE ACTION'];
-  panel.className += ' tool-preview';
-  panel.append(
-    el('div', 'feature-line accent', model.category),
-    el('div', 'feature-line', states[step % states.length]),
-  );
-  model.sampleRows.forEach((row) => panel.append(el('div', 'feature-line dim', row)));
-  panel.append(el('div', 'feature-line warn', 'Simulation only: no radio, network, storage, or firmware action.'));
-  const advance = el('button', 'tool-preview-step', model.risky ? 'Step UI preview (actions blocked)' : 'Step local demo');
-  advance.type = 'button';
-  click(advance, () => {
-    state.previewStep = (step + 1) % states.length;
-    render();
-  });
-  panel.append(advance);
+  const status = model.risky
+    ? ['READY · OUTPUT DISABLED', 'ACTION BLOCKED · UI PREVIEW ONLY', 'COMPLETE · NOTHING TRANSMITTED'][step % 3]
+    : ['READY', 'DEMO RUNNING · LOCAL ONLY', 'DEMO COMPLETE · NO DEVICE ACTION'][step % 3];
+  panel.className += ` tool-preview tool-preview-${model.type}`;
+  panel.append(el('div', 'tool-category', model.category), el('div', 'tool-status', status));
+
+  const row = (label, value, className = '') => {
+    const item = el('div', `tool-row${className ? ` ${className}` : ''}`);
+    item.append(el('span', 'tool-row-label', label), el('span', 'tool-row-value', value));
+    return item;
+  };
+  const section = (title) => panel.append(el('div', 'tool-section-title', title));
+  const action = (label, onClick, disabled = false) => {
+    const button = el('button', `tool-action${disabled ? ' is-disabled' : ''}`, label);
+    button.type = 'button';
+    button.disabled = disabled;
+    if (!disabled) click(button, onClick);
+    panel.append(button);
+  };
+  const cycle = () => { state.previewStep = (step + 1) % 3; render(); };
+
+  if (model.type === 'scanner') {
+    section('SAMPLE RESULTS');
+    panel.append(row('TEST-NET / LAB', 'DEMO', 'is-sample'), row('Signal level', '-58 dBm', 'is-sample'), row('Channel / state', '6 · generated', 'is-sample'));
+    action(step === 1 ? 'Stop mock scan' : 'Start mock scan', cycle);
+  } else if (model.type === 'ports') {
+    section('TARGET · DOCUMENTATION ADDRESS');
+    panel.append(row('192.0.2.1', 'TEST-NET', 'is-sample'));
+    section('MOCK PORT RESULTS');
+    panel.append(row('80/tcp', 'closed', 'is-sample'), row('443/tcp', 'open (mock)', 'is-sample'), row('No sockets opened', 'local only'));
+    action('Run mock scan', cycle);
+  } else if (model.type === 'wifi-setup') {
+    section('SAMPLE PROFILE');
+    panel.append(row('SSID', 'DEMO-NET', 'is-sample'), row('Security', 'WPA2 · placeholder', 'is-sample'), row('Password', 'not requested', 'is-sample'));
+    action('Preview saved state', cycle);
+  } else if (model.type === 'console') {
+    section('SERIAL OUTPUT');
+    panel.append(el('pre', 'tool-console', '[preview] ESP32-DIV V2\n[preview] serial monitor ready\n[preview] no device connected'));
+    action('Add mock log line', cycle);
+  } else if (model.type === 'update') {
+    section('UPDATE FLOW');
+    panel.append(row('Installed', 'v1.7.2 (sample)'), row('Available', 'no update selected'), row('Write operation', 'disabled'));
+    action('Step through update UI', cycle);
+  } else if (model.type === 'gps') {
+    section('FIX · SIMULATED');
+    panel.append(row('Position', 'DEMO / NO FIX', 'is-sample'), row('Satellites', `${step ? 4 : 0} (mock)`, 'is-sample'), row('Speed', '0.0 km/h (mock)', 'is-sample'));
+    action('Refresh mock receiver', cycle);
+  } else if (model.type === 'rfid') {
+    section('SAMPLE TAG');
+    panel.append(row('Reader', 'idle · simulated'), row('Tag state', step ? 'DEMO TAG DETECTED' : 'waiting for sample', 'is-sample'), row('UID / data', 'hidden · no real card read'));
+    action('Show mock read state', cycle);
+    if (model.risky) panel.append(el('div', 'tool-safety', 'Clone, erase, write, and disruption controls are disabled in this preview.'));
+  } else if (model.type === 'ir') {
+    section('REMOTE / MACRO CONTROLS');
+    const pad = el('div', 'tool-ir-pad');
+    ['POWER', 'VOL+', 'CH+', 'OK', 'VOL−', 'CH−'].forEach((key) => {
+      const keyButton = el('button', 'tool-ir-key', key);
+      keyButton.type = 'button'; keyButton.disabled = true;
+      pad.append(keyButton);
+    });
+    panel.append(pad, row('Output', 'IR transmission disabled'));
+    action('Cycle mock screen state', cycle);
+  } else if (model.type === 'storage') {
+    section('VIRTUAL FILE LIST');
+    panel.append(row('/signals/demo.ir', 'sample · 0 B', 'is-sample'), row('/profiles/example.sub', 'sample · read-only', 'is-sample'), row('SD card', 'not connected'));
+    action('Select next sample item', cycle);
+  } else if (model.type === 'settings') {
+    section('PREVIEW SETTINGS');
+    panel.append(row('Brightness', `${step ? 70 : 50}%`, 'is-sample'), row('Theme', step === 2 ? 'Navy' : 'Current preview', 'is-sample'), row('Saved to device', 'no · browser only'));
+    action('Change mock setting', cycle);
+  } else {
+    section('CONTROL PANEL');
+    panel.append(row('Mode', model.risky ? 'visual controls only' : 'local demo', 'is-sample'), row('Hardware output', 'disabled'), row('Result', status));
+    action(model.risky ? 'Step UI preview · action blocked' : 'Step local demo', cycle);
+  }
+
+  panel.append(el('div', 'tool-safety', 'PREVIEW ONLY · no radio transmission, network access, firmware writes, or storage changes.'));
 }
 
 /* ── feature screens ─────────────────────────────────────────────── */

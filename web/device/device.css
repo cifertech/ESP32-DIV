@@ -296,8 +296,20 @@ h1 {
   font-size: 8px; color: var(--screen-ui); cursor: pointer;
   border: 1px solid #2c333f; border-radius: 3px; padding: 2px 6px;
 }
-.tool-preview-step { margin-top: 8px; padding: 7px 9px; border: 1px solid #3975ee; border-radius: 5px; background: #0b1428; color: #dce6ff; font: 700 8px ui-monospace, monospace; cursor: pointer; }
-.tool-preview-step:hover, .tool-preview-step:focus-visible { background: #142955; outline: 1px solid #80aaff; }
+.tool-category { color: #88aaff; font: 700 6.5px ui-monospace, monospace; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0 4px; }
+.tool-status { color: #e7edfa; background: #101b32; border-left: 2px solid #3975ee; padding: 3px 5px; font: 700 7px ui-monospace, monospace; margin-bottom: 5px; }
+.tool-section-title { color: #7184a7; font: 700 6px ui-monospace, monospace; letter-spacing: .08em; margin: 5px 0 2px; }
+.tool-row { display: flex; justify-content: space-between; gap: 4px; border-bottom: 1px solid #1a2438; padding: 2px 1px; font: 6.5px ui-monospace, monospace; line-height: 1.25; }
+.tool-row-label { color: #b5bfd2; overflow: hidden; text-overflow: ellipsis; }
+.tool-row-value { color: #edf2fc; text-align: right; white-space: nowrap; }
+.tool-row.is-sample .tool-row-value { color: #89adff; }
+.tool-action { margin-top: 5px; padding: 4px 6px; border: 1px solid #3975ee; border-radius: 4px; background: #0b1428; color: #dce6ff; font: 700 6.5px ui-monospace, monospace; cursor: pointer; }
+.tool-action:hover, .tool-action:focus-visible { background: #142955; outline: 1px solid #80aaff; }
+.tool-action.is-disabled, .tool-ir-key:disabled { opacity: .48; cursor: not-allowed; }
+.tool-safety { color: #8190aa; font: 5.5px/1.35 ui-monospace, monospace; margin-top: 5px; }
+.tool-console { color: #9bb5e9; background: #060a12; border: 1px solid #1c2a44; padding: 4px; font: 6px/1.5 ui-monospace, monospace; white-space: pre-wrap; margin: 2px 0; }
+.tool-ir-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 4px 8px; }
+.tool-ir-key { min-height: 14px; border: 1px solid #263958; border-radius: 3px; background: #101b32; color: #bdccec; font: 6px ui-monospace, monospace; }
 
 /* ── Controls ─────────────────────────────────────────────────── */
 .controls { width: 300px; }

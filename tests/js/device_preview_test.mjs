@@ -66,8 +66,8 @@ const allToolNames = [...WIFI_PAGES.flat(), ...BLUETOOTH_PAGES.flat(),
 const uniqueToolNames = [...new Set(allToolNames)];
 for (const name of uniqueToolNames) {
   const model = toolPreviewModel(name);
-  check(model.category.length > 0 && model.sampleRows.length > 0,
-    `${name} has a concrete preview model`);
+  check(model.category.length > 0 && ['scanner','ports','wifi-setup','console','update','gps','rfid','ir','storage','settings','control'].includes(model.type),
+    `${name} maps to an appropriate preview layout (${model.type})`);
 }
 check(uniqueToolNames.length >= 45, 'preview model covers all firmware tool entries');
 
@@ -145,7 +145,7 @@ check(screenLayer.textContent.includes('IR Remote'), 'More opens IR submenu entr
 press('Enter');
 check(screenLayer.textContent.includes('IR Brute Force'), 'IR submenu opens with current entries');
 press('Enter');
-check(screenLayer.textContent.includes('Simulation only: no radio'), 'IR feature has a safe, clearly labelled simulation');
+check(screenLayer.textContent.includes('PREVIEW ONLY'), 'IR feature has a safe, clearly labelled simulation');
 press('Escape');
 check(screenLayer.textContent.includes('IR Brute Force'), 'back from feature returns to IR submenu');
 press('Escape');
@@ -155,7 +155,7 @@ for (let i = 0; i < 6; i++) press('ArrowDown');
 press('Enter');
 check(screenLayer.textContent.includes('TCP Port Scan'), 'Tools menu includes TCP Port Scan');
 press('ArrowDown'); press('Enter');
-check(screenLayer.textContent.includes('No firmware is downloaded or written'), 'update screen clearly remains preview-only');
+check(screenLayer.textContent.includes('Write operationdisabled'), 'update screen keeps firmware writing disabled');
 press('Escape');
 check(screenLayer.textContent.includes('Device Info'), 'feature back restores Tools');
 
