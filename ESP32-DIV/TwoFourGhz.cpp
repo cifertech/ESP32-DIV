@@ -1,6 +1,7 @@
 #include "config.h"
 #include "TwoFourGhz.h"
 #include "OffensiveMode.h"
+#include <new>
 
 #ifndef FEATURE_TEXT
 #define FEATURE_TEXT ORANGE
@@ -11,7 +12,7 @@ namespace {
 // Use the board's primary nRF24 pin pair (GPIO 15/4 on ESP32-DIV V2).
 // Never hardcode (9, 10): on V2 GPIO 9 is PCF8574 SCL and GPIO 10 is SD_CS.
 RF24 nrfA(CE_PIN_1, CSN_PIN_1);
-uint8_t s_peak[128];
+uint8_t* s_peak = nullptr;
 uint8_t s_cur = 0;
 unsigned long s_hop = 0;
 bool s_ready = false;
@@ -101,6 +102,8 @@ void commonExit() {
     s_ready = false;
   }
   s_run = false;
+  delete[] s_peak;
+  s_peak = nullptr;
   Offensive::resetBudget();
   pinMode(CSN_PIN_1, OUTPUT);
   digitalWrite(CSN_PIN_1, HIGH);
@@ -123,8 +126,16 @@ void analyzerSetup() {
     return;
   }
   s_ready = true;
+  if (!s_peak) {
+    s_peak = new (std::nothrow) uint8_t[128]();
+  }
+  if (!s_peak) {
+    commonExit();
+    showFeatureUnavailable("2.4GHz Analyzer", "Out of memory.");
+    return;
+  }
   nrfA.startListening();
-  memset(s_peak, 0, sizeof(s_peak));
+  memset(s_peak, 0, 128);
   hdr("2.4GHz Analyzer");
   tft.setTextFont(1);
   tft.setTextColor(UI_DIM_TEXT, TFT_BLACK);
@@ -145,7 +156,7 @@ void analyzerLoop() {
     feature_exit_requested = true;
     return;
   }
-  if (!s_ready || !s_run) {
+  if (!s_ready || !s_run || !s_peak) {
     delay(15);
     return;
   }

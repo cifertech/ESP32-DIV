@@ -2,6 +2,7 @@
 #include "BleExtra.h"
 #include "SignalTables.h"
 #include <esp_random.h>
+#include <new>
 
 #ifndef FEATURE_TEXT
 #define FEATURE_TEXT ORANGE
@@ -19,7 +20,7 @@ struct Hit {
   int8_t rssi;
 };
 
-Hit s_hits[kMaxHits];
+Hit* s_hits = nullptr;
 uint8_t s_hitN = 0;
 bool s_run = false;
 bool s_bleReady = false;
@@ -32,6 +33,7 @@ void updateNav(const char* centerLabel) {
 }
 
 void drawRow(uint8_t idx) {
+  if (!s_hits) return;
   const int y = kListTop + idx * kRowH;
   if (y + kRowH > touchNavContentBottomY()) return;
   tft.fillRect(0, y, tft.width(), kRowH, TFT_BLACK);
@@ -53,6 +55,7 @@ void clearList() {
 }
 
 void addHit(const char* label, const char* name, int8_t rssi) {
+  if (!s_hits) return;
   for (uint8_t i = 0; i < s_hitN; i++) {
     if (!strcmp(s_hits[i].name, name)) {
       s_hits[i].rssi = rssi;
@@ -125,11 +128,18 @@ void listSetup(const char* title, const char* note) {
   s_run = false;
   s_advActive = false;
   s_last = 0;
+  if (!s_hits) {
+    s_hits = new (std::nothrow) Hit[kMaxHits];
+  }
   pauseBackgroundRadioTasks();
-  s_bleReady = ensureBleStackReady();
+  s_bleReady = s_hits ? ensureBleStackReady() : false;
   header(title, note);
   clearList();
-  if (!s_bleReady) {
+  if (!s_hits) {
+    tft.setCursor(6, kListTop + 4);
+    tft.setTextColor(UI_WARN, TFT_BLACK);
+    tft.print("Out of memory");
+  } else if (!s_bleReady) {
     tft.setCursor(6, kListTop + 4);
     tft.setTextColor(UI_WARN, TFT_BLACK);
     tft.print("BLE init failed");
@@ -167,6 +177,9 @@ void stopScan() {
     BLEScan* s = BLEDevice::getScan();
     if (s) s->stop();
   }
+  delete[] s_hits;
+  s_hits = nullptr;
+  s_hitN = 0;
 }
 
 }  // namespace

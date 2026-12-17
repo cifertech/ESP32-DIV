@@ -1,5 +1,6 @@
 #include "config.h"
 #include "SubSweep.h"
+#include <new>
 
 #ifndef FEATURE_TEXT
 #define FEATURE_TEXT ORANGE
@@ -18,7 +19,7 @@ bool s_run = false;
 uint8_t s_idx = 0;
 uint32_t s_lastHop = 0;
 uint32_t s_saveSeq = 0;
-uint16_t s_raw[kRawMax];
+uint16_t* s_raw = nullptr;
 uint16_t s_rawN = 0;
 int s_minRssi = 0;
 int s_maxRssi = -128;
@@ -145,6 +146,14 @@ void setup(Mode m) {
   s_sumRssi = 0;
   s_bugActive = false;
 
+  if (s_raw) {
+    delete[] s_raw;
+    s_raw = nullptr;
+  }
+  if (s_mode == RAW_REC) {
+    s_raw = new (std::nothrow) uint16_t[kRawMax];
+  }
+
   pauseBackgroundRadioTasks();
   initCc1101Rx();
 
@@ -156,7 +165,8 @@ void setup(Mode m) {
   tft.setCursor(6, 30);
   tft.print(modeName());
   drawBand();
-  showStatusLine("Idle - press Start", UI_DIM_TEXT);
+  showStatusLine((s_mode == RAW_REC && !s_raw) ? "Out of memory" : "Idle - press Start",
+                 (s_mode == RAW_REC && !s_raw) ? UI_WARN : UI_DIM_TEXT);
   updateNav();
 }
 
@@ -187,7 +197,7 @@ void loop() {
     drawBand();
   }
 
-  if (s_mode == RAW_REC && s_rawN < kRawMax) {
+  if (s_mode == RAW_REC && s_raw && s_rawN < kRawMax) {
     s_raw[s_rawN++] = (uint16_t)constrain(ELECHOUSE_cc1101.getRssi() + 128, 0, 255);
     if (s_rawN == kRawMax) {
       flushRawToSd();
@@ -208,6 +218,8 @@ void loop() {
 
 void exit() {
   s_run = false;
+  delete[] s_raw;
+  s_raw = nullptr;
   ELECHOUSE_cc1101.setSidle();
   pinMode(CC1101_CS, OUTPUT);
   digitalWrite(CC1101_CS, HIGH);

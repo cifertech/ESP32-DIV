@@ -55,7 +55,7 @@ CORE_HEADERS = {
     "freertos/task.h", "freertos/queue.h", "freertos/semphr.h",
     "nvs.h", "nvs_flash.h", "time.h", "math.h", "string.h", "stdio.h",
     "stdlib.h", "stdint.h", "stdbool.h", "stddef.h", "string", "vector",
-    "algorithm", "functional", "map", "array", "memory", "utility",
+    "algorithm", "functional", "map", "array", "memory", "new", "utility",
     "cstring", "cmath", "cstdint", "cstdlib", "cstdio",
 }
 

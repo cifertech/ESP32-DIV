@@ -52,4 +52,4 @@ static const BleSig kFlockSigs[] = {
   { "Flock", "Flock" }, { "Flock X", "X3" }, { "Flock Raven", "Raven" },
 };
 
-static const char* kPwnagotchiNames[] = { "pwnagotchi", "Pwnagotchi", "pwngrid" };
+static const char* const kPwnagotchiNames[] = { "pwnagotchi", "Pwnagotchi", "pwngrid" };
