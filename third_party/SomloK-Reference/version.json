@@ -1,0 +1,8 @@
+{
+  "project": "SomloK",
+  "version": "v1.0.0-somlok",
+  "upstream_repository": "https://github.com/MaliosDark/ESP32-DIV-SOMLOK",
+  "upstream_commit": "0298ebc5400c0eb838b5166acdd3720f588680a9",
+  "import_type": "documentation-reference-only",
+  "firmware_source_in_supplied_archive": false
+}
