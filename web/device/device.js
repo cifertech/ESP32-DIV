@@ -386,13 +386,16 @@ export function toolPreviewModel(name) {
   else if (/wifi setup/i.test(name)) type = 'wifi-setup';
   else if (/serial/i.test(name)) type = 'console';
   else if (/update/i.test(name)) type = 'update';
-  else if (/gps|wardrive|satellite/i.test(name)) type = 'gps';
-  else if (/rfid|nfc|card|tag|access|erase|dump|decode/i.test(name)) type = 'rfid';
+  else if (/gps|wardriver|satellite/i.test(name)) type = 'gps';
   else if (/ir remote|universal controller|tv-b-gone|ir brute|macro sequencer|flipper raw|record/i.test(name)) type = 'ir';
   else if (/file|profile|saved|sd/i.test(name)) type = 'storage';
   else if (/brightness|theme|accent|calibrat|button checker|settings/i.test(name)) type = 'settings';
   else if (/channel analyzer|spectrum/i.test(name)) type = 'spectrum';
+  // Don't misrender transmit/control tools as passive discovery lists just
+  // because their names contain BLE or WiFi.
+  else if (/jammer|spoofer|spammer|deauther|flood|sour apple|rubber ducky|flipper spam|inject/i.test(name)) type = 'action';
   else if (/ble|bluetooth|airtag|skimmer|beacon|flipper detect/i.test(name)) type = 'ble-list';
+  else if (/rfid|nfc|card|tag|access|erase|dump|decode/i.test(name)) type = 'rfid';
   else if (/wifi|ssid|access point|rogue|wps|arp|captive|deauth detector|probe request/i.test(name)) type = 'wifi-list';
   else if (/scan|detect|sniff|monitor|reader|hunt/i.test(name)) type = 'radio-list';
 

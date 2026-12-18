@@ -70,6 +70,12 @@ for (const name of uniqueToolNames) {
     `${name} maps to an appropriate preview layout (${model.type})`);
 }
 check(uniqueToolNames.length >= 45, 'preview model covers all firmware tool entries');
+for (const name of ['BLE Jammer', 'BLE Spoofer', 'Beacon Spammer', 'WiFi Deauther', 'Probe Request Flood', 'AirTag Spoofer', 'Flipper Spam', 'MouseJack Inject']) {
+  check(toolPreviewModel(name).type === 'action', `${name} uses an action UI, not a passive scanner list`);
+}
+for (const name of ['WiFi Scanner', 'BLE Scanner', 'Flipper Detect', 'Deauth Detector', 'Rogue AP Scanner']) {
+  check(['wifi-list', 'ble-list', 'radio-list'].includes(toolPreviewModel(name).type), `${name} stays on a discovery UI`);
+}
 
 check(MAIN_MENU.length === 8, 'main menu has 8 items (firmware NUM_MENU_ITEMS)');
 check(MAIN_MENU[0].label === 'WiFi', 'first main item is WiFi');
