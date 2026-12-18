@@ -11,10 +11,10 @@ import {
   BLUETOOTH_PAGES,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js?v=dedsec-mock-3';
-import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-3';
-import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-3';
-import { BOOT_ART } from './boot-art.js?v=dedsec-mock-3';
+} from './menu-data.js?v=dedsec-mock-4';
+import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-4';
+import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-4';
+import { BOOT_ART } from './boot-art.js?v=dedsec-mock-4';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -93,6 +93,10 @@ const state = {
   page: 0,
   pages: null,
   feature: null,
+  previewStep: 0,
+  previewRunning: false,
+  previewSelection: 0,
+  previewDetail: false,
   showStatus: true,
   history: [],
 };
@@ -312,6 +316,9 @@ function openFeature(name) {
   state.title = name;
   state.feature = name;
   state.previewStep = 0;
+  state.previewRunning = false;
+  state.previewSelection = 0;
+  state.previewDetail = false;
   state.selected = 0;
   state.items = [];
   // Two features have a running simulation behind them.
@@ -414,9 +421,9 @@ export function toolPreviewModel(name) {
 function renderToolSimulation(panel) {
   const model = toolPreviewModel(state.feature);
   const step = state.previewStep || 0;
-  const status = model.risky
-    ? ['READY', 'PREVIEW · OUTPUT BLOCKED', 'STOPPED · NO SIGNAL SENT'][step % 3]
-    : ['READY', 'RUNNING · SIMULATED', 'COMPLETE · SIMULATED'][step % 3];
+  const status = model.risky && model.type === 'action'
+    ? 'OUTPUT DISABLED · PREVIEW ONLY'
+    : state.previewRunning ? 'RUNNING · LOCAL SIMULATION' : (step === 2 ? 'COMPLETE · SAMPLE ONLY' : 'READY');
   panel.className += ` tool-preview tool-preview-${model.type}`;
   panel.append(el('div', 'tool-category', model.category), el('div', 'tool-status', status));
 
@@ -431,122 +438,145 @@ function renderToolSimulation(panel) {
     button.type = 'button'; button.disabled = disabled;
     if (!disabled) click(button, onClick);
     panel.append(button);
+    return button;
   };
-  const cycle = () => { state.previewStep = (step + 1) % 3; render(); };
-  const sample = (label, value) => panel.append(row(label, value, 'is-sample'));
+  const refresh = () => render();
+  const setRunning = (running) => { state.previewRunning = running; state.previewStep = running ? 1 : 2; refresh(); };
+  const selectNext = (count) => { state.previewSelection = (state.previewSelection + 1) % count; refresh(); };
+  const toggleDetails = () => { state.previewDetail = !state.previewDetail; refresh(); };
+  const sample = (label, value, selected = false) => panel.append(row(`${selected ? '>' : ' '} ${label}`, value, 'is-sample'));
+  const detailOr = (heading, rows) => {
+    section(state.previewDetail ? `${heading} · DETAILS` : heading);
+    if (state.previewDetail) {
+      sample('Selected item', rows[state.previewSelection % rows.length][0], true);
+      sample('Signal / state', rows[state.previewSelection % rows.length][1]);
+      panel.append(row('Data source', 'fabricated sample'));
+    } else {
+      rows.forEach(([label, value], index) => sample(label, value, index === state.previewSelection % rows.length));
+    }
+  };
 
   switch (model.type) {
-    case 'wifi-list':
-      section('NETWORKS');
-      sample('> LAB-NET', '−48 dBm · CH 6');
-      sample('  TEST-AP', '−67 dBm · CH 11');
-      sample('  GUEST-DEMO', '−79 dBm · CH 1');
-      panel.append(row('Security', 'WPA2 / OPEN / WPA3'));
-      action(model.risky ? 'Start · blocked in preview' : 'Rescan', cycle, model.risky);
-      action('Details / Select', cycle);
+    case 'wifi-list': {
+      const results = [['LAB-NET', '−48 dBm · CH 6'], ['TEST-AP', '−67 dBm · CH 11'], ['GUEST-DEMO', '−79 dBm · CH 1']];
+      detailOr('NETWORKS', results);
+      if (!state.previewDetail) panel.append(row('Security', 'WPA2 / OPEN / WPA3'));
+      action(state.previewRunning ? 'Stop scan' : 'Rescan · local mock', () => setRunning(!state.previewRunning));
+      action('Next result', () => selectNext(results.length));
+      action(state.previewDetail ? 'Back to results' : 'Details / Select', toggleDetails);
       break;
-    case 'ble-list':
-      section('NEARBY DEVICES');
-      sample('> TEST-BEACON', '−54 dBm');
-      sample('  DEMO-TAG', '−68 dBm');
-      sample('  LAB-SENSOR', '−75 dBm');
-      panel.append(row('Scan mode', 'passive mock data'));
-      action(model.risky ? 'Clone / Spam · disabled' : 'Scan / Refresh', cycle, model.risky);
-      action('Select device', cycle);
+    }
+    case 'ble-list': {
+      const results = [['TEST-BEACON', '−54 dBm'], ['DEMO-TAG', '−68 dBm'], ['LAB-SENSOR', '−75 dBm']];
+      detailOr('NEARBY DEVICES', results);
+      if (!state.previewDetail) panel.append(row('Scan mode', 'passive · sample data'));
+      action(state.previewRunning ? 'Stop sample scan' : 'Refresh local results', () => setRunning(!state.previewRunning));
+      action('Next device', () => selectNext(results.length));
+      action(model.risky ? 'Clone / spam · disabled' : (state.previewDetail ? 'Back to results' : 'Open details'), model.risky ? null : toggleDetails, model.risky);
       break;
-    case 'radio-list':
-      section('RECEIVED SAMPLES');
-      sample('> TEST-DEVICE', '−58 dBm');
-      sample('  Channel', '6 · sample');
-      sample('  Protocol', 'unknown · mock');
-      panel.append(row('Capture', 'not connected'));
-      action('Start / Stop preview', cycle);
+    }
+    case 'radio-list': {
+      const results = [['TEST-DEVICE', '−58 dBm'], ['Channel', '6 · sample'], ['Protocol', 'unknown · mock']];
+      detailOr('RECEIVED SAMPLES', results);
+      panel.append(row('Capture', state.previewRunning ? 'active · mock' : 'idle · no receiver'));
+      action(state.previewRunning ? 'Stop mock capture' : 'Start mock capture', () => setRunning(!state.previewRunning));
+      action('Next sample', () => selectNext(results.length));
       break;
+    }
     case 'spectrum':
       section('CHANNEL ACTIVITY · MOCK');
-      [1, 6, 11].forEach((ch, i) => {
+      [1, 6, 11].forEach((channel, i) => {
         const bar = el('div', 'tool-spectrum-row');
-        bar.append(el('span', 'tool-spectrum-label', `CH ${ch}`));
+        bar.append(el('span', 'tool-spectrum-label', `CH ${channel}`));
         const track = el('span', 'tool-spectrum-track');
         const fill = el('span', 'tool-spectrum-fill');
         fill.style.width = `${[36, 72, 48][(i + step) % 3]}%`;
-        track.append(fill); bar.append(track);
-        panel.append(bar);
+        track.append(fill); bar.append(track); panel.append(bar);
       });
-      action('Refresh sample graph', cycle);
+      action('Refresh sample graph', () => { state.previewStep = (step + 1) % 3; refresh(); });
       break;
     case 'ports':
       section('TARGET / RESULTS');
       sample('192.0.2.1', 'TEST-NET');
-      sample('80 / TCP', 'closed · mock');
-      sample('443 / TCP', 'open · mock');
+      sample('80 / TCP', state.previewRunning ? 'checking · mock' : (step === 2 ? 'closed · mock' : 'not scanned'));
+      sample('443 / TCP', state.previewRunning ? 'checking · mock' : (step === 2 ? 'open · mock' : 'not scanned'));
       panel.append(row('Network sockets', 'none opened'));
-      action('Scan · simulated only', cycle);
+      action(state.previewRunning ? 'Stop mock scan' : (step === 2 ? 'Scan again' : 'Run mock scan'), () => setRunning(!state.previewRunning));
       break;
     case 'wifi-setup':
       section('SAVED NETWORK');
       sample('SSID', 'DEMO-NET');
       sample('Security', 'WPA2 · sample');
-      panel.append(row('Password', 'not collected'), row('Connection', 'not attempted'));
-      action('Connect · preview only', cycle);
+      panel.append(row('Password', 'not collected'), row('Connection', state.previewRunning ? 'connected · simulated' : (step === 2 ? 'disconnected · simulated' : 'not attempted')));
+      action(state.previewRunning ? 'Disconnect · local only' : 'Connect · local only', () => setRunning(!state.previewRunning));
       break;
-    case 'console':
+    case 'console': {
       section('SERIAL · 115200 BAUD');
-      panel.append(el('pre', 'tool-console', '[boot] ESP32-DIV V2\n[info] preview console\n[ready] no device attached'));
-      action('Append sample line', cycle);
+      const lines = ['[boot] ESP32-DIV V2', '[info] preview console', '[ready] no device attached'];
+      for (let i = 0; i < step; i++) lines.push(`[demo] sample log entry ${i}`);
+      panel.append(el('pre', 'tool-console', lines.join('\n')));
+      action('Append sample line', () => { state.previewStep = (step + 1) % 4; refresh(); });
       break;
+    }
     case 'update':
       section('FIRMWARE');
       sample('Installed', 'v1.7.2');
       sample('Available', 'select a local .bin');
+      panel.append(row('Update stage', ['idle', 'checking · mock', 'ready · no write'][step % 3]));
       panel.append(row('Write to flash', 'disabled'));
-      action('Continue · no write', cycle);
+      action('Preview update steps', () => { state.previewStep = (step + 1) % 3; refresh(); });
       break;
     case 'gps':
       section('GPS STATUS');
       sample('Fix', step ? 'DEMO FIX' : 'NO FIX');
-      sample('Satellites', `${step ? 4 : 0} · mock`);
+      sample('Satellites', `${step ? 4 + (step % 3) : 0} · mock`);
       sample('Coordinates', 'not available');
       panel.append(row('GPS receiver', 'not connected'));
-      action('Refresh mock data', cycle);
+      action('Refresh mock data', () => { state.previewStep = (step + 1) % 3; refresh(); });
       break;
     case 'rfid':
       section('CARD / TAG');
       sample('Reader', step ? 'DEMO TAG' : 'waiting');
       sample('UID', 'hidden · sample only');
-      panel.append(row('Read / write', 'no card access'));
-      action(model.risky ? 'Clone / write · disabled' : 'Read · simulated', cycle, model.risky);
+      panel.append(row('Reader state', state.previewRunning ? 'reading · simulated' : 'idle'));
+      action('Show mock read state', () => setRunning(!state.previewRunning));
+      if (model.risky) action('Clone / write · disabled', null, true);
       break;
-    case 'ir':
+    case 'ir': {
       section('REMOTE CONTROL');
+      const keys = ['POWER', 'VOL+', 'CH+', 'OK', 'VOL−', 'CH−'];
       const pad = el('div', 'tool-ir-pad');
-      ['POWER', 'VOL+', 'CH+', 'OK', 'VOL−', 'CH−'].forEach((key) => {
-        const keyButton = el('button', 'tool-ir-key', key);
-        keyButton.type = 'button'; keyButton.disabled = true; pad.append(keyButton);
+      keys.forEach((key, index) => {
+        const keyButton = el('button', `tool-ir-key${index === state.previewSelection ? ' selected' : ''}`, key);
+        keyButton.type = 'button';
+        click(keyButton, () => { state.previewSelection = index; state.previewStep = 1; refresh(); });
+        pad.append(keyButton);
       });
-      panel.append(pad, row('IR output', 'disabled'));
-      action(model.risky ? 'Transmit · disabled' : 'Select key · preview', cycle, model.risky);
+      panel.append(pad, row('Selected key', keys[state.previewSelection], 'is-sample'), row('IR output', 'disabled · preview only'));
       break;
-    case 'storage':
-      section('SD / PROFILE LIST');
-      sample('> demo.ir', 'IR · sample');
-      sample('  example.sub', 'SubGHz · read-only');
+    }
+    case 'storage': {
+      const files = [['demo.ir', 'IR · sample'], ['example.sub', 'SubGHz · read-only'], ['readme.txt', 'text · sample']];
+      detailOr('SD / PROFILE LIST', files);
       panel.append(row('SD status', 'not mounted'));
-      action('Select / Open sample', cycle);
+      action(state.previewDetail ? 'Back to files' : 'Open selected sample', toggleDetails);
+      if (!state.previewDetail) action('Next file', () => selectNext(files.length));
       break;
+    }
     case 'settings':
       section('DEVICE OPTIONS');
-      sample('> Brightness', `${50 + (step * 10)}%`);
-      sample('  Theme', step === 2 ? 'Navy' : 'Device default');
-      panel.append(row('Accent', 'Blue'), row('Save', 'browser only'));
-      action('Change selection', cycle);
+      sample('Brightness', `${[50, 70, 90][step % 3]}%`, state.previewSelection === 0);
+      sample('Theme', ['DedSec', 'Navy', 'Stock'][step % 3], state.previewSelection === 1);
+      sample('Accent', ['Blue', 'Red', 'White'][step % 3], state.previewSelection === 2);
+      panel.append(row('Saved to device', 'no · preview only'));
+      action('Change mock setting', () => { state.previewSelection = (state.previewSelection + 1) % 3; state.previewStep = (step + 1) % 3; refresh(); });
       break;
     default:
       section('CONTROL');
       sample('Mode', model.risky ? 'transmit action' : 'tool demo');
       panel.append(row('Hardware output', 'disabled'), row('Preview state', status));
-      action(model.risky ? 'Start · disabled' : 'Start / Stop demo', cycle, model.risky);
-      action('Inspect UI state', cycle);
+      action('Start · disabled', null, true);
+      action('Inspect UI state', () => { state.previewStep = (step + 1) % 3; refresh(); });
       break;
   }
   panel.append(el('div', 'tool-safety', 'PREVIEW ONLY · all sample data is fabricated; hardware actions are disabled.'));

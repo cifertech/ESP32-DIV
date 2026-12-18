@@ -130,6 +130,19 @@ check(keydown.length === 1, 'device registers one keydown handler');
 function press(key) {
   for (const fn of keydown) fn({ key, preventDefault() {} });
 }
+function findNode(node, predicate) {
+  if (predicate(node)) return node;
+  for (const child of node.children || []) {
+    const found = findNode(child, predicate);
+    if (found) return found;
+  }
+  return null;
+}
+function clickButton(label) {
+  const button = findNode(screenLayer, (node) => node.tagName === 'button' && node.textContent === label);
+  check(Boolean(button), `button exists: ${label}`);
+  button?.click();
+}
 
 // Boot -> menu happens on a timer; advance the clock by flushing timers.
 const timers = [];
@@ -152,10 +165,26 @@ press('Enter');
 check(screenLayer.textContent.includes('IR Brute Force'), 'IR submenu opens with current entries');
 press('Enter');
 check(screenLayer.textContent.includes('PREVIEW ONLY'), 'IR feature has a safe, clearly labelled simulation');
+const volUp = findNode(screenLayer, (node) => node.tagName === 'button' && node.textContent === 'VOL+');
+check(Boolean(volUp), 'IR preview renders selectable virtual keys');
+volUp?.click();
+check(screenLayer.textContent.includes('Selected keyVOL+'), 'IR key selection updates locally without transmitting');
 press('Escape');
 check(screenLayer.textContent.includes('IR Brute Force'), 'back from feature returns to IR submenu');
 press('Escape');
 check(screenLayer.textContent.includes('RFID/NFC'), 'back from nested menu returns to More');
+byId('btn-menu').click();
+press('Enter');
+for (let i = 0; i < 5; i++) press('ArrowDown');
+press('Enter');
+check(screenLayer.textContent.includes('NETWORKS'), 'WiFi Scanner opens its list UI');
+clickButton('Rescan · local mock');
+check(screenLayer.textContent.includes('RUNNING · LOCAL SIMULATION'), 'mock scan starts and updates status');
+clickButton('Next result');
+check(screenLayer.textContent.includes('> TEST-AP'), 'next result updates selection');
+clickButton('Details / Select');
+check(screenLayer.textContent.includes('DETAILS'), 'selecting a scan result opens details');
+press('Escape');
 byId('btn-menu').click();
 for (let i = 0; i < 6; i++) press('ArrowDown');
 press('Enter');
