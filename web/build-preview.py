@@ -75,6 +75,8 @@ def inline_fox_hunt() -> str:
 
 def inline_app() -> str:
     source = (DEVICE / "device.js").read_text(encoding="utf-8")
+    # Drop module-only syntax for the offline single-file build.
+    source = source.replace("export function toolPreviewModel", "function toolPreviewModel")
     # Drop the ES-module imports; the data and the dashboard are inlined.
     source = re.sub(
         r"^import \{[^}]*\} from '\./menu-data\.js(?:\?[^']*)?';\n", "", source, flags=re.M
@@ -129,6 +131,12 @@ def build() -> str:
 <header>
   <h1>ESP32-DIV device preview</h1>
   <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
+  <div class="boot-stepper" aria-label="Boot preview controls">
+    <button id="btn-boot-mode" type="button" aria-pressed="false">Manual boot steps</button>
+    <button id="btn-boot-prev" type="button" aria-label="Previous boot step" disabled>◀ Prev</button>
+    <span id="boot-step-label" role="status">Automatic boot</span>
+    <button id="btn-boot-next" type="button" aria-label="Next boot step" disabled>Next ▶</button>
+  </div>
   <p class="sub">Self-contained copy of the browser-only preview. Open this
     file directly from disk &mdash; no server, no network.</p>
   <p class="warn"><strong>Not an emulator.</strong> Does not run ESP32 code,

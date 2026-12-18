@@ -4,12 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ESP32-DIV device preview (approximation)</title>
-<link rel="stylesheet" href="device.css?v=dedsec-mock-2">
+<link rel="stylesheet" href="device.css?v=dedsec-mock-3">
 </head>
 <body>
 <header>
   <h1>ESP32-DIV // DEDSEC-INSPIRED UI MOCK</h1>
   <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
+  <div class="boot-stepper" aria-label="Boot preview controls">
+    <button id="btn-boot-mode" type="button" aria-pressed="false">Manual boot steps</button>
+    <button id="btn-boot-prev" type="button" aria-label="Previous boot step" disabled>◀ Prev</button>
+    <span id="boot-step-label" role="status">Automatic boot</span>
+    <button id="btn-boot-next" type="button" aria-label="Next boot step" disabled>Next ▶</button>
+  </div>
   <button id="btn-theme" class="theme-button" type="button" aria-pressed="true">Switch to stock palette</button>
   <p class="sub">A fictional, DedSec-inspired visual skin for the V2 browser simulator. Red/white HUD accents and scanlines are mock styling; menu labels follow the firmware.</p>
   <p class="warn"><strong>Not an emulator.</strong> This page does not run ESP32 code,
@@ -60,7 +66,7 @@
       <em>Karma Attack</em>, then press <em>Start</em>. The stat cards, signal
       bars and activity log update while it runs.
     </p>
-    <p class="hint">Explore <strong>More → IR Remote</strong> or <strong>Tools</strong> for the latest menus. Unimplemented preview screens are clearly marked.</p>
+    <p class="hint">Explore <strong>More → IR Remote</strong> or <strong>Tools</strong>. Tool screens use local-only mock data; nothing touches hardware, radio, network, or storage.</p>
     <p class="hint">
       Or use the keyboard: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move,
       <kbd>Enter</kbd> to select, <kbd>Esc</kbd> to go back,
@@ -74,6 +80,6 @@
 <div id="live-region" aria-live="polite" class="visually-hidden"
      style="position:absolute;left:-9999px;top:-9999px;"></div>
 
-<script type="module" src="device.js?v=dedsec-mock-2"></script>
+<script type="module" src="device.js?v=dedsec-mock-3"></script>
 </body>
 </html>

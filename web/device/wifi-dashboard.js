@@ -3,8 +3,8 @@
  * The firmware's dashboard (drawDashboard / updateHeader in wifi.cpp) is the
  * most informative screen on the device: three stat cards (learned SSIDs,
  * beacon rate, connected clients), an AP line, a "Top:" line with signal
- * bars, and an activity log. The preview previously stopped at
- * "Feature screen not simulated", so none of that was visible.
+ * bars, and an activity log. This focused screen adds a richer deterministic
+ * mock than the generic local-only UI used for the other feature screens.
  *
  * This module recreates that screen's *layout and behaviour* and drives it
  * with a small deterministic simulation, so a reader can see what the device

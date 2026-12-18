@@ -11,10 +11,10 @@ import {
   BLUETOOTH_PAGES,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js?v=dedsec-mock-2';
-import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-2';
-import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-2';
-import { BOOT_ART } from './boot-art.js?v=dedsec-mock-2';
+} from './menu-data.js?v=dedsec-mock-3';
+import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-3';
+import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-3';
+import { BOOT_ART } from './boot-art.js?v=dedsec-mock-3';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -311,6 +311,7 @@ function openFeature(name) {
   state.view = 'feature';
   state.title = name;
   state.feature = name;
+  state.previewStep = 0;
   state.selected = 0;
   state.items = [];
   // Two features have a running simulation behind them.
@@ -373,7 +374,185 @@ function activateListItem(item) {
   openFeature(item);
 }
 
-/* ── feature screen (static, clearly labelled) ───────────────────── */
+/* ── generic tool screens: local mock UI only, never hardware actions ── */
+
+export function toolPreviewModel(name) {
+  const risky = /jam|deauth|flood|spoof|replay|inject|brute|disrupt|clone|attack|spam|kill|emulat|sour apple|proto kill|rubber ducky|mousejack/i.test(name);
+  let type = 'action';
+  if (/karma attack/i.test(name)) type = 'karma';
+  else if (/fox hunt/i.test(name)) type = 'hunt';
+  else if (/device info/i.test(name)) type = 'info';
+  else if (/tcp.*port|port.*scan/i.test(name)) type = 'ports';
+  else if (/wifi setup/i.test(name)) type = 'wifi-setup';
+  else if (/serial/i.test(name)) type = 'console';
+  else if (/update/i.test(name)) type = 'update';
+  else if (/gps|wardriver|satellite/i.test(name)) type = 'gps';
+  else if (/ir remote|universal controller|tv-b-gone|ir brute|macro sequencer|flipper raw|record/i.test(name)) type = 'ir';
+  else if (/file|profile|saved|sd/i.test(name)) type = 'storage';
+  else if (/brightness|theme|accent|calibrat|button checker|settings/i.test(name)) type = 'settings';
+  else if (/channel analyzer|spectrum/i.test(name)) type = 'spectrum';
+  // Don't misrender transmit/control tools as passive discovery lists just
+  // because their names contain BLE or WiFi.
+  else if (/jammer|spoofer|spammer|deauther|flood|sour apple|rubber ducky|flipper spam|inject/i.test(name)) type = 'action';
+  else if (/ble|bluetooth|airtag|skimmer|beacon|flipper detect/i.test(name)) type = 'ble-list';
+  else if (/rfid|nfc|card|tag|access|erase|dump|decode/i.test(name)) type = 'rfid';
+  else if (/wifi|ssid|access point|rogue|wps|arp|captive|deauth detector|probe request/i.test(name)) type = 'wifi-list';
+  else if (/scan|detect|sniff|monitor|reader|hunt/i.test(name)) type = 'radio-list';
+
+  const categories = {
+    karma: 'WI-FI DASHBOARD', hunt: 'FOX HUNT', info: 'DEVICE INFORMATION',
+    ports: 'TCP SCAN', 'wifi-setup': 'WI-FI SETUP', console: 'SERIAL MONITOR',
+    update: 'FIRMWARE UPDATE', gps: 'GPS / WARD RIVER', rfid: 'RFID / NFC',
+    ir: 'IR REMOTE', storage: 'SD / PROFILES', settings: 'SETTINGS',
+    spectrum: 'CHANNEL ANALYZER', 'ble-list': 'BLE SCANNER',
+    'wifi-list': 'WI-FI SCANNER', 'radio-list': 'RADIO SCANNER',
+    action: 'TOOL CONTROL',
+  };
+  return { name, type, risky, category: categories[type] };
+}
+
+function renderToolSimulation(panel) {
+  const model = toolPreviewModel(state.feature);
+  const step = state.previewStep || 0;
+  const status = model.risky
+    ? ['READY', 'PREVIEW · OUTPUT BLOCKED', 'STOPPED · NO SIGNAL SENT'][step % 3]
+    : ['READY', 'RUNNING · SIMULATED', 'COMPLETE · SIMULATED'][step % 3];
+  panel.className += ` tool-preview tool-preview-${model.type}`;
+  panel.append(el('div', 'tool-category', model.category), el('div', 'tool-status', status));
+
+  const row = (label, value, className = '') => {
+    const item = el('div', `tool-row${className ? ` ${className}` : ''}`);
+    item.append(el('span', 'tool-row-label', label), el('span', 'tool-row-value', value));
+    return item;
+  };
+  const section = (title) => panel.append(el('div', 'tool-section-title', title));
+  const action = (label, onClick, disabled = false) => {
+    const button = el('button', `tool-action${disabled ? ' is-disabled' : ''}`, label);
+    button.type = 'button'; button.disabled = disabled;
+    if (!disabled) click(button, onClick);
+    panel.append(button);
+  };
+  const cycle = () => { state.previewStep = (step + 1) % 3; render(); };
+  const sample = (label, value) => panel.append(row(label, value, 'is-sample'));
+
+  switch (model.type) {
+    case 'wifi-list':
+      section('NETWORKS');
+      sample('> LAB-NET', '−48 dBm · CH 6');
+      sample('  TEST-AP', '−67 dBm · CH 11');
+      sample('  GUEST-DEMO', '−79 dBm · CH 1');
+      panel.append(row('Security', 'WPA2 / OPEN / WPA3'));
+      action(model.risky ? 'Start · blocked in preview' : 'Rescan', cycle, model.risky);
+      action('Details / Select', cycle);
+      break;
+    case 'ble-list':
+      section('NEARBY DEVICES');
+      sample('> TEST-BEACON', '−54 dBm');
+      sample('  DEMO-TAG', '−68 dBm');
+      sample('  LAB-SENSOR', '−75 dBm');
+      panel.append(row('Scan mode', 'passive mock data'));
+      action(model.risky ? 'Clone / Spam · disabled' : 'Scan / Refresh', cycle, model.risky);
+      action('Select device', cycle);
+      break;
+    case 'radio-list':
+      section('RECEIVED SAMPLES');
+      sample('> TEST-DEVICE', '−58 dBm');
+      sample('  Channel', '6 · sample');
+      sample('  Protocol', 'unknown · mock');
+      panel.append(row('Capture', 'not connected'));
+      action('Start / Stop preview', cycle);
+      break;
+    case 'spectrum':
+      section('CHANNEL ACTIVITY · MOCK');
+      [1, 6, 11].forEach((ch, i) => {
+        const bar = el('div', 'tool-spectrum-row');
+        bar.append(el('span', 'tool-spectrum-label', `CH ${ch}`));
+        const track = el('span', 'tool-spectrum-track');
+        const fill = el('span', 'tool-spectrum-fill');
+        fill.style.width = `${[36, 72, 48][(i + step) % 3]}%`;
+        track.append(fill); bar.append(track);
+        panel.append(bar);
+      });
+      action('Refresh sample graph', cycle);
+      break;
+    case 'ports':
+      section('TARGET / RESULTS');
+      sample('192.0.2.1', 'TEST-NET');
+      sample('80 / TCP', 'closed · mock');
+      sample('443 / TCP', 'open · mock');
+      panel.append(row('Network sockets', 'none opened'));
+      action('Scan · simulated only', cycle);
+      break;
+    case 'wifi-setup':
+      section('SAVED NETWORK');
+      sample('SSID', 'DEMO-NET');
+      sample('Security', 'WPA2 · sample');
+      panel.append(row('Password', 'not collected'), row('Connection', 'not attempted'));
+      action('Connect · preview only', cycle);
+      break;
+    case 'console':
+      section('SERIAL · 115200 BAUD');
+      panel.append(el('pre', 'tool-console', '[boot] ESP32-DIV V2\n[info] preview console\n[ready] no device attached'));
+      action('Append sample line', cycle);
+      break;
+    case 'update':
+      section('FIRMWARE');
+      sample('Installed', 'v1.7.2');
+      sample('Available', 'select a local .bin');
+      panel.append(row('Write to flash', 'disabled'));
+      action('Continue · no write', cycle);
+      break;
+    case 'gps':
+      section('GPS STATUS');
+      sample('Fix', step ? 'DEMO FIX' : 'NO FIX');
+      sample('Satellites', `${step ? 4 : 0} · mock`);
+      sample('Coordinates', 'not available');
+      panel.append(row('GPS receiver', 'not connected'));
+      action('Refresh mock data', cycle);
+      break;
+    case 'rfid':
+      section('CARD / TAG');
+      sample('Reader', step ? 'DEMO TAG' : 'waiting');
+      sample('UID', 'hidden · sample only');
+      panel.append(row('Read / write', 'no card access'));
+      action(model.risky ? 'Clone / write · disabled' : 'Read · simulated', cycle, model.risky);
+      break;
+    case 'ir':
+      section('REMOTE CONTROL');
+      const pad = el('div', 'tool-ir-pad');
+      ['POWER', 'VOL+', 'CH+', 'OK', 'VOL−', 'CH−'].forEach((key) => {
+        const keyButton = el('button', 'tool-ir-key', key);
+        keyButton.type = 'button'; keyButton.disabled = true; pad.append(keyButton);
+      });
+      panel.append(pad, row('IR output', 'disabled'));
+      action(model.risky ? 'Transmit · disabled' : 'Select key · preview', cycle, model.risky);
+      break;
+    case 'storage':
+      section('SD / PROFILE LIST');
+      sample('> demo.ir', 'IR · sample');
+      sample('  example.sub', 'SubGHz · read-only');
+      panel.append(row('SD status', 'not mounted'));
+      action('Select / Open sample', cycle);
+      break;
+    case 'settings':
+      section('DEVICE OPTIONS');
+      sample('> Brightness', `${50 + (step * 10)}%`);
+      sample('  Theme', step === 2 ? 'Navy' : 'Device default');
+      panel.append(row('Accent', 'Blue'), row('Save', 'browser only'));
+      action('Change selection', cycle);
+      break;
+    default:
+      section('CONTROL');
+      sample('Mode', model.risky ? 'transmit action' : 'tool demo');
+      panel.append(row('Hardware output', 'disabled'), row('Preview state', status));
+      action(model.risky ? 'Start · disabled' : 'Start / Stop demo', cycle, model.risky);
+      action('Inspect UI state', cycle);
+      break;
+  }
+  panel.append(el('div', 'tool-safety', 'PREVIEW ONLY · all sample data is fabricated; hardware actions are disabled.'));
+}
+
+/* ── feature screens ─────────────────────────────────────────────── */
 
 function renderFeature() {
   const wrap = document.createDocumentFragment();
@@ -397,33 +576,8 @@ function renderFeature() {
       el('div', 'feature-line dim', 'Battery: N/A (simulated)'),
       el('div', 'feature-line warn', 'Heap and temperature unavailable'),
     );
-  } else if (state.feature === 'Update Firmware') {
-    panel.append(
-      el('div', 'feature-line', 'SD Update: not simulated'),
-      el('div', 'feature-line warn', 'Web OTA disabled for security'),
-      el('div', 'feature-line dim', 'No firmware is written here.'),
-    );
-  } else if (state.feature === 'WiFi Setup' || state.feature === 'TCP Port Scan') {
-    panel.append(
-      el('div', 'feature-line', 'No network in browser preview.'),
-      el('div', 'feature-line dim', 'No credentials or traffic are sent.'),
-      el('div', 'feature-line warn', 'This feature is not simulated.'),
-    );
-  } else if (state.feature === 'Touch Calibrate') {
-    panel.append(
-      el('div', 'feature-line', 'Touch the four targets.'),
-      el('div', 'feature-line dim', 'Preview only \u2014 nothing is saved.'),
-      el('div', 'feature-line warn', 'Calibration validates 12-bit ranges'),
-      el('div', 'feature-line warn', 'and requires fresh presses.'),
-    );
   } else {
-    panel.append(
-      el('div', 'feature-line', 'Feature screen not simulated.'),
-      el('div', 'feature-line dim', ''),
-      el('div', 'feature-line dim', 'The preview recreates the boot'),
-      el('div', 'feature-line dim', 'animation and menu layout only.'),
-      el('div', 'feature-line dim', 'It does not run firmware.'),
-    );
+    renderToolSimulation(panel);
   }
 
   const back = el('div', 'feature-back', '\u25c0 Back');
@@ -602,6 +756,7 @@ function renderFoxHunt(panel) {
 
 function render() {
   layer.replaceChildren();
+  updateBootControls();
   if (state.view === 'boot') {
     layer.append(BOOT_STEPS[state.bootStep].render());
     return;
@@ -625,14 +780,39 @@ function render() {
 /* ── boot sequence ───────────────────────────────────────────────── */
 
 let bootTimer = null;
+state.bootManual = false;
+
+function updateBootControls() {
+  const mode = document.getElementById('btn-boot-mode');
+  const previous = document.getElementById('btn-boot-prev');
+  const next = document.getElementById('btn-boot-next');
+  const label = document.getElementById('boot-step-label');
+  if (!mode || !previous || !next || !label) return;
+  const inBoot = state.view === 'boot';
+  mode.setAttribute('aria-pressed', String(state.bootManual));
+  mode.textContent = state.bootManual ? 'Automatic boot' : 'Manual boot steps';
+  previous.disabled = !inBoot || !state.bootManual || state.bootStep === 0;
+  next.disabled = !inBoot || !state.bootManual;
+  if (!inBoot) {
+    label.textContent = 'Boot complete';
+    return;
+  }
+  const name = state.bootStep < 20
+    ? `Loading frame ${state.bootStep + 1}/20`
+    : state.bootStep === 20 ? 'Logo' : 'Recent updates';
+  label.textContent = `${name} · step ${state.bootStep + 1}/${BOOT_STEPS.length}`;
+  next.textContent = state.bootStep === BOOT_STEPS.length - 1 ? 'Finish ▶' : 'Next ▶';
+}
 
 function startBoot() {
+  clearTimeout(bootTimer);
   stopDatabaseTimers();
   state.history = [];
   state.feature = null;
   state.view = 'boot';
   state.bootStep = 0;
   render();
+  if (state.bootManual) return;
   const advance = () => {
     if (state.bootStep >= BOOT_STEPS.length - 1) {
       openMenu();
@@ -643,6 +823,19 @@ function startBoot() {
     bootTimer = setTimeout(advance, BOOT_STEPS[state.bootStep].ms);
   };
   bootTimer = setTimeout(advance, BOOT_STEPS[0].ms);
+}
+
+function stepBoot(delta) {
+  if (!state.bootManual || state.view !== 'boot') return;
+  clearTimeout(bootTimer);
+  const nextStep = state.bootStep + delta;
+  if (nextStep < 0) return;
+  if (nextStep >= BOOT_STEPS.length) {
+    openMenu();
+    return;
+  }
+  state.bootStep = nextStep;
+  render();
 }
 
 /* ── input ───────────────────────────────────────────────────────── */
@@ -697,10 +890,13 @@ document.addEventListener('keydown', (event) => {
 
 /* ── controls ────────────────────────────────────────────────────── */
 
-document.getElementById('btn-reboot').addEventListener('click', () => {
-  clearTimeout(bootTimer);
+document.getElementById('btn-reboot').addEventListener('click', () => startBoot());
+document.getElementById('btn-boot-mode').addEventListener('click', () => {
+  state.bootManual = !state.bootManual;
   startBoot();
 });
+document.getElementById('btn-boot-prev').addEventListener('click', () => stepBoot(-1));
+document.getElementById('btn-boot-next').addEventListener('click', () => stepBoot(1));
 
 const themeButton = document.getElementById('btn-theme');
 if (document.body?.classList && themeButton) {

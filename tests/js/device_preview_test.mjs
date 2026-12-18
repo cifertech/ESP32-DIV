@@ -58,6 +58,24 @@ await import(`${ROOT}web/device/device.js`);
 const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS } = await import(
   `${ROOT}web/device/menu-data.js`
 );
+const { toolPreviewModel } = await import(`${ROOT}web/device/device.js`);
+
+const allToolNames = [...WIFI_PAGES.flat(), ...BLUETOOTH_PAGES.flat(),
+  ...Object.values(SUBMENUS).flat()]
+  .filter((name) => !/back|main menu/i.test(name));
+const uniqueToolNames = [...new Set(allToolNames)];
+for (const name of uniqueToolNames) {
+  const model = toolPreviewModel(name);
+  check(model.category.length > 0 && ['radio-list','wifi-list','ble-list','spectrum','ports','wifi-setup','console','update','gps','rfid','ir','storage','settings','action','karma','hunt','info'].includes(model.type),
+    `${name} maps to an appropriate preview layout (${model.type})`);
+}
+check(uniqueToolNames.length >= 45, 'preview model covers all firmware tool entries');
+for (const name of ['BLE Jammer', 'BLE Spoofer', 'Beacon Spammer', 'WiFi Deauther', 'Probe Request Flood', 'AirTag Spoofer', 'Flipper Spam', 'MouseJack Inject']) {
+  check(toolPreviewModel(name).type === 'action', `${name} uses an action UI, not a passive scanner list`);
+}
+for (const name of ['WiFi Scanner', 'BLE Scanner', 'Flipper Detect', 'Deauth Detector', 'Rogue AP Scanner']) {
+  check(['wifi-list', 'ble-list', 'radio-list'].includes(toolPreviewModel(name).type), `${name} stays on a discovery UI`);
+}
 
 check(MAIN_MENU.length === 8, 'main menu has 8 items (firmware NUM_MENU_ITEMS)');
 check(MAIN_MENU[0].label === 'WiFi', 'first main item is WiFi');
@@ -140,7 +158,7 @@ check(screenLayer.textContent.includes('IR Remote'), 'More opens IR submenu entr
 press('Enter');
 check(screenLayer.textContent.includes('IR Brute Force'), 'IR submenu opens with current entries');
 press('Enter');
-check(screenLayer.textContent.includes('Feature screen not simulated.'), 'feature is labelled not simulated');
+check(screenLayer.textContent.includes('PREVIEW ONLY'), 'IR feature has a safe, clearly labelled simulation');
 press('Escape');
 check(screenLayer.textContent.includes('IR Brute Force'), 'back from feature returns to IR submenu');
 press('Escape');
@@ -150,7 +168,7 @@ for (let i = 0; i < 6; i++) press('ArrowDown');
 press('Enter');
 check(screenLayer.textContent.includes('TCP Port Scan'), 'Tools menu includes TCP Port Scan');
 press('ArrowDown'); press('Enter');
-check(screenLayer.textContent.includes('Web OTA disabled for security'), 'update screen shows security state');
+check(screenLayer.textContent.includes('Write to flashdisabled'), 'update screen keeps firmware writing disabled');
 press('Escape');
 check(screenLayer.textContent.includes('Device Info'), 'feature back restores Tools');
 
