@@ -11,10 +11,10 @@ import {
   BLUETOOTH_PAGES,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js?v=dedsec-mock-2';
-import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-2';
-import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-2';
-import { BOOT_ART } from './boot-art.js?v=dedsec-mock-2';
+} from './menu-data.js?v=dedsec-mock-3';
+import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-3';
+import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-3';
+import { BOOT_ART } from './boot-art.js?v=dedsec-mock-3';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
