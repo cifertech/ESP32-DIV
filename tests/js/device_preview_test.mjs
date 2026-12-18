@@ -66,12 +66,13 @@ const allToolNames = [...WIFI_PAGES.flat(), ...BLUETOOTH_PAGES.flat(),
 const uniqueToolNames = [...new Set(allToolNames)];
 for (const name of uniqueToolNames) {
   const model = toolPreviewModel(name);
-  check(model.category.length > 0 && ['radio-list','wifi-list','ble-list','station-list','hash-export','sensor','spectrum','ports','wifi-setup','console','update','gps','rfid','ir','hvac','storage','settings','action','karma','hunt','info'].includes(model.type),
+  check(model.category.length > 0 && ['radio-list','wifi-list','ble-list','station-list','hash-export','ghost','sensor','spectrum','ports','wifi-setup','console','update','gps','rfid','ir','hvac','storage','settings','action','karma','hunt','info'].includes(model.type),
     `${name} maps to an appropriate preview layout (${model.type})`);
 }
 check(uniqueToolNames.length >= 55, 'preview model covers all firmware tool entries');
 for (const [name, type] of [
   ['Station Tracker', 'station-list'], ['Hash Export', 'hash-export'],
+  ['Ghost Detector', 'ghost'],
   ['GATT Explorer', 'ble-list'], ['Tracker Detector', 'ble-list'],
   ['Camera Finder', 'ble-list'], ['Flock Detect', 'ble-list'],
   ['Pwnagotchi Detect', 'ble-list'], ['BLE Fuzzer', 'action'],
@@ -234,6 +235,16 @@ check(screenLayer.textContent.includes('CAPTURE SUMMARY'), 'Hash Export opens a 
 check(screenLayer.textContent.includes('Hash contentsnever displayed'), 'Hash Export never displays captured hash data');
 const exportButton = findNode(screenLayer, (node) => node.tagName === 'button' && node.textContent === 'Export file · disabled');
 check(Boolean(exportButton?.disabled), 'Hash Export cannot write to storage from preview');
+press('Escape');
+press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('PASSIVE MANAGEMENT-FRAME COUNTS'), 'Ghost Detector opens its passive monitor screen');
+check(screenLayer.textContent.includes('Identifiers retainednone'), 'Ghost Detector preview retains no identifiers');
+clickButton('Start sample');
+check(screenLayer.textContent.includes('RUNNING · LOCAL SIMULATION'), 'Ghost Detector preview starts local simulation only');
+clickButton('Hop sample channel');
+check(screenLayer.textContent.includes('Channel6 · sample'), 'Ghost Detector channel hopping changes only the sample display');
+clickButton('Reset sample counters');
+check(screenLayer.textContent.includes('Hidden-SSID beacon frames0'), 'Ghost Detector sample reset clears counters');
 
 byId('btn-menu').click();
 for (let i = 0; i < 4; i++) press('ArrowDown');

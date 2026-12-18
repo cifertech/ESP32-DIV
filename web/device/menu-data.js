@@ -36,7 +36,7 @@ export const WIFI_PAGES = [
     'Hidden SSID Revealer',
   ],
   ['WPS Scanner', 'ARP Scanner', 'Karma Attack', 'Fox Hunt', 'Channel Analyzer', 'Evil Twin Detect', 'Rogue AP Scanner'],
-  ['Station Tracker', 'Hash Export'],
+  ['Station Tracker', 'Hash Export', 'Ghost Detector'],
 ];
 
 export const BLUETOOTH_PAGES = [

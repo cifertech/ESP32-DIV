@@ -12,10 +12,10 @@ import {
   PAGED_SUBMENUS,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js?v=dedsec-mock-5';
-import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-5';
-import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-5';
-import { BOOT_ART } from './boot-art.js?v=dedsec-mock-5';
+} from './menu-data.js?v=dedsec-mock-6';
+import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-6';
+import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-6';
+import { BOOT_ART } from './boot-art.js?v=dedsec-mock-6';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -398,6 +398,7 @@ export function toolPreviewModel(name) {
   else if (/gps|wardriver|satellite/i.test(name)) type = 'gps';
   else if (/hvac controller/i.test(name)) type = 'hvac';
   else if (/hash export/i.test(name)) type = 'hash-export';
+  else if (/ghost detector/i.test(name)) type = 'ghost';
   else if (/station tracker/i.test(name)) type = 'station-list';
   else if (/tpms|weather/i.test(name)) type = 'sensor';
   else if (/jamming detector|freq scanner|multi-freq|raw recorder|bug sweeper|protoview|relay det|smart meter|^sensors$/i.test(name)) type = 'radio-list';
@@ -423,7 +424,7 @@ export function toolPreviewModel(name) {
     spectrum: 'CHANNEL ANALYZER', 'ble-list': 'BLE SCANNER',
     'wifi-list': 'WI-FI SCANNER', 'radio-list': 'RADIO SCANNER',
     'station-list': 'WI-FI STATION TRACKER', 'hash-export': 'CAPTURE EXPORT',
-    hvac: 'IR HVAC CONTROLLER', sensor: 'SUB-GHZ SENSOR DECODER',
+    ghost: 'PASSIVE WI-FI MONITOR', hvac: 'IR HVAC CONTROLLER', sensor: 'SUB-GHZ SENSOR DECODER',
     action: 'TOOL CONTROL',
   };
   return { name, type, risky, category: categories[type] };
@@ -483,6 +484,20 @@ function renderToolSimulation(panel) {
       panel.append(row('SD card', 'not mounted'), row('Hash contents', 'never displayed'));
       action('Export file · disabled', null, true);
       break;
+    case 'ghost': {
+      const channel = [1, 6, 11][state.previewSelection % 3];
+      section('PASSIVE MANAGEMENT-FRAME COUNTS');
+      sample('Hidden-SSID beacon frames', String(step * 2), false);
+      sample('All beacon frames', String(step * 9), false);
+      sample('Probe responses', String(step * 3), false);
+      sample('Probe requests', `${step * 4} · aggregate only`, false);
+      panel.append(row('Channel', `${channel} · sample`), row('Last signal', step ? '−61 dBm · sample' : 'N/A'));
+      panel.append(row('Identifiers retained', 'none'), row('Radio access', 'not available in preview'));
+      action(state.previewRunning ? 'Pause sample' : 'Start sample', () => setRunning(!state.previewRunning));
+      action('Hop sample channel', () => selectNext(3));
+      action('Reset sample counters', () => { state.previewStep = 0; state.previewRunning = false; refresh(); });
+      break;
+    }
     case 'sensor':
       section(model.name === 'TPMS' ? 'TIRE PRESSURE · DEMO' : 'WEATHER TELEMETRY · DEMO');
       if (model.name === 'TPMS') {
