@@ -21,6 +21,7 @@ run() {
 }
 
 run "C++ firmware helpers" ./tests/run_tests.sh
+run "TST-507 TPMS decoder (host test)" bash -c 'g++ -std=c++17 -Wall -Wextra -Werror tests/tst507_decoder_test.cpp -o /tmp/tst507_decoder_test && /tmp/tst507_decoder_test'
 run "Menu cursor wraps within active submenu" \
   g++ -std=c++17 -Wall -Wextra -Werror -IESP32-DIV \
   tests/firmware_logic/menu_nav.cpp -o /tmp/spectra_menu_nav
