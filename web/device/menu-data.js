@@ -54,25 +54,23 @@ export const BLUETOOTH_PAGES = [
   ['GATT Explorer', 'BLE Fuzzer', 'Tracker Detector', 'Camera Finder', 'Flock Detect', 'Pwnagotchi Detect'],
 ];
 
-export const SUBMENUS = {
+/* These submenu pages mirror the paged firmware sections. */
+export const PAGED_SUBMENUS = {
   '2.4GHz': [
-    'Scanner',
-    'Proto Kill',
-    'ESB Sniffer',
-    'ESB Replay',
-    'MouseJack Scan',
-    'MouseJack Inject',
-    'Back to Main Menu',
+    ['Scanner', 'Proto Kill', 'ESB Sniffer', 'ESB Replay', 'MouseJack Scan', 'MouseJack Inject'],
+    ['2.4GHz Analyzer', 'Multi-Channel 24', 'Drone Detector', 'WiFi Cam Detect'],
   ],
-  More: ['IR Remote', 'RFID/NFC', 'GPS', 'Main Menu'],
   SubGHz: [
-    'Replay Attack',
-    'SubGHz Jammer',
-    'De Bruijn / Brute',
-    'Jamming Detector',
-    'Saved Profile',
-    'Back to Main Menu',
+    ['Replay Attack', 'SubGHz Jammer', 'De Bruijn / Brute', 'Jamming Detector', 'Saved Profile', 'Tesla Charge Port'],
+    ['Freq Scanner', 'Multi-Freq Scanner', 'FZ Analyzer', 'RAW Recorder', 'Bug Sweeper', 'ProtoView', 'Doorbell Brute', 'Garage Protocols'],
+    ['TPMS', 'Weather', 'Smart Meter', 'Sensors', 'Relay Det'],
   ],
+};
+
+export const SUBMENUS = {
+  '2.4GHz': PAGED_SUBMENUS['2.4GHz'].flat(),
+  More: ['IR Remote', 'RFID/NFC', 'GPS', 'Main Menu'],
+  SubGHz: PAGED_SUBMENUS.SubGHz.flat(),
   Tools: [
     'Serial Monitor',
     'Update Firmware',

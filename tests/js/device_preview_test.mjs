@@ -55,7 +55,7 @@ function check(cond, label) {
 await import(`${ROOT}web/device/menu-data.js`);
 await import(`${ROOT}web/device/device.js`);
 
-const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS } = await import(
+const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, PAGED_SUBMENUS, SUBMENUS } = await import(
   `${ROOT}web/device/menu-data.js`
 );
 const { toolPreviewModel } = await import(`${ROOT}web/device/device.js`);
@@ -66,10 +66,24 @@ const allToolNames = [...WIFI_PAGES.flat(), ...BLUETOOTH_PAGES.flat(),
 const uniqueToolNames = [...new Set(allToolNames)];
 for (const name of uniqueToolNames) {
   const model = toolPreviewModel(name);
-  check(model.category.length > 0 && ['radio-list','wifi-list','ble-list','spectrum','ports','wifi-setup','console','update','gps','rfid','ir','storage','settings','action','karma','hunt','info'].includes(model.type),
+  check(model.category.length > 0 && ['radio-list','wifi-list','ble-list','station-list','hash-export','sensor','spectrum','ports','wifi-setup','console','update','gps','rfid','ir','hvac','storage','settings','action','karma','hunt','info'].includes(model.type),
     `${name} maps to an appropriate preview layout (${model.type})`);
 }
-check(uniqueToolNames.length >= 45, 'preview model covers all firmware tool entries');
+check(uniqueToolNames.length >= 55, 'preview model covers all firmware tool entries');
+for (const [name, type] of [
+  ['Station Tracker', 'station-list'], ['Hash Export', 'hash-export'],
+  ['GATT Explorer', 'ble-list'], ['Tracker Detector', 'ble-list'],
+  ['Camera Finder', 'ble-list'], ['Flock Detect', 'ble-list'],
+  ['Pwnagotchi Detect', 'ble-list'], ['BLE Fuzzer', 'action'],
+  ['HVAC Controller', 'hvac'], ['TPMS', 'sensor'], ['Weather', 'sensor'],
+  ['Freq Scanner', 'radio-list'], ['FZ Analyzer', 'spectrum'], ['2.4GHz Analyzer', 'spectrum'],
+  ['Drone Detector', 'radio-list'], ['Tesla Charge Port', 'action'],
+]) {
+  check(toolPreviewModel(name).type === type, `${name} gets its dedicated safe preview layout`);
+}
+for (const name of ['BLE Fuzzer', 'Tesla Charge Port', 'Doorbell Brute', 'Garage Protocols', 'Hash Export', 'HVAC Controller']) {
+  check(toolPreviewModel(name).risky, `${name} is classified as output-sensitive`);
+}
 for (const name of ['BLE Jammer', 'BLE Spoofer', 'Beacon Spammer', 'WiFi Deauther', 'Probe Request Flood', 'AirTag Spoofer', 'Flipper Spam', 'MouseJack Inject']) {
   check(toolPreviewModel(name).type === 'action', `${name} uses an action UI, not a passive scanner list`);
 }
@@ -106,7 +120,8 @@ check(
     BLUETOOTH_PAGES[2].length === declared('BT_PAGE2_FEATURES'),
   `BT pages 8+4+${declared('BT_PAGE2_FEATURES')}`,
 );
-check(SUBMENUS['2.4GHz'].length === 7, '2.4GHz submenu length');
+check(SUBMENUS['2.4GHz'].length === 10, '2.4GHz tools include both firmware pages');
+check(SUBMENUS.SubGHz.length === 19, 'SubGHz tools include all three firmware pages');
 check(SUBMENUS.More.length === 4, 'More submenu length');
 check(SUBMENUS['RFID/NFC'].length === 9, 'RFID submenu length');
 check(!('RFID' in SUBMENUS), 'no stray RFID key');
@@ -121,6 +136,9 @@ for (const [firmware, actual] of [
   ['wifi_page2_items', WIFI_PAGES[2]],
   ['bluetooth_page0_items', BLUETOOTH_PAGES[0]], ['bluetooth_page1_items', BLUETOOTH_PAGES[1]],
   ['bluetooth_page2_items', BLUETOOTH_PAGES[2]],
+  ['nrf_page0_items', PAGED_SUBMENUS['2.4GHz'][0]], ['nrf_page1_items', PAGED_SUBMENUS['2.4GHz'][1]],
+  ['subghz_page0_items', PAGED_SUBMENUS.SubGHz[0]], ['subghz_page1_items', PAGED_SUBMENUS.SubGHz[1]],
+  ['subghz_page2_items', PAGED_SUBMENUS.SubGHz[2]],
   ['tools_submenu_items', SUBMENUS.Tools], ['ir_submenu_items', SUBMENUS['IR Remote']],
 ]) {
   const expected = firmwareItems(firmware);
@@ -200,6 +218,71 @@ press('ArrowDown'); press('Enter');
 check(screenLayer.textContent.includes('Write to flashdisabled'), 'update screen keeps firmware writing disabled');
 press('Escape');
 check(screenLayer.textContent.includes('Device Info'), 'feature back restores Tools');
+
+// Newly-added firmware entries have local, safety-preserving preview actions.
+byId('btn-menu').click();
+press('Enter');
+press('Tab'); press('Tab');
+check(screenLayer.textContent.includes('Station Tracker'), 'third WiFi page includes Station Tracker');
+press('Enter');
+check(screenLayer.textContent.includes('OBSERVED STATIONS'), 'Station Tracker shows fabricated station samples');
+clickButton('Next station');
+check(screenLayer.textContent.includes('> LAB-STATION-02'), 'Station Tracker selection advances locally');
+press('Escape');
+press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('CAPTURE SUMMARY'), 'Hash Export opens a preview summary');
+check(screenLayer.textContent.includes('Hash contentsnever displayed'), 'Hash Export never displays captured hash data');
+const exportButton = findNode(screenLayer, (node) => node.tagName === 'button' && node.textContent === 'Export file · disabled');
+check(Boolean(exportButton?.disabled), 'Hash Export cannot write to storage from preview');
+
+byId('btn-menu').click();
+for (let i = 0; i < 4; i++) press('ArrowDown');
+press('Enter');
+press('Tab'); press('Tab');
+check(screenLayer.textContent.includes('GATT Explorer'), 'third Bluetooth page includes GATT Explorer');
+press('Enter');
+check(screenLayer.textContent.includes('NEARBY DEVICES'), 'GATT Explorer uses a BLE discovery sample layout');
+press('Escape');
+press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('OUTPUT DISABLED'), 'BLE Fuzzer preview clearly blocks output');
+check(screenLayer.textContent.includes('Start · disabled'), 'BLE Fuzzer has no runnable transmit control');
+
+byId('btn-menu').click();
+press('ArrowDown'); press('ArrowDown'); press('Enter');
+press('Enter');
+for (let i = 0; i < 7; i++) press('ArrowDown');
+press('Enter');
+check(screenLayer.textContent.includes('CANDIDATE NEC PROFILE'), 'HVAC Controller shows a candidate profile');
+check(screenLayer.textContent.includes('IR transmissiondisabled'), 'HVAC IR transmission remains disabled in preview');
+clickButton('Next brand');
+check(screenLayer.textContent.includes('SampleAir'), 'HVAC brand selection changes locally');
+clickButton('Test profile · simulated');
+check(screenLayer.textContent.includes('RUNNING · LOCAL SIMULATION'), 'HVAC profile simulation runs without transmitting');
+
+byId('btn-menu').click();
+press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('Scanner'), '2.4GHz menu opens its first page');
+press('Tab');
+check(screenLayer.textContent.includes('Drone Detector'), '2.4GHz preview exposes the added analyzer and detector page');
+press('ArrowDown'); press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('RECEIVED SAMPLES'), 'Drone Detector opens a passive receive preview');
+
+byId('btn-menu').click();
+for (let i = 0; i < 5; i++) press('ArrowDown');
+press('Enter');
+press('Tab');
+check(screenLayer.textContent.includes('Doorbell Brute'), 'SubGHz page two includes added tools');
+for (let i = 0; i < 6; i++) press('ArrowDown');
+press('Enter');
+check(screenLayer.textContent.includes('OUTPUT DISABLED'), 'Doorbell Brute output is blocked in preview');
+press('Escape');
+press('Tab');
+check(screenLayer.textContent.includes('Weather'), 'SubGHz third page includes Weather and sensor decoders');
+press('ArrowDown'); press('Enter');
+check(screenLayer.textContent.includes('WEATHER TELEMETRY'), 'Weather shows fabricated decoded sensor values');
+check(screenLayer.textContent.includes('Bresser 5-in-1'), 'Weather preview labels its sample decoder profile');
+clickButton('Refresh sample');
+check(screenLayer.textContent.includes('18.6'), 'Weather sample refresh updates telemetry locally');
 
 console.log(`${checks} checks, ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

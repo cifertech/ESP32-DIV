@@ -9,12 +9,13 @@ import {
   MAIN_MENU,
   WIFI_PAGES,
   BLUETOOTH_PAGES,
+  PAGED_SUBMENUS,
   SUBMENUS,
   PREVIEW_STATUS,
-} from './menu-data.js?v=dedsec-mock-4';
-import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-4';
-import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-4';
-import { BOOT_ART } from './boot-art.js?v=dedsec-mock-4';
+} from './menu-data.js?v=dedsec-mock-5';
+import { createWifiDashboard } from './wifi-dashboard.js?v=dedsec-mock-5';
+import { createFoxHunt } from './fox-hunt.js?v=dedsec-mock-5';
+import { BOOT_ART } from './boot-art.js?v=dedsec-mock-5';
 
 /* The live dashboard runs on a timer while it is the visible screen. The
  * interval is set here, not in the module, so the simulation advances only
@@ -259,6 +260,7 @@ function renderMenu() {
 function openMainItem(label) {
   if (label === 'WiFi') return openPaged('WiFi', WIFI_PAGES);
   if (label === 'Bluetooth') return openPaged('Bluetooth', BLUETOOTH_PAGES);
+  if (PAGED_SUBMENUS[label]) return openPaged(label, PAGED_SUBMENUS[label]);
   const items = SUBMENUS[label];
   if (items) return openList(label, items);
   return openFeature(label);
@@ -384,7 +386,7 @@ function activateListItem(item) {
 /* ── generic tool screens: local mock UI only, never hardware actions ── */
 
 export function toolPreviewModel(name) {
-  const risky = /jam|deauth|flood|spoof|replay|inject|brute|disrupt|clone|attack|spam|kill|emulat|sour apple|proto kill|rubber ducky|mousejack/i.test(name);
+  const risky = /jam|deauth|flood|spoof|replay|inject|brute|disrupt|clone|attack|spam|kill|emulat|sour apple|proto kill|rubber ducky|mousejack|fuzz|hash export|hvac controller|tesla charge port|doorbell brute|garage protocols/i.test(name);
   let type = 'action';
   if (/karma attack/i.test(name)) type = 'karma';
   else if (/fox hunt/i.test(name)) type = 'hunt';
@@ -394,14 +396,21 @@ export function toolPreviewModel(name) {
   else if (/serial/i.test(name)) type = 'console';
   else if (/update/i.test(name)) type = 'update';
   else if (/gps|wardriver|satellite/i.test(name)) type = 'gps';
+  else if (/hvac controller/i.test(name)) type = 'hvac';
+  else if (/hash export/i.test(name)) type = 'hash-export';
+  else if (/station tracker/i.test(name)) type = 'station-list';
+  else if (/tpms|weather/i.test(name)) type = 'sensor';
+  else if (/jamming detector|freq scanner|multi-freq|raw recorder|bug sweeper|protoview|relay det|smart meter|^sensors$/i.test(name)) type = 'radio-list';
+  else if (/2\.4ghz analyzer|multi-channel 24|fz analyzer/i.test(name)) type = 'spectrum';
+  else if (/tesla charge port|doorbell brute|garage protocols/i.test(name)) type = 'action';
   else if (/ir remote|universal controller|tv-b-gone|ir brute|macro sequencer|flipper raw|record/i.test(name)) type = 'ir';
   else if (/file|profile|saved|sd/i.test(name)) type = 'storage';
   else if (/brightness|theme|accent|calibrat|button checker|settings/i.test(name)) type = 'settings';
   else if (/channel analyzer|spectrum/i.test(name)) type = 'spectrum';
   // Don't misrender transmit/control tools as passive discovery lists just
   // because their names contain BLE or WiFi.
-  else if (/jammer|spoofer|spammer|deauther|flood|sour apple|rubber ducky|flipper spam|inject/i.test(name)) type = 'action';
-  else if (/ble|bluetooth|airtag|skimmer|beacon|flipper detect/i.test(name)) type = 'ble-list';
+  else if (/jammer|spoofer|spammer|deauther|flood|sour apple|rubber ducky|flipper spam|inject|fuzzer/i.test(name)) type = 'action';
+  else if (/ble|bluetooth|airtag|skimmer|beacon|flipper detect|gatt explorer|tracker detector|camera finder|flock detect|pwnagotchi detect/i.test(name)) type = 'ble-list';
   else if (/rfid|nfc|card|tag|access|erase|dump|decode/i.test(name)) type = 'rfid';
   else if (/wifi|ssid|access point|rogue|wps|arp|captive|deauth detector|probe request/i.test(name)) type = 'wifi-list';
   else if (/scan|detect|sniff|monitor|reader|hunt/i.test(name)) type = 'radio-list';
@@ -413,6 +422,8 @@ export function toolPreviewModel(name) {
     ir: 'IR REMOTE', storage: 'SD / PROFILES', settings: 'SETTINGS',
     spectrum: 'CHANNEL ANALYZER', 'ble-list': 'BLE SCANNER',
     'wifi-list': 'WI-FI SCANNER', 'radio-list': 'RADIO SCANNER',
+    'station-list': 'WI-FI STATION TRACKER', 'hash-export': 'CAPTURE EXPORT',
+    hvac: 'IR HVAC CONTROLLER', sensor: 'SUB-GHZ SENSOR DECODER',
     action: 'TOOL CONTROL',
   };
   return { name, type, risky, category: categories[type] };
@@ -457,6 +468,37 @@ function renderToolSimulation(panel) {
   };
 
   switch (model.type) {
+    case 'station-list': {
+      const stations = [['LAB-STATION-01', 'CH 6 · req 3 / assoc 1'], ['LAB-STATION-02', 'CH 11 · req 1 / assoc 0']];
+      detailOr('OBSERVED STATIONS', stations);
+      panel.append(row('Source', 'fabricated · no identifiers'), row('Capture', 'not connected'));
+      action('Refresh local sample', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      action('Next station', () => selectNext(stations.length));
+      break;
+    }
+    case 'hash-export':
+      section('CAPTURE SUMMARY');
+      sample('PMKID tuples', '2 · fabricated');
+      sample('Source', 'demo capture only');
+      panel.append(row('SD card', 'not mounted'), row('Hash contents', 'never displayed'));
+      action('Export file · disabled', null, true);
+      break;
+    case 'sensor':
+      section(model.name === 'TPMS' ? 'TIRE PRESSURE · DEMO' : 'WEATHER TELEMETRY · DEMO');
+      if (model.name === 'TPMS') {
+        sample('Sensor', 'TEST-TIRE-01');
+        sample('Pressure', `${[32.4, 33.1, 32.8][step % 3]} psi`);
+        sample('Temperature', `${[21, 22, 21][step % 3]} °C`);
+        sample('Battery', 'good · fabricated');
+      } else {
+        sample('Profile', 'Bresser 5-in-1 · 868.3 MHz');
+        sample('Temperature', `${[18.4, 18.6, 18.5][step % 3]} °C`);
+        sample('Humidity', `${[54, 55, 54][step % 3]}%`);
+        sample('Wind / rain', '2.1 m/s · 0.0 mm');
+      }
+      panel.append(row('Receiver', 'not connected'), row('Data source', 'fabricated sample'));
+      action('Refresh sample', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      break;
     case 'wifi-list': {
       const results = [['LAB-NET', '−48 dBm · CH 6'], ['TEST-AP', '−67 dBm · CH 11'], ['GUEST-DEMO', '−79 dBm · CH 1']];
       detailOr('NETWORKS', results);
@@ -542,6 +584,16 @@ function renderToolSimulation(panel) {
       action('Show mock read state', () => setRunning(!state.previewRunning));
       if (model.risky) action('Clone / write · disabled', null, true);
       break;
+    case 'hvac': {
+      const brands = ['DemoCool', 'SampleAir', 'LabClimate'];
+      section('CANDIDATE NEC PROFILE');
+      sample('Brand', brands[state.previewSelection % brands.length], true);
+      sample('Code', `0x${(0x2a00 + state.previewSelection).toString(16).toUpperCase()} / 0x${(0x10 + state.previewSelection).toString(16).toUpperCase()}`);
+      panel.append(row('Profile validity', 'unverified sample'), row('IR transmission', 'disabled · preview only'));
+      action('Next brand', () => selectNext(brands.length));
+      action(state.previewRunning ? 'Stop mock test' : 'Test profile · simulated', () => setRunning(!state.previewRunning));
+      break;
+    }
     case 'ir': {
       section('REMOTE CONTROL');
       const keys = ['POWER', 'VOL+', 'CH+', 'OK', 'VOL−', 'CH−'];

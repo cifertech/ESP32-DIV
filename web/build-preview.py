@@ -28,7 +28,7 @@ def inline_menu() -> str:
     # shared global so the UI block can see it.
     source += (
         "\nwindow.SPECTRA_PREVIEW_DATA = {\n"
-        "  MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS,\n"
+        "  MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, PAGED_SUBMENUS, SUBMENUS, PREVIEW_STATUS,\n"
         "};\n"
     )
     return source
@@ -101,7 +101,7 @@ def inline_app() -> str:
     source = source.replace(
         "const BOOT_STEPS",
         "const BOOT_ART = window.SPECTRA_BOOT_ART;\n"
-        "const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, SUBMENUS, PREVIEW_STATUS } =\n"
+        "const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, PAGED_SUBMENUS, SUBMENUS, PREVIEW_STATUS } =\n"
         "  window.SPECTRA_PREVIEW_DATA;\n\nconst BOOT_STEPS",
     )
     if "import " in source.splitlines()[0]:
