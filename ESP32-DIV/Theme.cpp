@@ -2,7 +2,13 @@
 #include "SettingsStore.h"
 
 
-UiPalette UI = { BG_Dark, FG_Dark, ICON_Dark, TEXT_Dark, 0x3166, LINE_Dark, L_Dark, 0xFBE4, GREEN };
+/* Field order is UiPalette (shared.h): bg, fg, icon, text, accent, line,
+ * lable, warn, ok. The accent and warn fields were literals (0x3166 / 0xFBE4),
+ * so the first paint used the old amber until applyThemeToPalette() ran --
+ * which made the boot screen flash the wrong colour. Both now come from the
+ * palette constants. */
+UiPalette UI = { BG_Dark, FG_Dark, ICON_Dark, TEXT_Dark, ACCENT_NAVY_DEFAULT,
+                 LINE_Dark, L_Dark, ICON_Dark, GREEN };
 
 uint16_t uiUniversalColor() {
   return UI.warn;

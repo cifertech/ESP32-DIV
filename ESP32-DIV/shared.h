@@ -25,20 +25,37 @@ uint16_t uiUniversalColor();
 #endif
 #define TFT_GREENYELLOW GREEN
 
-#define BG_Dark        0x20e4
+/* Navy + black.
+ *
+ * RGB565 is 5-6-5, so a colour must be quantised to what the panel can
+ * actually show. Each value below was computed from the intended sRGB and
+ * read back through the 5-6-5 round trip; the comment states what the panel
+ * will really emit, not what was asked for.
+ *
+ *   BG_Dark    0x0842  rgb(8,8,16)     near-black with a blue bias
+ *   FG_Dark    0x10C6  rgb(16,24,49)   navy panel
+ *   LINE_Dark  0x218B  rgb(32,48,90)   navy hairline
+ *   ICON_Dark  0x3BBD  rgb(57,117,238) accent navy
+ *   L_Dark     0x4AF0  rgb(74,93,131)  dim navy label
+ *
+ * Blue is limited by the 5-bit channel, so the accent tops out near 238 and
+ * not 255; going brighter pushes green up and turns the accent cyan
+ * (0x2EDF is cyan, not navy -- the mistake this comment exists to prevent).
+ */
+#define BG_Dark        0x0842
 #define BG_Light       0xf7de
-#define FG_Dark        0x3166
+#define FG_Dark        0x10C6
 #define FG_Light       0xe73c
-#define LINE_Dark      0x8410  
-#define LINE_Light     0x8410  
-#define ICON_Dark      0xFBE4 
-#define ICON_Light     0xFBE4
+#define LINE_Dark      0x218B
+#define LINE_Light     0x8410
+#define ICON_Dark      0x3BBD
+#define ICON_Light     0x3BBD
 #define TEXT_Dark      0xFFFF
-#define TEXT_Light     0x0000   
-#define UI_ACCENT      0x3166
+#define TEXT_Light     0x0000
+#define ACCENT_NAVY_DEFAULT 0x3BBD  /* used by Theme.cpp for the palette */
 
-#define L_Dark        0x4208
-#define L_Light       0xC618
+#define L_Dark         0x4AF0
+#define L_Light        0xC618
 
 // Default background for feature screens (separate from main menu background).
 // Currently black, but you can change this one define to restyle all features.
@@ -139,6 +156,28 @@ static const uint8_t OBF_WB[]   = {75, 97, 110, 109, 122, 92, 109, 107, 96, 38, 
 #error "Unknown board: define BOARD_ESP32_DIV_V2, BOARD_ESP32_DIV_V1, or BOARD_CYD"
 #endif
 
+/* Candidate expander pin pairs, tried in order. {-1,-1} terminates the list;
+ * I2cBus.cpp appends the core default pair if it is not already present, so a
+ * board that lists one pair still falls back to the default bus.
+ *
+ * Some V2 boards wire the PCF8574 to GPIO 8/9 rather than the core default;
+ * listing both is what makes those boards' buttons work at all, because an
+ * address scan on the wrong pins finds nothing no matter how far it scans.
+ *
+ * To pin the bus exactly, define PCF8574_I2C_SDA and PCF8574_I2C_SCL: that
+ * pair is then used alone and nothing is scanned.
+ */
+#if defined(BOARD_ESP32_DIV_V2)
+static const int16_t kPcf8574CandidatesV2[][2] = {{8, 9}, {-1, -1}};
+#define PCF8574_CANDIDATE_PINS kPcf8574CandidatesV2
+#elif defined(BOARD_ESP32_DIV_V1)
+static const int16_t kPcf8574CandidatesV1[][2] = {{-1, -1}};
+#define PCF8574_CANDIDATE_PINS kPcf8574CandidatesV1
+#elif defined(BOARD_CYD)
+static const int16_t kPcf8574CandidatesCyd[][2] = {{-1, -1}};
+#define PCF8574_CANDIDATE_PINS kPcf8574CandidatesCyd
+#endif
+
 /* v1 ESP32 has less internal DRAM for static buffers; v2/S3 keeps full sizes. */
 #if BOARD_HAS_ESP32S3
 #define ESP32DIV_FFT_SAMPLES       256
@@ -167,7 +206,12 @@ static const uint8_t OBF_WB[]   = {75, 97, 110, 109, 122, 92, 109, 107, 96, 38, 
 #define ESP32DIV_ESB_RP_SEL_LINES  4
 #define ESP32DIV_ESB_RP_LOG_LINES  6
 #define ESP32DIV_MAX_WIFI_NETWORKS 28
-#define ESP32DIV_PCAP_POOL_SIZE    3
+// Issue #275: with a pool of 3 and a UI loop that drains at most 12 slots per
+// pass, a handshake burst longer than the pool drained faster than the loop
+// could refill it, so EAPOL frames were dropped before reaching the card.
+// 8 slots (~4.3 KB, heap-allocated only while logging) covers a full four-way
+// handshake plus beacons without growing .bss.
+#define ESP32DIV_PCAP_POOL_SIZE    8
 #define ESP32DIV_PCAP_SNAP_LEN     512
 #define ESP32DIV_RFID_SRC_PAGES    128
 #endif
@@ -395,7 +439,7 @@ static const uint8_t OBF_WB[]   = {75, 97, 110, 109, 122, 92, 109, 107, 96, 38, 
 #define SD_CD    38
 #endif
 #ifndef SD_CS_PIN
-#define SD_CS_PIN 5
+#define SD_CS_PIN SD_CS
 #endif
 
 /* PN532 RFID/NFC (SPI).
@@ -716,6 +760,20 @@ static const uint8_t OBF_WB[]   = {75, 97, 110, 109, 122, 92, 109, 107, 96, 38, 
 #define BATTERY_ADC_PIN -1
 #else
 #define BATTERY_ADC_PIN -1
+#endif
+#endif
+// Boards whose battery state comes from an IP5306-I2C fuel gauge rather than
+// an ADC divider (V2). See FuelGauge.h and issues #215/#147/#69/#58/#197.
+// Issue #102 documents the battery circuit for BOTH the V1 and V2 boards: the
+// fuel gauge is an IP5306-I2C at 0x75, and the ADC pin the firmware used to
+// read (GPIO34 on V1, GPIO2 on V2) is not connected to the divider. So V1 needs
+// the gauge too. Only the CYD, which has no IP5306, keeps the ADC path.
+//   -DESP32DIV_HAS_FUEL_GAUGE=0/1 overrides this for a bench build.
+#ifndef ESP32DIV_HAS_FUEL_GAUGE
+#if defined(BOARD_ESP32_DIV_V2) || defined(BOARD_ESP32_DIV_V1)
+#define ESP32DIV_HAS_FUEL_GAUGE 1
+#else
+#define ESP32DIV_HAS_FUEL_GAUGE 0
 #endif
 #endif
 #ifndef BATTERY_VDIV_R1

@@ -38,9 +38,9 @@ By participating in this project you agree to be respectful and constructive. Ha
    git checkout -b feat/your-descriptive-branch-name
    ```
 4. Make your changes, then **commit** and **push** to your fork.
-5. Open a **Pull Request** against the `dev` branch of `cifertech/ESP32-DIV`.
+5. Open a **Pull Request** against the `main` branch of `deoviron3d/ESP32-DIV`.
 
-> All PRs target `dev` first. Once tested and verified on real hardware, changes are merged into `main` as part of a release.
+> PRs target `main`. The `pages-deploy` workflow verifies the change and the site names the commit it serves; a release is cut only from a successful build.
 
 ---
 
@@ -50,7 +50,7 @@ By participating in this project you agree to be respectful and constructive. Ha
 
 Before opening a bug report, please:
 
-- Search [existing issues](https://github.com/cifertech/ESP32-DIV/issues) to avoid duplicates.
+- Search [existing issues](https://github.com/deoviron3d/ESP32-DIV/issues) to avoid duplicates.
 - Check the [Troubleshooting & FAQ](README.md#troubleshooting--faq) section of the README.
 
 When creating a bug report, include:
@@ -68,10 +68,10 @@ When creating a bug report, include:
 
 ### Suggesting Features
 
-- Open a [Discussion](https://github.com/cifertech/ESP32-DIV/discussions) first before writing any code this ensures the feature fits the project direction.
+- Open a [Discussion](https://github.com/deoviron3d/ESP32-DIV/discussions) first before writing any code this ensures the feature fits the project direction.
 - Describe the use case, not just the implementation idea.
 - If the feature requires hardware changes, note which modules or pins are involved.
-- Once discussed and approved, open an [issue](https://github.com/cifertech/ESP32-DIV/issues/new) with the label `enhancement`.
+- Once discussed and approved, open an [issue](https://github.com/deoviron3d/ESP32-DIV/issues/new) with the label `enhancement`.
 
 ### Submitting Pull Requests
 
@@ -202,4 +202,4 @@ chore(ci): add Arduino compile check workflow
 
 ---
 
-> Questions? Start a [Discussion](https://github.com/cifertech/ESP32-DIV/discussions) or open an [Issue](https://github.com/cifertech/ESP32-DIV/issues). We appreciate every contribution, no matter how small!
+> Questions? Start a [Discussion](https://github.com/deoviron3d/ESP32-DIV/discussions) or open an [Issue](https://github.com/deoviron3d/ESP32-DIV/issues). We appreciate every contribution, no matter how small!

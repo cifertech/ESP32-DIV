@@ -2,6 +2,7 @@
 #define UTILS_H
 
 #include <SD.h>
+#include <stddef.h>   // size_t, used in the declarations below
 #include <SPI.h>
 #include <TFT_eSPI.h>
 #include <WiFi.h>
@@ -82,6 +83,26 @@ void setTouchNavLabels(const char* left, const char* down, const char* center,
                        const char* up, const char* right);
 bool initPcf8574Buttons();
 uint8_t getPcf8574Address();
+/** Serializes Wire (PCF8574 / IP5306) access across Core 0 and Core 1. */
+bool i2cBusLock(uint32_t timeoutMs = 100);
+void i2cBusUnlock();
+/** Pins the PCF8574 was found on. False when it was never found, in which case
+ *  sda/scl are untouched. Other I2C devices should use these so they share the
+ *  bus the expander actually answered on. */
+bool getPcf8574Pins(int8_t& sda, int8_t& scl);
+
+/** Vendor name for a MAC address, read from /oui.csv on the SD card.
+ *  Returns false when the file is absent, the MAC is unparseable, or the
+ *  prefix is not in the registry (which is normal). `out` is always
+ *  terminated when outSize > 0. Results are cached, so repeated lookups of the
+ *  same prefix -- a scan listing one vendor's mesh nodes -- do not re-read the
+ *  file. */
+bool ouiVendorForMac(const char* macText, char* out, size_t outSize);
+/** Same, from a 24-bit prefix (the top three octets). */
+bool ouiVendorForPrefix(uint32_t prefix, char* out, size_t outSize);
+/** Release the cached file handle and entries. Call after the SD card is
+ *  removed or remounted, or the handle points at a card that is gone. */
+void ouiResetCache();
 void sdSpiInit();
 bool sdMountChipSelect(uint8_t cs);
 

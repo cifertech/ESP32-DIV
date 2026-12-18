@@ -1,0 +1,40 @@
+This directory contains an adaptation of the llm-redteam-pipeline project.
+
+Upstream:  https://github.com/volt-l18/llm-redteam-pipeline
+Author:    volt-l18
+License:   MIT (see LICENSE in this directory)
+Commit:    52d3506c6c15755f5503a4f895b8e34d31a1427f
+           (the commit described in the SPECTRA status report)
+
+SPECTRA modifications are listed below. They are released under the same
+MIT license retained in LICENSE.
+
+Adaptation summary (see the file header of each module for specifics):
+
+- src/config.py        package-relative paths; SPECTRA_DRY_RUN; DB-free
+                       configuration; model labels from environment.
+- src/prompts.py       new: cwd-independent prompt loading with explicit
+                       errors instead of silent empty dicts.
+- src/attacker.py      prompt loading via src.prompts; injectable
+                       completion callable for offline tests.
+- src/target.py        injectable completion callable.
+- src/evaluator.py     rubric is forwarded to the judge model; literal
+                       braces safe; dependency-free validated dataclass
+                       replaces the pydantic model (no third-party runtime
+                       requirement); explicit errors on malformed JSON.
+- src/orchestrator.py  dependency injection; explicit `simulated` marker
+                       on every result; configurable sleep; rubric is
+                       passed through to the evaluator.
+- src/reporter.py      pandas removed; simulated sessions excluded from
+                       breach statistics and labelled; HTML escaping.
+- src/simulated.py     new: deterministic stand-in models for dry runs.
+- main.py              --dry-run / --live guard; --self-test; no automatic
+                       browser launch; log paths configurable.
+- tests/test_pipeline.py
+                       new offline unittest suite (no litellm, no network).
+
+Not carried over from upstream: Dockerfile, setup.py, the upstream
+requirements pin-file (it contains a machine-specific editable path), the
+auto-generated demo images, and the pandas-based report template.
+
+The prompts in prompts/ are copied verbatim from upstream.

@@ -1,0 +1,86 @@
+{
+  "_comment": "Pinned third-party dependencies for the ESP32-DIV firmware. Run tools/install_deps.py to fetch them into Libraries/. The repo does not vendor these libraries; the versions below are the ones the sketch is known to compile against.",
+  "esp32_core": {
+    "name": "ESP32 Arduino core",
+    "version": "2.0.17",
+    "note": "3.x is not supported yet: ieee80211_raw_frame_sanity_check and the Wi-Fi API changed. See docs/BUILD.md."
+  },
+  "libraries": [
+    {
+      "name": "TFT_eSPI",
+      "source": "Bodmer/TFT_eSPI",
+      "version": "2.5.43",
+      "note": "Requires the User_Setup from this repo; the bundled copy carries the pin map."
+    },
+    {
+      "name": "PCF8574",
+      "source": "xreef/PCF8574_library",
+      "version": "2.4.0",
+      "note": "Renzo Mischianti's library (published under the xreef account) is the one the sketch is written against: PCF8574(addr), pinMode(), begin(addr). Rob Tillaart's library uses the same PCF8574.h header name with a different API and will not compile (#253)."
+    },
+    {
+      "name": "XPT2046_Touchscreen",
+      "source": "PaulStoffregen/XPT2046_Touchscreen",
+      "version": "1.4",
+      "note": "The bundled TFT_eSPI touch path is disabled; this drives the SPI touch controller."
+    },
+    {
+      "name": "NimBLE-Arduino",
+      "source": "h2zero/NimBLE-Arduino",
+      "version": ">=1.4.3,<3",
+      "note": "Both 1.x and 2.x compile; BleCompat.h adapts the callback signatures (#97)."
+    },
+    {
+      "name": "RCSwitch",
+      "source": "sui77/rc-switch",
+      "version": "2.6.4"
+    },
+    {
+      "name": "ELECHOUSE_CC1101_SRC_DRV",
+      "source": "LSatan/SmartRC-CC1101-Driver-Lib",
+      "version": "^3.0.2",
+      "note": "3.0.2+ is required. 2.5.x declares a global `bool spi` at line 45 of ELECHOUSE_CC1101_SRC_DRV.cpp, which clashes with TFT_eSPI's SPI object on ESP32-S3 (issue #253). 3.0.x removes that symbol, keeps every method the sketch calls, and still ships <ELECHOUSE_CC1101_SRC_DRV.h> as a wrapper over SmartRC_CC1101.h."
+    },
+    {
+      "name": "arduinoFFT",
+      "source": "kosme/arduinoFFT",
+      "version": ">=1.6.2,<3",
+      "note": "1.x and 2.x both compile via FftCompat.h (#22)."
+    },
+    {
+      "name": "RF24",
+      "source": "nRF24/RF24",
+      "version": "1.4.11"
+    },
+    {
+      "name": "IRremoteESP8266",
+      "source": "crankyoldgit/IRremoteESP8266",
+      "version": "2.8.6",
+      "note": "NOT Arduino-IRremote. ir.cpp includes <IRremoteESP8266.h>, which only this library ships; both libraries provide IRrecv.h and IRsend.h, so the wrong one fails at a single missing header. decode_results here has the value/bits/decode_type fields ir.cpp uses."
+    },
+    {
+      "name": "Adafruit_PN532",
+      "source": "adafruit/Adafruit-PN532",
+      "version": "1.3.4",
+      "note": "rfid.cpp only: constructed for software SPI with explicit SCK/MISO/MOSI/SS pins. Do not add SPI.begin(PN532_*) - on V2 those pins are swapped relative to the hardware SPI peripheral."
+    },
+    {
+      "name": "ArduinoJson",
+      "source": "bblanchon/ArduinoJson",
+      "version": "7.4.3",
+      "note": "Used by SettingsStore.cpp and ir.cpp. Pinned from 7.x; if the settings parser trips on a 7.x API change, 6.21.x is the fallback."
+    },
+    {
+      "name": "NimBLE-Arduino-HID",
+      "source": "h2zero/NimBLE-Arduino",
+      "version": "1.4.3",
+      "note": "Not a separate package: NimBLEHIDDevice.h ships inside NimBLE-Arduino, which ducky.cpp includes. Listed so the HID dependency is visible; installing it would duplicate the NimBLE library."
+    },
+    {
+      "name": "Adafruit_BusIO",
+      "source": "adafruit/Adafruit_BusIO",
+      "version": "1.17.4",
+      "note": "Transitive dependency of Adafruit_PN532, not included by the sketch. Adafruit_PN532.h includes Adafruit_I2CDevice.h, so without this the build fails on a header the firmware never names directly."
+    }
+  ]
+}

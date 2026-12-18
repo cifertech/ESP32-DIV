@@ -1,0 +1,2167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32-DIV device preview (offline single file)</title>
+<style>
+/* device.css — visual approximation of the ESP32-DIV V2 enclosure.
+ * Not an emulator: colours, fonts and timing are approximations. */
+
+:root {
+  /* Navy + black, matching ESP32-DIV/shared.h. The accent is the same
+   * rgb(57,117,238) the panel emits for ICON_Dark (0x3BBD), so a screenshot
+   * of this page and a photo of the device agree on the hue. */
+  --bg: #05070d;
+  --panel: #0b101c;
+  --line: #20305a;
+  --text: #e8edf5;
+  --muted: #8b95a7;
+  --accent: #3975ee;
+  --screen-bg: #080810;
+  --screen-fg: #e8edf5;
+  --screen-ui: #4a5d83;
+  --green: #37d67a;
+  --red: #ff4d4f;
+  --cyan: #35d0e0;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(at 15% 0%, rgba(57, 117, 238, 0.10), transparent 45%),
+    radial-gradient(at 90% 10%, rgba(53, 208, 224, 0.06), transparent 40%),
+    var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 16px 64px;
+}
+
+header { text-align: center; max-width: 760px; margin-bottom: 28px; }
+.reboot-button {
+  display: inline-block;
+  margin: 12px 0;
+  padding: 12px 22px;
+  border: 1px solid #80aaff;
+  border-radius: 8px;
+  background: #2456bf;
+  color: #fff;
+  font: 700 15px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.reboot-button:hover, .reboot-button:focus-visible { background: #3975ee; outline: 2px solid white; outline-offset: 2px; }
+.boot-stepper { display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; margin: 4px 0 10px; }
+.boot-stepper button { border: 1px solid #20305a; border-radius: 6px; padding: 7px 10px; color: var(--text); background: #0b101c; cursor: pointer; font: 600 12px ui-sans-serif, system-ui, sans-serif; }
+.boot-stepper button:disabled { opacity: .42; cursor: not-allowed; }
+#boot-step-label { min-width: 150px; color: var(--muted); font: 11px ui-monospace, monospace; }
+body.dedsec-theme .boot-stepper button:not(:disabled) { border-color: #a72e38; }
+
+h1 {
+  font-size: 22px;
+  margin: 0 0 6px;
+  letter-spacing: 0.02em;
+}
+
+.sub { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; }
+
+.warn {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #a9c4ff;
+  background: #0d1424;
+  border: 1px solid #24365e;
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.stage {
+  display: flex;
+  gap: 40px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ── Device shell ─────────────────────────────────────────────── */
+.device {
+  position: relative;
+  width: 320px;
+  padding: 26px 24px 34px;
+  border-radius: 26px;
+  background: linear-gradient(165deg, #1a2338 0%, #0d1220 55%, #070a12 100%);
+  box-shadow:
+    0 0 0 1px #313a49,
+    0 26px 60px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  user-select: none;
+}
+
+.device::after {
+  /* PCB texture hint */
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 18px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 9px);
+  pointer-events: none;
+}
+
+.brand {
+  font-size: 10px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: #6f7a8c;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.screen-frame {
+  position: relative;
+  background: #05070a;
+  border-radius: 8px;
+  padding: 7px;
+  box-shadow: inset 0 0 0 1px #2a323f, inset 0 0 22px rgba(0,0,0,0.9);
+}
+
+.screen {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 240 / 320;
+  background: var(--screen-bg);
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--screen-fg);
+}
+
+/* Screen content is rendered on a canvas-like absolutely positioned layer */
+.screen-layer { position: absolute; inset: 0; }
+
+.statusbar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 20px;
+  background: #1b2029;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 7px;
+  font-size: 9px;
+  color: var(--screen-fg);
+  border-bottom: 1px solid #2c333f;
+}
+
+.statusbar .batt { display: flex; align-items: center; gap: 4px; }
+.batt-shell {
+  width: 20px; height: 9px; border: 1px solid #e8edf5; border-radius: 2px;
+  position: relative; padding: 1px;
+}
+.batt-shell::after {
+  content: ''; position: absolute; right: -3px; top: 2px;
+  width: 2px; height: 3px; background: #e8edf5; border-radius: 0 1px 1px 0;
+}
+.batt-fill { height: 100%; background: var(--green); border-radius: 1px; }
+.batt-fill.low { background: var(--red); }
+.batt-na { font-size: 8px; color: #98a2b3; }
+.batt-pct { font-size: 8px; color: var(--green); }
+.batt-pct.low { color: var(--red); }
+
+.statusbar .spacer { flex: 1; }
+
+/* Status bar metrics, matching utils.cpp:drawStatusBar(): BLE icon + count,
+ * Wi-Fi bars, temperature, SD. Sizes are the 240x320 panel's, scaled by the
+ * same factor as the rest of the screen. */
+.status-metrics { display: flex; align-items: center; gap: 5px; }
+.st-ble, .st-wifi, .st-sd { display: inline-flex; align-items: center; gap: 2px; }
+.st-icon { font-size: 9px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-icon { color: var(--cyan); opacity: 1; }
+.st-num { font-size: 8px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-num { color: var(--cyan); opacity: 1; }
+
+/* Four bars, heights 3/6/9/12px: the same step the firmware draws. */
+.st-wifi { align-items: flex-end; height: 12px; }
+.st-bar {
+  display: block; width: 3px; background: #ffffff; opacity: 0.3;
+  border-radius: 1px 1px 0 0;
+}
+.st-wifi.on .st-bar.lit { background: var(--green); opacity: 1; }
+.st-temp { font-size: 8px; color: var(--green); }
+
+.st-sd-shape {
+  display: block; width: 8px; height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 1px;
+}
+.st-sd.on .st-sd-shape { border-color: var(--green); background: rgba(55, 214, 122, 0.25); }
+
+.body {
+  position: absolute;
+  top: 20px; left: 0; right: 0; bottom: 0;
+  padding: 10px;
+}
+
+/* ── Boot ─────────────────────────────────────────────────────── */
+/* Positions mirror the 240 x 320 display in utils.cpp. */
+.boot-layer { position: absolute; inset: 0; background: #000; color: #fff; }
+.boot-skull { position: absolute; left: 29.167%; top: 31.25%; width: 41.667%; height: 37.5%; image-rendering: pixelated; }
+.boot-logo { position: absolute; left: 18.75%; top: 20.3125%; width: 62.5%; height: 46.875%; image-rendering: pixelated; }
+.boot-title, .boot-sub, .boot-ver { position: absolute; white-space: nowrap; line-height: 1; }
+.boot-title { top: 70.3125%; left: 28.57%; font-size: 14px; }
+.boot-sub { top: 76.5625%; left: 28.57%; font-size: 8px; }
+.boot-ver { top: 92.1875%; left: 40%; font-size: 8px; }
+.boot-update { display: grid; place-items: center; padding: 12px; box-sizing: border-box; }
+.boot-update-card { width: 100%; box-sizing: border-box; border: 1px solid #3975ee; border-left-width: 3px; padding: 14px 12px 12px; background: #080d18; color: #dce6ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.boot-update-kicker { color: #7eabff; font-size: 8px; letter-spacing: .08em; margin-bottom: 10px; }
+.boot-update-title { color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .06em; margin-bottom: 12px; }
+.boot-update-line { border-top: 1px solid #182746; padding: 8px 0 0; margin-top: 7px; font-size: 8px; line-height: 1.35; }
+.boot-update-foot { color: #8290a8; font-size: 7px; line-height: 1.4; margin-top: 12px; }
+
+/* ── Menu grid ────────────────────────────────────────────────── */
+.menu-grid {
+  position: absolute;
+  top: 30px; left: 8px; right: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px 4px;
+}
+
+.menu-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 5px 2px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--screen-fg);
+  font-size: 8px;
+  line-height: 1.1;
+  text-align: center;
+  transition: background 0.12s ease;
+}
+
+.menu-cell .glyph {
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  color: var(--accent);
+  font-size: 17px;
+  border: 1px solid #2c333f;
+  border-radius: 5px;
+  background: #12161d;
+}
+
+.menu-cell.selected { background: #1d232d; }
+.menu-cell.selected .glyph { border-color: var(--accent); box-shadow: 0 0 10px rgba(57,117,238,0.45); }
+
+/* ── List menus ───────────────────────────────────────────────── */
+.list-header {
+  position: absolute; top: 28px; left: 8px; right: 8px;
+  font-size: 9px; color: var(--screen-ui);
+  border-bottom: 1px solid #2c333f;
+  padding-bottom: 4px;
+}
+
+.list-rows { position: absolute; top: 46px; left: 6px; right: 6px; }
+
+.list-row {
+  display: flex; align-items: center; gap: 6px;
+  height: 20px; padding: 0 5px;
+  font-size: 9px; color: var(--screen-fg);
+  border-radius: 3px; cursor: pointer;
+}
+
+.list-row .idx { color: var(--screen-ui); width: 14px; font-size: 8px; }
+.list-row.selected { background: var(--accent); color: #ffffff; }
+.list-row.selected .idx { color: #4a3a1d; }
+
+.list-footer {
+  position: absolute; bottom: 6px; left: 0; right: 0;
+  display: flex; justify-content: space-between;
+  padding: 0 10px;
+  font-size: 8px; color: var(--screen-ui);
+}
+
+.page-dots { display: flex; gap: 4px; justify-content: center; position: absolute; bottom: 22px; left: 0; right: 0; }
+.page-dots span { width: 4px; height: 4px; border-radius: 50%; background: #39404d; }
+.page-dots span.on { background: var(--accent); }
+
+.feature-panels { position: absolute; top: 30px; left: 8px; right: 8px; bottom: 26px; overflow: hidden; }
+
+.feature-title { font-size: 10px; color: var(--accent); margin-bottom: 6px; }
+.feature-line { font-size: 8.5px; color: var(--screen-fg); line-height: 1.6; }
+.feature-line.dim { color: var(--screen-ui); }
+.feature-line.warn { color: #9db8ff; }
+.feature-back {
+  position: absolute; bottom: 2px; left: 8px;
+  font-size: 8px; color: var(--screen-ui); cursor: pointer;
+  border: 1px solid #2c333f; border-radius: 3px; padding: 2px 6px;
+}
+.tool-category { color: #88aaff; font: 700 6.5px ui-monospace, monospace; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0 4px; }
+.tool-status { color: #e7edfa; background: #101b32; border-left: 2px solid #3975ee; padding: 3px 5px; font: 700 7px ui-monospace, monospace; margin-bottom: 5px; }
+.tool-section-title { color: #7184a7; font: 700 6px ui-monospace, monospace; letter-spacing: .08em; margin: 5px 0 2px; }
+.tool-row { display: flex; justify-content: space-between; gap: 4px; border-bottom: 1px solid #1a2438; padding: 2px 1px; font: 6.5px ui-monospace, monospace; line-height: 1.25; }
+.tool-row-label { color: #b5bfd2; overflow: hidden; text-overflow: ellipsis; }
+.tool-row-value { color: #edf2fc; text-align: right; white-space: nowrap; }
+.tool-row.is-sample .tool-row-value { color: #89adff; }
+.tool-action { margin-top: 5px; padding: 4px 6px; border: 1px solid #3975ee; border-radius: 4px; background: #0b1428; color: #dce6ff; font: 700 6.5px ui-monospace, monospace; cursor: pointer; }
+.tool-action:hover, .tool-action:focus-visible { background: #142955; outline: 1px solid #80aaff; }
+.tool-action.is-disabled, .tool-ir-key:disabled { opacity: .48; cursor: not-allowed; }
+.tool-safety { color: #8190aa; font: 5.5px/1.35 ui-monospace, monospace; margin-top: 5px; }
+.tool-console { color: #9bb5e9; background: #060a12; border: 1px solid #1c2a44; padding: 4px; font: 6px/1.5 ui-monospace, monospace; white-space: pre-wrap; margin: 2px 0; }
+.tool-ir-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 4px 8px; }
+.tool-ir-key { min-height: 14px; border: 1px solid #263958; border-radius: 3px; background: #101b32; color: #bdccec; font: 6px ui-monospace, monospace; cursor: pointer; }
+.tool-ir-key.selected { border-color: #80aaff; background: #203b6e; color: #fff; }
+.tool-spectrum-row { display: flex; align-items: center; gap: 5px; margin: 5px 0; font: 6px ui-monospace, monospace; }
+.tool-spectrum-label { width: 25px; color: #b5bfd2; }
+.tool-spectrum-track { flex: 1; height: 7px; background: #101b32; border: 1px solid #263958; }
+.tool-spectrum-fill { display: block; height: 100%; background: #3975ee; }
+
+/* ── Controls ─────────────────────────────────────────────────── */
+.controls { width: 300px; }
+
+.controls h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); margin: 0 0 10px; }
+
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+
+button {
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+button:hover { border-color: #3a4557; background: #151b24; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-width: 210px;
+  margin-bottom: 18px;
+}
+
+.keypad button { aspect-ratio: 1.6; font-size: 14px; display: grid; place-items: center; }
+.keypad .blank { visibility: hidden; }
+
+.hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.hint kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: #12161d;
+}
+
+.toggle-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 18px; }
+.toggle-row input { accent-color: var(--accent); }
+
+@media (max-width: 720px) {
+  .stage { gap: 28px; }
+  .controls { width: 320px; }
+}
+
+/* ── live Karma dashboard ────────────────────────────────────────────
+ * Matches wifi.cpp:updateHeader(): three stat cards side by side, a status
+ * line, the "Top:" line with signal bars, and a scrolling activity log.
+ * Kept inside the 240x320 screen, so sizes are the panel's, not the page's. */
+.feature-panels.karma { display: flex; flex-direction: column; gap: 3px; }
+
+.karma-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: var(--muted);
+}
+.karma-live:not(:empty) { font-weight: 700; }
+.feature-panels.karma .karma-live { color: #7f8ea8; }
+.feature-panels.karma .karma-live::after { content: ''; }
+
+.karma-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.karma-card {
+  border: 1px solid var(--line); border-radius: 3px;
+  background: rgba(57, 117, 238, 0.06);
+  padding: 2px 0 1px; text-align: center;
+}
+.karma-value { font-size: 13px; font-weight: 700; color: #5a6478; line-height: 1.05; }
+.karma-value.on { color: #ffffff; }
+.karma-value.accent { color: var(--accent); }
+.karma-value.ok { color: var(--green); }
+.karma-label { font-size: 6px; letter-spacing: 0.08em; color: var(--muted); }
+
+.karma-line { font-size: 8px; line-height: 1.35; }
+.tone-dim { color: #6b7688; }
+.tone-text { color: var(--screen-fg); }
+.tone-ok { color: var(--green); }
+.tone-warn { color: #ffb020; }
+.tone-accent { color: var(--accent); }
+
+.karma-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
+.karma-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.karma-bars i { display: block; width: 3px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.karma-bars i.lit { background: var(--accent); opacity: 1; }
+
+.karma-log-title { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); margin-top: 2px; }
+.karma-log {
+  flex: 1; min-height: 0; overflow: hidden;
+  border-top: 1px solid var(--line); padding-top: 2px;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.karma-log-line { font-size: 7px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.karma-controls { display: flex; gap: 4px; margin-top: 2px; }
+.karma-btn {
+  flex: 1; font: inherit; font-size: 8px; padding: 3px 0; cursor: pointer;
+  background: var(--accent); color: #fff; border: 1px solid var(--accent);
+  border-radius: 3px;
+}
+.karma-btn.stop { background: #8a2330; border-color: #b23040; }
+.karma-btn.ghost { background: transparent; color: var(--screen-fg); border-color: var(--line); }
+.karma-btn:hover { filter: brightness(1.15); }
+.karma-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+/* ── Fox Hunt ───────────────────────────────────────────────────────
+ * Matches FoxHuntScreen.cpp: target, a large signal readout with bars, the
+ * trend arrow, and a channel/hits/best footer. The trend is the only
+ * directional information the device can offer (one antenna, no bearing),
+ * so it is the largest element after the number itself. */
+.feature-panels.foxhunt { display: flex; flex-direction: column; gap: 4px; }
+
+.fox-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: #7f8ea8;
+}
+.feature-panels.foxhunt .fox-live { color: #7f8ea8; }
+
+.fox-block { display: flex; flex-direction: column; gap: 1px; }
+.fox-label { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); }
+.fox-mac { font-size: 9px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
+
+.fox-readout { display: flex; align-items: flex-end; gap: 4px; margin-top: 1px; }
+.fox-dbm { font-size: 26px; font-weight: 700; line-height: 1; color: var(--screen-fg); }
+.fox-dbm.close { color: var(--accent); }
+.fox-unit { font-size: 7px; color: var(--muted); padding-bottom: 3px; }
+
+.fox-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; margin-left: auto; padding-bottom: 2px; }
+.fox-bars i { display: block; width: 4px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.fox-bars i.lit { background: var(--accent); opacity: 1; }
+
+.fox-trend {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.fox-trend.trend-warmer { color: var(--accent); }
+.fox-trend.trend-colder { color: #ffb020; }
+.fox-trend.trend-same { color: var(--screen-fg); }
+
+.fox-footer { display: flex; gap: 6px; font-size: 7px; color: var(--muted); }
+.fox-stat { white-space: nowrap; }
+
+.fox-close-note {
+  align-self: flex-start; font-size: 8px; font-weight: 700; letter-spacing: 0.1em;
+  color: var(--accent); border: 1px solid var(--accent); border-radius: 2px;
+  padding: 1px 5px;
+}
+
+.fox-note { margin-top: auto; padding-top: 3px; border-top: 1px solid var(--line); }
+.fox-note-line { font-size: 6px; line-height: 1.4; color: var(--muted); }
+.fox-note-line.dim { color: #5a6478; }
+
+/* Optional DedSec-inspired mock skin. It changes only browser presentation;
+ * it does not alter firmware code or radio behavior. */
+body.dedsec-theme {
+  --bg: #080809;
+  --panel: #111113;
+  --line: #6d2228;
+  --text: #f1efed;
+  --muted: #a9a1a0;
+  --accent: #ef303b;
+  --screen-bg: #050506;
+  --screen-fg: #f1efed;
+  --screen-ui: #74232a;
+  --green: #ff3944;
+  --red: #ff3944;
+  --cyan: #eee9e4;
+  background:
+    radial-gradient(ellipse at 50% 12%, rgba(212, 29, 42, .15), transparent 48%),
+    linear-gradient(145deg, #0b0a0b, #050506 70%);
+}
+body.dedsec-theme header h1 {
+  letter-spacing: .16em;
+  font-size: clamp(18px, 3vw, 24px);
+  text-transform: uppercase;
+  text-shadow: 2px 0 rgba(239,48,59,.35), -2px 0 rgba(255,255,255,.12);
+}
+body.dedsec-theme .warn {
+  color: #f0dadd;
+  background: #160d0f;
+  border-color: #6d2228;
+}
+body.dedsec-theme .device {
+  background: linear-gradient(155deg, #292326 0%, #121012 46%, #080809 100%);
+  box-shadow: 0 0 0 1px #554044, 0 26px 60px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.06);
+}
+body.dedsec-theme .brand {
+  color: #f0444d;
+  letter-spacing: .4em;
+}
+body.dedsec-theme .screen-frame {
+  box-shadow: inset 0 0 0 1px #57262a, inset 0 0 22px rgba(0,0,0,.95), 0 0 22px rgba(212,29,42,.12);
+}
+body.dedsec-theme .screen::after {
+  content: '';
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+  pointer-events: none;
+  opacity: .12;
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, rgba(255,255,255,.22) 4px, transparent 5px);
+}
+body.dedsec-theme .statusbar { background: #211416; border-bottom-color: #61272c; }
+body.dedsec-theme .menu-cell.selected { background: #311317; }
+body.dedsec-theme .menu-cell.selected .glyph {
+  border-color: var(--accent);
+  box-shadow: 0 0 12px rgba(239,48,59,.42);
+}
+body.dedsec-theme .menu-cell .glyph { background: #171113; border-color: #492328; }
+body.dedsec-theme .reboot-button,
+.theme-button {
+  border: 1px solid #a72e38;
+  border-radius: 3px;
+  background: #241114;
+  color: #fff;
+  padding: 10px 16px;
+  font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .04em;
+  cursor: pointer;
+  margin: 6px;
+}
+body.dedsec-theme .reboot-button:hover,
+.theme-button:hover { background: #45161d; outline: 1px solid #ef303b; }
+body.dedsec-theme .controls button:not(.reboot-button):not(.theme-button) {
+  border-color: #512329;
+  background: #171113;
+  color: #f1efed;
+}
+body.dedsec-theme .controls button:hover { border-color: #ef303b; }
+
+/* Extra HUD finish for the optional mock-only theme. */
+body.dedsec-theme .device::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 30px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0444d;
+  box-shadow: 0 0 7px #ef303b, 0 0 16px rgba(239,48,59,.55);
+}
+body.dedsec-theme .sim-badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 2px 4px;
+  color: #ffd9dc;
+  background: #351218;
+  border: 1px solid #87313b;
+  border-radius: 2px;
+  font-size: 7px;
+  letter-spacing: .16em;
+  vertical-align: 1px;
+}
+body.dedsec-theme .screen {
+  background-image: radial-gradient(ellipse at center, rgba(114,20,28,.10), transparent 72%);
+  box-shadow: inset 0 0 24px rgba(239,48,59,.045);
+}
+body.dedsec-theme .screen::before {
+  content: '';
+  position: absolute;
+  z-index: 19;
+  inset: 5px;
+  pointer-events: none;
+  opacity: .54;
+  background:
+    linear-gradient(var(--accent),var(--accent)) left top / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left top / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right top / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right top / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left bottom / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left bottom / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right bottom / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right bottom / 1px 12px no-repeat;
+}
+body.dedsec-theme .menu-cell.selected .glyph {
+  animation: dedsec-lock 1.7s ease-in-out infinite;
+}
+body.dedsec-theme .feature-title {
+  text-shadow: 1px 0 rgba(239,48,59,.6), -1px 0 rgba(255,255,255,.2);
+}
+body.dedsec-theme .karma-live:not(:empty),
+body.dedsec-theme .fox-live:not(:empty) {
+  color: #ffd9dc;
+  border-color: #a72e38;
+  background: rgba(116,35,42,.18);
+}
+body.dedsec-theme .controls h2 {
+  color: #f0444d;
+  text-transform: uppercase;
+  letter-spacing: .18em;
+}
+body.dedsec-theme .hint { border-left-color: #a72e38; }
+@keyframes dedsec-lock {
+  0%, 100% { box-shadow: 0 0 5px rgba(239,48,59,.24); }
+  50% { box-shadow: 0 0 13px rgba(239,48,59,.58); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.dedsec-theme .menu-cell.selected .glyph { animation: none; }
+}
+
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32-DIV device preview</h1>
+  <button id="btn-reboot" class="reboot-button" type="button">↻ Reboot simulation</button>
+  <div class="boot-stepper" aria-label="Boot preview controls">
+    <button id="btn-boot-mode" type="button" aria-pressed="false">Manual boot steps</button>
+    <button id="btn-boot-prev" type="button" aria-label="Previous boot step" disabled>◀ Prev</button>
+    <span id="boot-step-label" role="status">Automatic boot</span>
+    <button id="btn-boot-next" type="button" aria-label="Next boot step" disabled>Next ▶</button>
+  </div>
+  <p class="sub">Self-contained copy of the browser-only preview. Open this
+    file directly from disk &mdash; no server, no network.</p>
+  <p class="warn"><strong>Not an emulator.</strong> Does not run ESP32 code,
+    use hardware, or transmit radio signals. Menu screens, enclosure, colours
+    and timing may differ from a real device. No firmware has been validated
+    on hardware.</p>
+</header>
+
+<main class="stage">
+  <div class="device">
+    <div class="brand">ESP32-DIV &middot; preview</div>
+    <div class="screen-frame">
+      <div class="screen" id="screen" role="img"
+           aria-label="Simulated ESP32-DIV screen">
+        <div class="screen-layer" id="screen-layer"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="controls" aria-label="Preview controls">
+    <h2>Controls</h2>
+    <div class="btn-row">
+      <button id="btn-menu" type="button">Main menu</button>
+      <button id="btn-back" type="button">Back</button>
+      <button id="btn-next" type="button">Next page</button>
+    </div>
+    <div class="keypad" aria-label="Navigation pad">
+      <span class="blank"></span>
+      <button id="key-up" type="button" aria-label="Up">&#9650;</button>
+      <span class="blank"></span>
+      <span class="blank"></span>
+      <button id="key-select" type="button" aria-label="Select">OK</button>
+      <span class="blank"></span>
+      <span class="blank"></span>
+      <button id="key-down" type="button" aria-label="Down">&#9660;</button>
+      <span class="blank"></span>
+    </div>
+    <label class="toggle-row">
+      <input type="checkbox" id="chk-status" checked>
+      Show status bar
+    </label>
+    <p class="hint">Keyboard: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> move,
+      <kbd>Enter</kbd> select, <kbd>Esc</kbd> back, <kbd>Tab</kbd> next page.</p>
+  </section>
+</main>
+
+<div id="live-region" aria-live="polite"
+     style="position:absolute;left:-9999px;top:-9999px;"></div>
+
+<script>
+/* menu-data.js — menu structure extracted from ESP32-DIV/ESP32-DIV.ino.
+ *
+ * Kept in sync by hand with the firmware arrays:
+ *   menu_items            (NUM_MENU_ITEMS = 8)
+ *   wifi_page0_items / wifi_page1_items
+ *   bluetooth_page0_items / bluetooth_page1_items
+ *   nrf_submenu_items, subghz_submenu_items, tools_submenu_items
+ *   other_submenu_items, rfid_submenu_items, gps_submenu_items,
+ *   ir_submenu_items, about_submenu_items
+ *
+ * This is display data for the browser preview only. It does not run
+ * firmware code and does not claim any feature works on hardware.
+ */
+
+const MAIN_MENU = [
+  { label: 'WiFi', icon: 'wifi' },
+  { label: '2.4GHz', icon: 'jammer' },
+  { label: 'More', icon: 'dialog' },
+  { label: 'Settings', icon: 'setting' },
+  { label: 'Bluetooth', icon: 'spoofer' },
+  { label: 'SubGHz', icon: 'analyzer' },
+  { label: 'Tools', icon: 'stat' },
+  { label: 'About', icon: 'question' },
+];
+
+/* WiFi submenu is paged: 8 items, 7 items, then 2 items. */
+const WIFI_PAGES = [
+  [
+    'Packet Monitor',
+    'Beacon Spammer',
+    'WiFi Deauther',
+    'Probe Request Flood',
+    'Deauth Detector',
+    'WiFi Scanner',
+    'Captive Portal',
+    'Hidden SSID Revealer',
+  ],
+  ['WPS Scanner', 'ARP Scanner', 'Karma Attack', 'Fox Hunt', 'Channel Analyzer', 'Evil Twin Detect', 'Rogue AP Scanner'],
+  ['Station Tracker', 'Hash Export', 'Ghost Detector'],
+];
+
+const BLUETOOTH_PAGES = [
+  [
+    'BLE Jammer',
+    'BLE Spoofer',
+    'Sour Apple',
+    'AirTag Spoofer',
+    'AirTag Sniffer',
+    'Sniffer',
+    'BLE Scanner',
+    'BLE Rubber Ducky',
+  ],
+  ['Skimmer Detect', 'Beacon Cloner', 'Flipper Detect', 'Flipper Spam'],
+  ['GATT Explorer', 'BLE Fuzzer', 'Tracker Detector', 'Camera Finder', 'Flock Detect', 'Pwnagotchi Detect'],
+];
+
+/* These submenu pages mirror the paged firmware sections. */
+const PAGED_SUBMENUS = {
+  '2.4GHz': [
+    ['Scanner', 'Proto Kill', 'ESB Sniffer', 'ESB Replay', 'MouseJack Scan', 'MouseJack Inject'],
+    ['2.4GHz Analyzer', 'Multi-Channel 24', 'Drone Detector', 'WiFi Cam Detect'],
+  ],
+  SubGHz: [
+    ['Replay Attack', 'SubGHz Jammer', 'De Bruijn / Brute', 'Jamming Detector', 'Saved Profile', 'Tesla Charge Port'],
+    ['Freq Scanner', 'Multi-Freq Scanner', 'FZ Analyzer', 'RAW Recorder', 'Bug Sweeper', 'ProtoView', 'Doorbell Brute', 'Garage Protocols'],
+    ['TPMS', 'Weather', 'Smart Meter', 'Sensors', 'Relay Det'],
+  ],
+};
+
+const SUBMENUS = {
+  '2.4GHz': PAGED_SUBMENUS['2.4GHz'].flat(),
+  More: ['IR Remote', 'RFID/NFC', 'GPS', 'Main Menu'],
+  SubGHz: PAGED_SUBMENUS.SubGHz.flat(),
+  Tools: [
+    'Serial Monitor',
+    'Update Firmware',
+    'Touch Calibrate',
+    'SD File Manager',
+    'Device Info',
+    'Button Checker',
+    'WiFi Setup',
+    'TCP Port Scan',
+    'Back to Main Menu',
+  ],
+  'RFID/NFC': [
+    'Card Reader',
+    'Card Clone',
+    'Erase',
+    'Dump',
+    'Decode Access',
+    'Jam Reader',
+    'Tag Disrupt',
+    'Disrupt Emulate',
+    'Back to Main Menu',
+  ],
+  GPS: ['Wardriver', 'Satellite Scanner', 'Back to Main Menu'],
+  'IR Remote': ['Record', 'Saved Profile', 'Universal Controller', 'Flipper Raw Import',
+    'Macro Sequencer', 'TV-B-Gone', 'IR Brute Force', 'HVAC Controller', 'Back to Main Menu'],
+  About: ['Back to Main Menu'],
+  Settings: ['Brightness', 'Theme', 'Accent', 'Touch Calibrate', 'Back to Main Menu'],
+};
+
+/* Status-bar counters are simulated: the preview has no radio. */
+/* What drawStatusBar() reads. The preview scans nothing and has no SD card,
+ * so the counts stay 0 and sdMounted stays false; battery is null because the
+ * default V2 profile configures no battery ADC pin, which is the same reason
+ * the real device prints "N/A". tempC is a placeholder -- the device reads
+ * its internal sensor, which the preview cannot do. */
+const PREVIEW_STATUS = {
+  battery: null,
+  wifiDevices: 0,
+  bleDevices: 0,
+  tempC: 41,
+  sdMounted: false,
+};
+
+window.SPECTRA_PREVIEW_DATA = {
+  MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, PAGED_SUBMENUS, SUBMENUS, PREVIEW_STATUS,
+};
+
+// Generated by web/generate-boot-art.py from ESP32-DIV/icon.h and shared.h.
+window.SPECTRA_BOOT_ART = {"version":"v1.7.2","logo":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNTAgMTUwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiNmZmZmZmYiIGQ9Ik01OCAxNWgzMHYxaC0zMHpNNTMgMTZoN3YxaC03ek04NSAxNmg4djFoLTh6TTUwIDE3aDR2MWgtNHpNOTAgMTdoN3YxaC03ek00OSAxOGgxdjFoLTF6TTk0IDE4aDZ2MWgtNnpNOTcgMTloNXYxaC01ek0xMDAgMjBoNXYxaC01ek02NSAyMWgxNnYxaC0xNnpNMTAyIDIxaDV2MWgtNXpNNTkgMjJoMjh2MWgtMjh6TTEwNCAyMmg1djFoLTV6TTU1IDIzaDM2djFoLTM2ek0xMDYgMjNoNHYxaC00ek01MyAyNGgxMHYxaC0xMHpNODMgMjRoMTF2MWgtMTF6TTEwNiAyNGg0djFoLTR6TTUwIDI1aDl2MWgtOXpNODggMjVoOXYxaC05ek0xMDUgMjVoNHYxaC00ek00OCAyNmg4djFoLTh6TTkxIDI2aDh2MWgtOHpNMTAzIDI2aDV2MWgtNXpNNDYgMjdoN3YxaC03ek05NCAyN2g2djFoLTZ6TTEwMiAyN2g1djFoLTV6TTQ0IDI4aDd2MWgtN3pNOTYgMjhoMTB2MWgtMTB6TTQyIDI5aDZ2MWgtNnpNOTggMjloNnYxaC02ek00MCAzMGg2djFoLTZ6TTY3IDMwaDR2MWgtNHpNNzcgMzBoOHYxaC04ek0xMDAgMzBoM3YxaC0zek0xNCAzMWgydjFoLTJ6TTQxIDMxaDV2MWgtNXpNNjIgMzFoOXYxaC05ek03NyAzMWgxMnYxaC0xMnpNMTMyIDMxaDV2MWgtNXpNMTAgMzJoMTF2MWgtMTF6TTQyIDMyaDV2MWgtNXpNNTkgMzJoMTJ2MWgtMTJ6TTc3IDMyaDE1djFoLTE1ek0xMjggMzJoMTJ2MWgtMTJ6TTggMzNoMTV2MWgtMTV6TTQzIDMzaDV2MWgtNXpNNTcgMzNoMTR2MWgtMTR6TTc3IDMzaDE3djFoLTE3ek0xMjYgMzNoMTZ2MWgtMTZ6TTYgMzRoMTl2MWgtMTl6TTQ0IDM0aDR2MWgtNHpNNTQgMzRoMTd2MWgtMTd6TTc3IDM0aDIwdjFoLTIwek0xMjUgMzRoMTh2MWgtMTh6TTYgMzVoMjB2MWgtMjB6TTQ1IDM1aDF2MWgtMXpNNTMgMzVoMTh2MWgtMTh6TTc3IDM1aDIxdjFoLTIxek0xMjMgMzVoMjB2MWgtMjB6TTggMzZoMTl2MWgtMTl6TTUxIDM2aDIwdjFoLTIwek03NyAzNmgyM3YxaC0yM3pNMTIzIDM2aDE4djFoLTE4ek0xMCAzN2gxOHYxaC0xOHpNNDkgMzdoMjJ2MWgtMjJ6TTc3IDM3aDI1djFoLTI1ek0xMjIgMzdoMTZ2MWgtMTZ6TTEyIDM4aDE3djFoLTE3ek00OCAzOGgyM3YxaC0yM3pNNzcgMzhoMjZ2MWgtMjZ6TTEyMSAzOGgxNXYxaC0xNXpNMTQgMzloMTV2MWgtMTV6TTQ3IDM5aDI0djFoLTI0ek03NyAzOWgyN3YxaC0yN3pNMTIxIDM5aDEzdjFoLTEzek0xNiA0MGgxM3YxaC0xM3pNNDUgNDBoMjZ2MWgtMjZ6TTc3IDQwaDI5djFoLTI5ek0xMjAgNDBoMTJ2MWgtMTJ6TTE4IDQxaDEydjFoLTEyek00NCA0MWgyN3YxaC0yN3pNNzcgNDFoMzB2MWgtMzB6TTEyMCA0MWgxMXYxaC0xMXpNMTggNDJoMTJ2MWgtMTJ6TTQzIDQyaDI4djFoLTI4ek03NyA0MmgzMXYxaC0zMXpNMTIwIDQyaDExdjFoLTExek0xOCA0M2gxM3YxaC0xM3pNNDIgNDNoMjl2MWgtMjl6TTc3IDQzaDMydjFoLTMyek0xMTggNDNoMTN2MWgtMTN6TTE4IDQ0aDE1djFoLTE1ek00MSA0NGgzMHYxaC0zMHpNNzcgNDRoMzN2MWgtMzN6TTExNiA0NGgxNXYxaC0xNXpNMCA0NWgydjFoLTJ6TTE4IDQ1aDE3djFoLTE3ek00MCA0NWgzMXYxaC0zMXpNNzcgNDVoMzR2MWgtMzR6TTExNCA0NWgxN3YxaC0xN3pNMTQ3IDQ1aDN2MWgtM3pNMCA0Nmg0djFoLTR6TTE5IDQ2aDE4djFoLTE4ek00MCA0NmgzMXYxaC0zMXpNNzcgNDZoMzR2MWgtMzR6TTExNCA0NmgxN3YxaC0xN3pNMTQ1IDQ2aDV2MWgtNXpNMCA0N2g1djFoLTV6TTE5IDQ3aDE4djFoLTE4ek0zOSA0N2gzMnYxaC0zMnpNNzcgNDdoMzV2MWgtMzV6TTExNSA0N2gxNnYxaC0xNnpNMTQzIDQ3aDd2MWgtN3pNMCA0OGg3djFoLTd6TTE4IDQ4aDE4djFoLTE4ek0zOCA0OGgzM3YxaC0zM3pNNzcgNDhoMzZ2MWgtMzZ6TTExNSA0OGgxOHYxaC0xOHpNMTQxIDQ4aDh2MWgtOHpNMSA0OWg4djFoLTh6TTE3IDQ5aDE4djFoLTE4ek0zNyA0OWgzNHYxaC0zNHpNNzcgNDloMzd2MWgtMzd6TTExNiA0OWgxOXYxaC0xOXpNMTM5IDQ5aDEwdjFoLTEwek0xIDUwaDEwdjFoLTEwek0xNSA1MGgyMHYxaC0yMHpNMzcgNTBoMzR2MWgtMzR6TTc3IDUwaDM3djFoLTM3ek0xMTYgNTBoMjB2MWgtMjB6TTEzNyA1MGgxMnYxaC0xMnpNMSA1MWgzM3YxaC0zM3pNMzYgNTFoMzV2MWgtMzV6TTc3IDUxaDM4djFoLTM4ek0xMTcgNTFoMzF2MWgtMzF6TTIgNTJoMzJ2MWgtMzJ6TTM2IDUyaDM1djFoLTM1ek03NyA1MmgzOHYxaC0zOHpNMTE4IDUyaDMwdjFoLTMwek0yIDUzaDMxdjFoLTMxek0zNSA1M2gzNnYxaC0zNnpNNzcgNTNoMzl2MWgtMzl6TTExOCA1M2gyOXYxaC0yOXpNMyA1NGgzMHYxaC0zMHpNMzUgNTRoMzZ2MWgtMzZ6TTc3IDU0aDM5djFoLTM5ek0xMTkgNTRoMjh2MWgtMjh6TTQgNTVoMjh2MWgtMjh6TTM0IDU1aDM3djFoLTM3ek03NyA1NWg0MHYxaC00MHpNMTE5IDU1aDI3djFoLTI3ek01IDU2aDI3djFoLTI3ek0zNCA1NmgzN3YxaC0zN3pNNzcgNTZoNDB2MWgtNDB6TTExOSA1NmgyNnYxaC0yNnpNNiA1N2gyNXYxaC0yNXpNMzMgNTdoMzh2MWgtMzh6TTc3IDU3aDQxdjFoLTQxek0xMjAgNTdoMjR2MWgtMjR6TTcgNThoMjR2MWgtMjR6TTMzIDU4aDM4djFoLTM4ek03NyA1OGg0MXYxaC00MXpNMTIwIDU4aDIydjFoLTIyek05IDU5aDIydjFoLTIyek0zMyA1OWgzOHYxaC0zOHpNNzcgNTloNDF2MWgtNDF6TTEyMCA1OWgyMHYxaC0yMHpNMTIgNjBoNnYxaC02ek0yMyA2MGg4djFoLTh6TTMyIDYwaDM5djFoLTM5ek03NyA2MGg0MnYxaC00MnpNMTIxIDYwaDV2MWgtNXpNMTMzIDYwaDN2MWgtM3pNMjUgNjFoNXYxaC01ek0zMiA2MWgzOXYxaC0zOXpNNzcgNjFoNDJ2MWgtNDJ6TTEyMSA2MWgzdjFoLTN6TTI3IDYyaDN2MWgtM3pNMzIgNjJoMzl2MWgtMzl6TTc3IDYyaDQydjFoLTQyek0xMjEgNjJoMXYxaC0xek0yOSA2M2gxdjFoLTF6TTMyIDYzaDM5djFoLTM5ek03NyA2M2g0MnYxaC00MnpNMzIgNjRoMzl2MWgtMzl6TTc3IDY0aDQzdjFoLTQzek0zMSA2NWg0MHYxaC00MHpNNzcgNjVoNDN2MWgtNDN6TTMxIDY2aDQwdjFoLTQwek03NyA2Nmg0M3YxaC00M3pNMzEgNjdoNDB2MWgtNDB6TTc3IDY3aDQzdjFoLTQzek0zMSA2OGg0MHYxaC00MHpNNzcgNjhoNDN2MWgtNDN6TTMxIDY5aDQwdjFoLTQwek03NyA2OWg0M3YxaC00M3pNMzEgNzBoNDB2MWgtNDB6TTc3IDcwaDQzdjFoLTQzek0zMSA3MWg0MHYxaC00MHpNNzcgNzFoMTB2MWgtMTB6TTk0IDcxaDI2djFoLTI2ek0zMSA3Mmg0MHYxaC00MHpNNzcgNzJoN3YxaC03ek0xMDEgNzJoMTl2MWgtMTl6TTMxIDczaDQwdjFoLTQwek03NyA3M2g2djFoLTZ6TTEwNiA3M2gxM3YxaC0xM3pNMzEgNzRoNDB2MWgtNDB6TTc3IDc0aDV2MWgtNXpNMTA4IDc0aDExdjFoLTExek0zMSA3NWg0MHYxaC00MHpNNzcgNzVoNXYxaC01ek0xMTAgNzVoOXYxaC05ek0zMiA3NmgzOXYxaC0zOXpNNzcgNzZoNHYxaC00ek0xMTEgNzZoOHYxaC04ek0zMiA3N2gzOXYxaC0zOXpNNzcgNzdoNHYxaC00ek0xMTIgNzdoN3YxaC03ek0zMiA3OGgzOXYxaC0zOXpNNzcgNzhoNHYxaC00ek0xMTIgNzhoN3YxaC03ek0zMiA3OWgzOXYxaC0zOXpNNzcgNzloNHYxaC00ek0xMTIgNzloN3YxaC03ek0zMiA4MGgzOXYxaC0zOXpNNzcgODBoNHYxaC00ek0xMTMgODBoNnYxaC02ek0zMiA4MWgzOXYxaC0zOXpNNzcgODFoNHYxaC00ek0xMTMgODFoNnYxaC02ek0zMiA4MmgzOXYxaC0zOXpNNzcgODJoNXYxaC01ek0xMTMgODJoNnYxaC02ek0zMiA4M2gzOXYxaC0zOXpNNzcgODNoNXYxaC01ek0xMTMgODNoNnYxaC02ek0zMiA4NGgzOXYxaC0zOXpNNzcgODRoNXYxaC01ek0xMTIgODRoN3YxaC03ek0zMiA4NWgzOXYxaC0zOXpNNzcgODVoNnYxaC02ek0xMTIgODVoN3YxaC03ek0yOSA4NmgydjFoLTJ6TTMyIDg2aDM5djFoLTM5ek03NyA4Nmg2djFoLTZ6TTExMiA4Nmg3djFoLTd6TTEyMCA4NmgzdjFoLTN6TTI3IDg3aDR2MWgtNHpNMzMgODdoMzh2MWgtMzh6TTc3IDg3aDd2MWgtN3pNMTExIDg3aDd2MWgtN3pNMTIwIDg3aDR2MWgtNHpNMjUgODhoNnYxaC02ek0zMyA4OGgxN3YxaC0xN3pNNTcgODhoMTR2MWgtMTR6TTc3IDg4aDh2MWgtOHpNMTExIDg4aDd2MWgtN3pNMTIwIDg4aDZ2MWgtNnpNMTYgODloMnYxaC0yek0yMyA4OWg4djFoLTh6TTMzIDg5aDE1djFoLTE1ek01OCA4OWgxM3YxaC0xM3pNNzcgODloOHYxaC04ek0xMTAgODloOHYxaC04ek0xMjAgODloOHYxaC04ek0xMzMgODloNHYxaC00ek0xMiA5MGgxOXYxaC0xOXpNMzMgOTBoMTR2MWgtMTR6TTUyIDkwaDN2MWgtM3pNNTkgOTBoMTJ2MWgtMTJ6TTc3IDkwaDl2MWgtOXpNMTEwIDkwaDh2MWgtOHpNMTIwIDkwaDIwdjFoLTIwek0xMCA5MWgyMXYxaC0yMXpNMzMgOTFoMTN2MWgtMTN6TTUxIDkxaDV2MWgtNXpNNjAgOTFoMTF2MWgtMTF6TTc3IDkxaDEwdjFoLTEwek0xMDkgOTFoOXYxaC05ek0xMjAgOTFoMjN2MWgtMjN6TTggOTJoMjN2MWgtMjN6TTMzIDkyaDEzdjFoLTEzek00OSA5Mmg5djFoLTl6TTYxIDkyaDEwdjFoLTEwek03NyA5MmgxMXYxaC0xMXpNMTA5IDkyaDh2MWgtOHpNMTE5IDkyaDI1djFoLTI1ek03IDkzaDI1djFoLTI1ek0zNCA5M2gxMnYxaC0xMnpNNDkgOTNoMTB2MWgtMTB6TTYxIDkzaDEwdjFoLTEwek03NyA5M2gxMnYxaC0xMnpNMTA4IDkzaDl2MWgtOXpNMTE5IDkzaDI2djFoLTI2ek02IDk0aDI2djFoLTI2ek0zNCA5NGgxMXYxaC0xMXpNNDggOTRoMTJ2MWgtMTJ6TTYyIDk0aDl2MWgtOXpNNzcgOTRoMTN2MWgtMTN6TTEwNyA5NGgxMHYxaC0xMHpNMTE5IDk0aDI3djFoLTI3ek01IDk1aDI3djFoLTI3ek0zNCA5NWgxMXYxaC0xMXpNNDggOTVoMTJ2MWgtMTJ6TTYzIDk1aDh2MWgtOHpNNzcgOTVoMTR2MWgtMTR6TTEwNiA5NWgxMHYxaC0xMHpNMTE4IDk1aDI5djFoLTI5ek00IDk2aDI5djFoLTI5ek0zNSA5NmgxMXYxaC0xMXpNNDggOTZoMTN2MWgtMTN6TTY0IDk2aDd2MWgtN3pNNzcgOTZoMTZ2MWgtMTZ6TTEwNCA5NmgxMnYxaC0xMnpNMTE4IDk2aDMwdjFoLTMwek00IDk3aDI5djFoLTI5ek0zNSA5N2gxMXYxaC0xMXpNNDggOTdoMTR2MWgtMTR6TTY1IDk3aDZ2MWgtNnpNNzcgOTdoMTd2MWgtMTd6TTEwMiA5N2gxNHYxaC0xNHpNMTE4IDk3aDMwdjFoLTMwek0zIDk4aDMxdjFoLTMxek0zNiA5OGgxMHYxaC0xMHpNNDkgOThoMTR2MWgtMTR6TTY2IDk4aDV2MWgtNXpNNzcgOThoMjB2MWgtMjB6TTk4IDk4aDE3djFoLTE3ek0xMTcgOThoMzJ2MWgtMzJ6TTMgOTloMzF2MWgtMzF6TTM2IDk5aDEwdjFoLTEwek00OSA5OWgxNXYxaC0xNXpNNjcgOTloNHYxaC00ek03NyA5OWgzOHYxaC0zOHpNMTE3IDk5aDE4djFoLTE4ek0xMzggOTloMTF2MWgtMTF6TTIgMTAwaDExdjFoLTExek0xNiAxMDBoMTl2MWgtMTl6TTM3IDEwMGgxMHYxaC0xMHpNNTAgMTAwaDE1djFoLTE1ek02NyAxMDBoNHYxaC00ek03NyAxMDBoN3YxaC03ek04OCAxMDBoMjZ2MWgtMjZ6TTExNiAxMDBoMTh2MWgtMTh6TTE0MCAxMDBoOXYxaC05ek0yIDEwMWg5djFoLTl6TTE4IDEwMWgxN3YxaC0xN3pNMzggMTAxaDl2MWgtOXpNNTEgMTAxaDE0djFoLTE0ek02OCAxMDFoM3YxaC0zek03NyAxMDFoNXYxaC01ek05MCAxMDFoMjR2MWgtMjR6TTExNiAxMDFoMTZ2MWgtMTZ6TTE0MSAxMDFoOHYxaC04ek0yIDEwMmg3djFoLTd6TTIwIDEwMmgxNnYxaC0xNnpNMzggMTAyaDEwdjFoLTEwek01MSAxMDJoMTV2MWgtMTV6TTY5IDEwMmgydjFoLTJ6TTc3IDEwMmg0djFoLTR6TTg2IDEwMmgxdjFoLTF6TTkxIDEwMmgyMnYxaC0yMnpNMTE1IDEwMmgxNnYxaC0xNnpNMTQzIDEwMmg3djFoLTd6TTIgMTAzaDZ2MWgtNnpNMjEgMTAzaDE2djFoLTE2ek0zOSAxMDNoMTB2MWgtMTB6TTUyIDEwM2gxNXYxaC0xNXpNNzAgMTAzaDF2MWgtMXpNNzcgMTAzaDN2MWgtM3pNODQgMTAzaDR2MWgtNHpNOTIgMTAzaDE5djFoLTE5ek0xMTUgMTAzaDE2djFoLTE2ek0xNDUgMTAzaDV2MWgtNXpNMiAxMDRoNHYxaC00ek0yMSAxMDRoMTR2MWgtMTR6TTQxIDEwNGg4djFoLTh6TTUzIDEwNGgxNXYxaC0xNXpNNzcgMTA0aDJ2MWgtMnpNODIgMTA0aDh2MWgtOHpNOTMgMTA0aDE3djFoLTE3ek0xMTYgMTA0aDE1djFoLTE1ek0xNDcgMTA0aDN2MWgtM3pNMiAxMDVoMnYxaC0yek0yMSAxMDVoMTJ2MWgtMTJ6TTQzIDEwNWg3djFoLTd6TTU0IDEwNWgxNXYxaC0xNXpNNzYgMTA1aDJ2MWgtMnpNODEgMTA1aDEwdjFoLTEwek05NCAxMDVoMTR2MWgtMTR6TTExOCAxMDVoMTN2MWgtMTN6TTE0OCAxMDVoMXYxaC0xek0yMSAxMDZoMTF2MWgtMTF6TTQ2IDEwNmg1djFoLTV6TTU1IDEwNmgxNHYxaC0xNHpNODAgMTA2aDEydjFoLTEyek05NSAxMDZoMTF2MWgtMTF6TTExOSAxMDZoMTJ2MWgtMTJ6TTIxIDEwN2gxMXYxaC0xMXpNNDggMTA3aDR2MWgtNHpNNTYgMTA3aDE0djFoLTE0ek03OSAxMDdoMTR2MWgtMTR6TTk2IDEwN2g3djFoLTd6TTEyMCAxMDdoMTF2MWgtMTF6TTIxIDEwOGgxMHYxaC0xMHpNNDkgMTA4aDR2MWgtNHpNNTcgMTA4aDE0djFoLTE0ek03OCAxMDhoMTV2MWgtMTV6TTk2IDEwOGg2djFoLTZ6TTEyMCAxMDhoMTJ2MWgtMTJ6TTE5IDEwOWgxMnYxaC0xMnpNNTEgMTA5aDN2MWgtM3pNNTcgMTA5aDE1djFoLTE1ek03NiAxMDloMTh2MWgtMTh6TTk2IDEwOWg1djFoLTV6TTEyMCAxMDloMTN2MWgtMTN6TTE4IDExMGgxM3YxaC0xM3pNNTEgMTEwaDR2MWgtNHpNNTggMTEwaDE2djFoLTE2ek03NSAxMTBoMTh2MWgtMTh6TTk2IDExMGg0djFoLTR6TTEyMSAxMTBoMTR2MWgtMTR6TTE2IDExMWgxNHYxaC0xNHpNNTIgMTExaDR2MWgtNHpNNTkgMTExaDMzdjFoLTMzek05NSAxMTFoNHYxaC00ek0xMjEgMTExaDE2djFoLTE2ek0xNCAxMTJoMTZ2MWgtMTZ6TTUzIDExMmg0djFoLTR6TTYwIDExMmgzMXYxaC0zMXpNOTUgMTEyaDN2MWgtM3pNMTIyIDExMmgxNnYxaC0xNnpNMTIgMTEzaDE3djFoLTE3ek01MyAxMTNoNXYxaC01ek02MSAxMTNoMjl2MWgtMjl6TTk0IDExM2g0djFoLTR6TTEyMyAxMTNoMTd2MWgtMTd6TTExIDExNGgxN3YxaC0xN3pNNTQgMTE0aDV2MWgtNXpNNjIgMTE0aDI3djFoLTI3ek05MyAxMTRoNHYxaC00ek0xMjQgMTE0aDE4djFoLTE4ek05IDExNWgxOHYxaC0xOHpNNTQgMTE1aDZ2MWgtNnpNNjMgMTE1aDI1djFoLTI1ek05MSAxMTVoNnYxaC02ek0xMjUgMTE1aDE4djFoLTE4ek05IDExNmgxN3YxaC0xN3pNNTUgMTE2aDZ2MWgtNnpNNjQgMTE2aDIydjFoLTIyek05MCAxMTZoN3YxaC03ek0xMjcgMTE2aDE2djFoLTE2ek0xMSAxMTdoMTN2MWgtMTN6TTU1IDExN2g3djFoLTd6TTY1IDExN2gyMHYxaC0yMHpNODkgMTE3aDd2MWgtN3pNMTI5IDExN2gxMnYxaC0xMnpNMTQgMTE4aDZ2MWgtNnpNNTUgMTE4aDd2MWgtN3pNNjYgMTE4aDE4djFoLTE4ek04OCAxMThoOHYxaC04ek0xMzIgMTE4aDV2MWgtNXpNNTYgMTE5aDV2MWgtNXpNNjUgMTE5aDE5djFoLTE5ek04OCAxMTloN3YxaC03ek01NiAxMjBoNHYxaC00ek02NCAxMjBoMjJ2MWgtMjJ6TTg5IDEyMGg2djFoLTZ6TTU3IDEyMWgydjFoLTJ6TTYzIDEyMWgyNHYxaC0yNHpNOTEgMTIxaDN2MWgtM3pNNjEgMTIyaDI3djFoLTI3ek05MiAxMjJoMnYxaC0yek02MCAxMjNoMzB2MWgtMzB6TTU5IDEyNGgzMnYxaC0zMnpNNTggMTI1aDM0djFoLTM0ek01NyAxMjZoMzZ2MWgtMzZ6TTU2IDEyN2gxOHYxaC0xOHpNNzYgMTI3aDE4djFoLTE4ek01NSAxMjhoMTh2MWgtMTh6TTc3IDEyOGgxN3YxaC0xN3pNNTUgMTI5aDE2djFoLTE2ek03OSAxMjloMTV2MWgtMTV6TTU0IDEzMGgxNnYxaC0xNnpNODAgMTMwaDEzdjFoLTEzek01NCAxMzFoMTV2MWgtMTV6TTgyIDEzMWgxMHYxaC0xMHpNNTUgMTMyaDEydjFoLTEyek04NCAxMzJoN3YxaC03ek01NiAxMzNoMTB2MWgtMTB6TTU3IDEzNGg3djFoLTd6Ii8+PC9zdmc+","loading":["data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik01MiAxNWgxdjFoLTF6TTYyIDE2aDJ2MWgtMnpNNDYgMTdoMXYxaC0xek01MSAxN2gxdjFoLTF6TTQ0IDE4aDF2MWgtMXpNNDkgMThoMnYxaC0yek01NCAxOGgydjFoLTJ6TTM4IDE5aDF2MWgtMXpNNDQgMTloMXYxaC0xek0zNyAyMGgydjFoLTJ6TTU4IDIwaDF2MWgtMXpNMzcgMjFoMXYxaC0xek00MSAyMWgydjFoLTJ6TTUyIDIxaDF2MWgtMXpNNTcgMjFoMnYxaC0yek00MSAyMmgxdjFoLTF6TTYxIDIyaDF2MWgtMXpNMzQgMjNoMnYxaC0yek00NCAyM2gxdjFoLTF6TTQ5IDIzaDF2MWgtMXpNNTQgMjNoMXYxaC0xek01OSAyM2gzdjFoLTN6TTY5IDIzaDJ2MWgtMnpNMzQgMjRoMXYxaC0xek00NCAyNGgxdjFoLTF6TTQ5IDI0aDJ2MWgtMnpNNjAgMjRoMXYxaC0xek02NSAyNGgxdjFoLTF6TTcwIDI0aDF2MWgtMXpNMzMgMjVoMXYxaC0xek00MyAyNWgydjFoLTJ6TTQ2IDI1aDF2MWgtMXpNNjYgMjVoMXYxaC0xek02OSAyNWgxdjFoLTF6TTMyIDI2aDF2MWgtMXpNMzcgMjZoMXYxaC0xek00NiAyNmgydjFoLTJ6TTcyIDI2aDJ2MWgtMnpNMzEgMjdoMnYxaC0yek0zNiAyN2gydjFoLTJ6TTQ3IDI3aDF2MWgtMXpNNjggMjdoMXYxaC0xek03MiAyN2gydjFoLTJ6TTMwIDI4aDF2MWgtMXpNMzUgMjhoMXYxaC0xek01MCAyOGgxdjFoLTF6TTU0IDI4aDF2MWgtMXpNNTkgMjhoMXYxaC0xek0zNCAyOWgydjFoLTJ6TTQ5IDI5aDJ2MWgtMnpNNTUgMjloMXYxaC0xek02NCAyOWgzdjFoLTN6TTcwIDI5aDF2MWgtMXpNMzMgMzBoMnYxaC0yek00OSAzMGgxdjFoLTF6TTY0IDMwaDF2MWgtMXpNNjYgMzBoMXYxaC0xek03MCAzMGgydjFoLTJ6TTM4IDMxaDF2MWgtMXpNNjQgMzFoMXYxaC0xek02NiAzMWgxdjFoLTF6TTczIDMxaDJ2MWgtMnpNMzcgMzJoMXYxaC0xek02OCAzMmgxdjFoLTF6TTcyIDMyaDJ2MWgtMnpNMzAgMzNoMXYxaC0xek00NiAzM2gxdjFoLTF6TTU2IDMzaDF2MWgtMXpNNjggMzNoMXYxaC0xek03MiAzM2gxdjFoLTF6TTc0IDMzaDF2MWgtMXpNMzAgMzRoMXYxaC0xek01NSAzNGgydjFoLTJ6TTY5IDM0aDF2MWgtMXpNNzQgMzRoMnYxaC0yek0yOSAzNWgxdjFoLTF6TTQ5IDM1aDF2MWgtMXpNNTUgMzVoMXYxaC0xek03NSAzNWgydjFoLTJ6TTI4IDM2aDF2MWgtMXpNNTEgMzZoMXYxaC0xek03MSAzNmgxdjFoLTF6TTc0IDM2aDF2MWgtMXpNNTMgMzdoMXYxaC0xek03MyAzN2gxdjFoLTF6TTUyIDM4aDJ2MWgtMnpNNzMgMzhoMXYxaC0xek00OCAzOWgxdjFoLTF6TTQ5IDQwaDJ2MWgtMnpNNTUgNDBoMXYxaC0xek03NSA0MGgydjFoLTJ6TTU1IDQxaDF2MWgtMXpNNzYgNDFoMXYxaC0xek00OCA0MmgxdjFoLTF6TTUxIDQyaDF2MWgtMXpNNTQgNDJoMXYxaC0xek01NiA0MmgxdjFoLTF6TTc0IDQyaDF2MWgtMXpNNDcgNDNoMXYxaC0xek01NCA0M2gxdjFoLTF6TTU3IDQzaDF2MWgtMXpNNzMgNDNoMXYxaC0xek0zOCA0NGgxdjFoLTF6TTQ2IDQ0aDF2MWgtMXpNMjkgNDVoMXYxaC0xek01NiA0NWgxdjFoLTF6TTc1IDQ1aDF2MWgtMXpNMjkgNDZoMXYxaC0xek00NCA0NmgxdjFoLTF6TTc1IDQ2aDJ2MWgtMnpNMjUgNDdoMXYxaC0xek00MyA0N2gydjFoLTJ6TTQ2IDQ3aDF2MWgtMXpNNTggNDdoMXYxaC0xek02MSA0N2gxdjFoLTF6TTY0IDQ3aDF2MWgtMXpNNjkgNDdoMXYxaC0xek03MiA0N2gxdjFoLTF6TTQxIDQ4aDJ2MWgtMnpNNTcgNDhoMnYxaC0yek02MyA0OGgxdjFoLTF6TTY3IDQ4aDF2MWgtMXpNNzIgNDhoMnYxaC0yek0zMSA0OWgydjFoLTJ6TTM2IDQ5aDJ2MWgtMnpNNDEgNDloMnYxaC0yek01NyA0OWgydjFoLTJ6TTYyIDQ5aDF2MWgtMXpNNjcgNDloMXYxaC0xek03MyA0OWgxdjFoLTF6TTc3IDQ5aDF2MWgtMXpNMjggNTBoMXYxaC0xek0zNSA1MGgxdjFoLTF6TTYxIDUwaDF2MWgtMXpNNjQgNTBoMXYxaC0xek02OSA1MGgxdjFoLTF6TTI5IDUxaDF2MWgtMXpNMzQgNTFoMnYxaC0yek0zOSA1MWgxdjFoLTF6TTYwIDUxaDF2MWgtMXpNNzUgNTFoMnYxaC0yek0yOCA1MmgydjFoLTJ6TTMzIDUyaDJ2MWgtMnpNMzkgNTJoMnYxaC0yek01OSA1MmgydjFoLTJ6TTc0IDUyaDN2MWgtM3pNMzEgNTNoMXYxaC0xek00MyA1M2gxdjFoLTF6TTU5IDUzaDF2MWgtMXpNNjkgNTNoMXYxaC0xek03MiA1M2gxdjFoLTF6TTI2IDU0aDJ2MWgtMnpNMzEgNTRoMnYxaC0yek0zNyA1NGgxdjFoLTF6TTQxIDU0aDF2MWgtMXpNNDcgNTRoMXYxaC0xek02OCA1NGgxdjFoLTF6TTcyIDU0aDJ2MWgtMnpNNzggNTRoMXYxaC0xek0yNCA1NWgxdjFoLTF6TTI3IDU1aDF2MWgtMXpNMzAgNTVoMnYxaC0yek0zNiA1NWgxdjFoLTF6TTQzIDU1aDF2MWgtMXpNNDYgNTVoMXYxaC0xek01MSA1NWgxdjFoLTF6TTU2IDU1aDF2MWgtMXpNNjIgNTVoMXYxaC0xek02OCA1NWgydjFoLTJ6TTc0IDU1aDF2MWgtMXpNNzcgNTVoMXYxaC0xek0yOSA1NmgydjFoLTJ6TTQwIDU2aDF2MWgtMXpNNDMgNTZoMnYxaC0yek01MCA1NmgxdjFoLTF6TTU1IDU2aDJ2MWgtMnpNNjEgNTZoMXYxaC0xek02OSA1NmgxdjFoLTF6TTc2IDU2aDF2MWgtMXpNMjkgNTdoMXYxaC0xek0zOSA1N2gydjFoLTJ6TTQ0IDU3aDF2MWgtMXpNNDkgNTdoMXYxaC0xek01NCA1N2gydjFoLTJ6TTYwIDU3aDF2MWgtMXpNNzAgNTdoMXYxaC0xek03NSA1N2gxdjFoLTF6TTI4IDU4aDF2MWgtMXpNMzMgNThoMXYxaC0xek00NiA1OGgxdjFoLTF6TTQ4IDU4aDF2MWgtMXpNNTEgNThoMXYxaC0xek01MyA1OGgydjFoLTJ6TTU5IDU4aDF2MWgtMXpNNjYgNThoMXYxaC0xek03NCA1OGgxdjFoLTF6TTMyIDU5aDF2MWgtMXpNMzcgNTloMXYxaC0xek00MSA1OWgzdjFoLTN6TTQ2IDU5aDJ2MWgtMnpNNTIgNTloMnYxaC0yek01NyA1OWgxdjFoLTF6TTcyIDU5aDF2MWgtMXpNMzIgNjBoMXYxaC0xek0zNyA2MGgxdjFoLTF6TTQxIDYwaDJ2MWgtMnpNNDYgNjBoMnYxaC0yek01MiA2MGgydjFoLTJ6TTc3IDYwaDJ2MWgtMnpNNDYgNjFoMXYxaC0xek00OCA2MWgxdjFoLTF6TTUxIDYxaDF2MWgtMXpNNTMgNjFoMXYxaC0xek01NiA2MWgxdjFoLTF6TTU5IDYxaDF2MWgtMXpNNjEgNjFoMXYxaC0xek02NiA2MWgxdjFoLTF6TTc0IDYxaDF2MWgtMXpNNDQgNjJoMXYxaC0xek01MCA2MmgxdjFoLTF6TTU1IDYyaDF2MWgtMXpNNjAgNjJoMnYxaC0yek03MyA2MmgxdjFoLTF6TTQzIDYzaDJ2MWgtMnpNNTUgNjNoMXYxaC0xek03MiA2M2gydjFoLTJ6TTQxIDY0aDF2MWgtMXpNNDMgNjRoMXYxaC0xek00NyA2NGgydjFoLTJ6TTUxIDY0aDF2MWgtMXpNNDcgNjVoMXYxaC0xek01NyA2NWgxdjFoLTF6TTYyIDY1aDF2MWgtMXpNNTcgNjZoMXYxaC0xek02MSA2NmgxdjFoLTF6TTU2IDY3aDF2MWgtMXpNNjUgNjdoMXYxaC0xek02NSA2OGgxdjFoLTF6TTc1IDY4aDF2MWgtMXpNNzUgNjloMXYxaC0xek03MyA3MGgxdjFoLTF6TTY4IDcxaDF2MWgtMXpNNzIgNzFoMnYxaC0yek0zNCA3MmgydjFoLTJ6TTY4IDcyaDF2MWgtMXpNNzIgNzJoMXYxaC0xek0zNSA3M2gxdjFoLTF6TTMyIDc1aDF2MWgtMXpNNDggNzVoMXYxaC0xek03MiA3NWgxdjFoLTF6TTMyIDc2aDF2MWgtMXpNMzkgNzZoMnYxaC0yek02NCA3NmgxdjFoLTF6TTcyIDc2aDJ2MWgtMnpNMzkgNzdoMnYxaC0yek02NCA3N2gydjFoLTJ6TTM0IDc4aDF2MWgtMXpNNjUgNzhoMXYxaC0xek02OSA3OGgydjFoLTJ6TTcwIDc5aDJ2MWgtMnpNMzUgODBoMXYxaC0xek01NSA4MGgxdjFoLTF6TTcxIDgwaDF2MWgtMXpNNDggODFoMnYxaC0yek01NCA4MWgydjFoLTJ6TTM2IDgyaDJ2MWgtMnpNNDggODJoMnYxaC0yek01NCA4MmgydjFoLTJ6TTY3IDgyaDF2MWgtMXpNMzMgODNoMnYxaC0yek02NiA4M2gxdjFoLTF6TTY5IDgzaDF2MWgtMXpNNzEgODNoMXYxaC0xek0zNCA4NGgydjFoLTJ6TTM5IDg0aDF2MWgtMXpNNjYgODRoMXYxaC0xek03MCA4NGgxdjFoLTF6TTY0IDg1aDF2MWgtMXpNNjYgODVoMXYxaC0xek02OSA4NWgxdjFoLTF6TTMzIDg2aDF2MWgtMXpNMzcgODZoMXYxaC0xek02MyA4NmgxdjFoLTF6TTY2IDg2aDN2MWgtM3pNMzcgODdoMXYxaC0xek02OCA4N2gxdjFoLTF6TTYxIDg4aDF2MWgtMXpNNjQgODhoMXYxaC0xek02NiA4OGgxdjFoLTF6TTM5IDg5aDJ2MWgtMnpNNTEgODloMXYxaC0xek02NCA4OWgzdjFoLTN6TTY5IDg5aDN2MWgtM3pNMzkgOTBoMXYxaC0xek02NCA5MGgydjFoLTJ6TTcwIDkwaDF2MWgtMXpNMzUgOTFoMXYxaC0xek0zOCA5MWgxdjFoLTF6TTQxIDkxaDF2MWgtMXpNNDMgOTFoMXYxaC0xek00NiA5MWgxdjFoLTF6TTU4IDkxaDF2MWgtMXpNNjEgOTFoMXYxaC0xek02MyA5MWgydjFoLTJ6TTY5IDkxaDF2MWgtMXpNMzYgOTJoMnYxaC0yek00MSA5MmgydjFoLTJ6TTU3IDkyaDJ2MWgtMnpNNjIgOTJoMnYxaC0yek02OCA5MmgxdjFoLTF6TTQxIDkzaDF2MWgtMXpNNTcgOTNoMnYxaC0yek02NyA5M2gxdjFoLTF6TTM4IDk0aDF2MWgtMXpNNDMgOTRoMnYxaC0yek00NiA5NGgxdjFoLTF6TTYxIDk0aDF2MWgtMXpNNjQgOTRoMXYxaC0xek0zOSA5NWgxdjFoLTF6TTQ0IDk1aDF2MWgtMXpNNjAgOTVoMXYxaC0xek02NCA5NWgydjFoLTJ6TTM4IDk2aDJ2MWgtMnpNNDQgOTZoMXYxaC0xek01OSA5NmgxdjFoLTF6TTY0IDk2aDF2MWgtMXpNNDEgOTdoMXYxaC0xek00NiA5N2gxdjFoLTF6TTUyIDk3aDF2MWgtMXpNNTggOTdoMXYxaC0xek02MiA5N2gydjFoLTJ6TTQxIDk4aDJ2MWgtMnpNNDYgOThoMnYxaC0yek01MiA5OGgxdjFoLTF6TTU3IDk4aDJ2MWgtMnpNNjIgOThoMXYxaC0xek00MSA5OWgxdjFoLTF6TTQzIDk5aDF2MWgtMXpNNDYgOTloMXYxaC0xek01MSA5OWgxdjFoLTF6TTU2IDk5aDF2MWgtMXpNNjEgOTloMnYxaC0yek00OSAxMDBoMXYxaC0xek01NSAxMDBoMXYxaC0xek02MCAxMDBoMnYxaC0yek00NCAxMDFoMnYxaC0yek00OSAxMDFoMnYxaC0yek01NCAxMDFoMnYxaC0yek02MCAxMDFoMXYxaC0xek00NiAxMDJoMXYxaC0xek00OSAxMDJoMXYxaC0xek01NCAxMDJoMXYxaC0xek01OSAxMDJoMXYxaC0xek00NiAxMDNoMnYxaC0yek01MiAxMDNoMXYxaC0xek01OCAxMDNoMXYxaC0xeiIvPjwvc3ZnPg==","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik01NyAyMGgzdjFoLTN6TTQ1IDIxaDF2MWgtMXpNNDkgMjFoMXYxaC0xek01MSAyMWgxdjFoLTF6TTUwIDIyaDJ2MWgtMnpNNDIgMjNoMnYxaC0yek00OCAyM2gxdjFoLTF6TTYyIDIzaDF2MWgtMXpNNDEgMjRoMnYxaC0yek00NiAyNGgxdjFoLTF6TTU5IDI0aDF2MWgtMXpNNDEgMjVoMXYxaC0xek00NiAyNWgxdjFoLTF6TTU2IDI1aDJ2MWgtMnpNNTkgMjVoMXYxaC0xek00MCAyNmgxdjFoLTF6TTQ1IDI2aDF2MWgtMXpNNDggMjZoMXYxaC0xek01MyAyNmgxdjFoLTF6TTU4IDI2aDF2MWgtMXpNNjIgMjZoMXYxaC0xek02NSAyNmgxdjFoLTF6TTM5IDI3aDF2MWgtMXpNNDggMjdoMnYxaC0yek01MyAyN2gydjFoLTJ6TTU4IDI3aDF2MWgtMXpNNjYgMjdoMXYxaC0xek0zOCAyOGgydjFoLTJ6TTQ4IDI4aDJ2MWgtMnpNNTQgMjhoMXYxaC0xek02NSAyOGgydjFoLTJ6TTM3IDI5aDF2MWgtMXpNNDIgMjloMXYxaC0xek00OCAyOWgxdjFoLTF6TTUwIDI5aDJ2MWgtMnpNNjIgMjloMXYxaC0xek02NSAyOWgxdjFoLTF6TTY3IDI5aDJ2MWgtMnpNMzYgMzBoMnYxaC0yek00MSAzMGgydjFoLTJ6TTQ2IDMwaDF2MWgtMXpNNTEgMzBoMXYxaC0xek02MyAzMGgydjFoLTJ6TTY4IDMwaDJ2MWgtMnpNMzUgMzFoMnYxaC0yek00MCAzMWgzdjFoLTN6TTUxIDMxaDJ2MWgtMnpNNjMgMzFoMnYxaC0yek02OCAzMWgydjFoLTJ6TTM5IDMyaDJ2MWgtMnpNNTQgMzJoMnYxaC0yek02MCAzMmgxdjFoLTF6TTM4IDMzaDJ2MWgtMnpNNTQgMzNoMXYxaC0xek02MCAzM2gydjFoLTJ6TTY1IDMzaDJ2MWgtMnpNMzggMzRoMnYxaC0yek01MyAzNGgxdjFoLTF6TTYwIDM0aDF2MWgtMXpNNjIgMzRoMXYxaC0xek02NiAzNGgydjFoLTJ6TTQyIDM1aDF2MWgtMXpNNjkgMzVoMXYxaC0xek01MCAzNmgydjFoLTJ6TTU4IDM2aDF2MWgtMXpNNjMgMzZoMnYxaC0yek02OCAzNmgydjFoLTJ6TTM1IDM3aDF2MWgtMXpNNTAgMzdoMXYxaC0xek02NCAzN2gxdjFoLTF6TTY3IDM3aDF2MWgtMXpNNzAgMzdoMXYxaC0xek0zNCAzOGgxdjFoLTF6TTcwIDM4aDJ2MWgtMnpNMzMgMzloMXYxaC0xek02NiAzOWgxdjFoLTF6TTcxIDM5aDJ2MWgtMnpNNDkgNDBoMXYxaC0xek02NyA0MGgxdjFoLTF6TTY5IDQwaDF2MWgtMXpNNjkgNDFoMXYxaC0xek0zMiA0M2gxdjFoLTF6TTUyIDQzaDF2MWgtMXpNNzEgNDNoMXYxaC0xek03MSA0NGgxdjFoLTF6TTcxIDQ1aDJ2MWgtMnpNNTEgNDZoMnYxaC0yek02OSA0NmgxdjFoLTF6TTUxIDQ3aDF2MWgtMXpNNDIgNDhoMXYxaC0xek01MCA0OGgydjFoLTJ6TTMzIDQ5aDJ2MWgtMnpNNDkgNDloMXYxaC0xek03MSA0OWgxdjFoLTF6TTMzIDUwaDJ2MWgtMnpNNDggNTBoMnYxaC0yek03MSA1MGgxdjFoLTF6TTQ1IDUxaDF2MWgtMXpNNDggNTFoMXYxaC0xek01OSA1MWgydjFoLTJ6TTYyIDUxaDF2MWgtMXpNNjUgNTFoMXYxaC0xek02NyA1MWgzdjFoLTN6TTM2IDUyaDF2MWgtMXpNNDEgNTJoMXYxaC0xek00NiA1MmgxdjFoLTF6TTY4IDUyaDJ2MWgtMnpNMzUgNTNoMnYxaC0yek00MCA1M2gzdjFoLTN6TTQ2IDUzaDJ2MWgtMnpNNjIgNTNoMXYxaC0xek02OCA1M2gxdjFoLTF6TTcyIDUzaDJ2MWgtMnpNMzMgNTRoMXYxaC0xek0zOSA1NGgydjFoLTJ6TTQzIDU0aDF2MWgtMXpNMzMgNTVoMnYxaC0yek0zOCA1NWgydjFoLTJ6TTQzIDU1aDJ2MWgtMnpNNjQgNTVoMXYxaC0xek03MSA1NWgydjFoLTJ6TTMyIDU2aDJ2MWgtMnpNMzggNTZoMXYxaC0xek02MyA1NmgydjFoLTJ6TTM1IDU3aDJ2MWgtMnpNNDIgNTdoMXYxaC0xek00NiA1N2gxdjFoLTF6TTY3IDU3aDF2MWgtMXpNMzEgNThoMXYxaC0xek0zNSA1OGgydjFoLTJ6TTQxIDU4aDJ2MWgtMnpNNDYgNThoMXYxaC0xek01MSA1OGgxdjFoLTF6TTY3IDU4aDF2MWgtMXpNNzIgNThoMXYxaC0xek0yOSA1OWgxdjFoLTF6TTMyIDU5aDF2MWgtMXpNMzUgNTloMXYxaC0xek00MCA1OWgxdjFoLTF6TTQ3IDU5aDJ2MWgtMnpNNTEgNTloMXYxaC0xek01NSA1OWgxdjFoLTF6TTU4IDU5aDF2MWgtMXpNNjAgNTloMXYxaC0xek02NiA1OWgxdjFoLTF6TTMzIDYwaDJ2MWgtMnpNNDQgNjBoMXYxaC0xek00OCA2MGgydjFoLTJ6TTU0IDYwaDJ2MWgtMnpNNTkgNjBoMnYxaC0yek02NSA2MGgxdjFoLTF6TTc1IDYwaDF2MWgtMXpNMzMgNjFoMXYxaC0xek00NCA2MWgxdjFoLTF6TTQ4IDYxaDF2MWgtMXpNNTMgNjFoMnYxaC0yek01OSA2MWgydjFoLTJ6TTY0IDYxaDJ2MWgtMnpNMzIgNjJoMXYxaC0xek0zNyA2MmgxdjFoLTF6TTQwIDYyaDF2MWgtMXpNNTAgNjJoMXYxaC0xek01MyA2MmgxdjFoLTF6TTU1IDYyaDF2MWgtMXpNNTggNjJoMXYxaC0xek02MSA2MmgzdjFoLTN6TTcxIDYyaDF2MWgtMXpNMzYgNjNoMnYxaC0yek00MSA2M2gydjFoLTJ6TTQ2IDYzaDJ2MWgtMnpNNTEgNjNoMXYxaC0xek01NyA2M2gxdjFoLTF6TTYxIDYzaDJ2MWgtMnpNNjcgNjNoMXYxaC0xek03NyA2M2gxdjFoLTF6TTQyIDY0aDF2MWgtMXpNNDYgNjRoMnYxaC0yek01MCA2NGgydjFoLTJ6TTU3IDY0aDJ2MWgtMnpNNjMgNjRoMXYxaC0xek03MSA2NGgxdjFoLTF6TTQwIDY1aDF2MWgtMXpNNDggNjVoMXYxaC0xek01MCA2NWgxdjFoLTF6TTUzIDY1aDN2MWgtM3pNNTggNjVoMXYxaC0xek02MCA2NWgxdjFoLTF6TTYzIDY1aDF2MWgtMXpNNjUgNjVoMnYxaC0yek03MSA2NWgxdjFoLTF6TTQ4IDY2aDJ2MWgtMnpNNTQgNjZoMXYxaC0xek01OSA2NmgydjFoLTJ6TTY0IDY2aDJ2MWgtMnpNNzUgNjZoMXYxaC0xek0zNSA2N2gxdjFoLTF6TTQzIDY3aDF2MWgtMXpNNDggNjdoMXYxaC0xek01MyA2N2gxdjFoLTF6TTYwIDY3aDF2MWgtMXpNNjUgNjdoMXYxaC0xek00MyA2OGgxdjFoLTF6TTQ3IDY4aDF2MWgtMXpNNTEgNjhoMnYxaC0yek01NSA2OGgxdjFoLTF6TTYyIDY4aDF2MWgtMXpNNjYgNjhoMnYxaC0yek01MSA2OWgxdjFoLTF6TTYxIDY5aDF2MWgtMXpNNjYgNjloMnYxaC0yek02MSA3MGgxdjFoLTF6TTY2IDcwaDF2MWgtMXpNNzAgNzFoMXYxaC0xek03NyA3NGgydjFoLTJ6TTgzIDc0aDF2MWgtMXpNMzkgNzVoMXYxaC0xek03MiA3NWgydjFoLTJ6TTc2IDc1aDJ2MWgtMnpNMzkgNzZoMnYxaC0yek03MiA3NmgydjFoLTJ6TTM2IDc5aDJ2MWgtMnpNNTkgNzloMXYxaC0xek03NiA3OWgydjFoLTJ6TTM2IDgwaDF2MWgtMXpNNDQgODBoMXYxaC0xek02OCA4MGgydjFoLTJ6TTc3IDgwaDF2MWgtMXpNMzEgODFoMXYxaC0xek0zOCA4MWgydjFoLTJ6TTQzIDgxaDJ2MWgtMnpNNjggODFoM3YxaC0zek03NCA4MWgxdjFoLTF6TTI5IDgyaDF2MWgtMXpNMzggODJoMXYxaC0xek02OSA4MmgxdjFoLTF6TTc0IDgyaDJ2MWgtMnpNMzEgODNoMXYxaC0xek00MCA4M2gxdjFoLTF6TTc1IDgzaDF2MWgtMXpNNDAgODRoMXYxaC0xek01MyA4NGgxdjFoLTF6TTU5IDg0aDF2MWgtMXpNNzYgODRoMXYxaC0xek01MyA4NWgxdjFoLTF6TTcyIDg1aDF2MWgtMXpNMzIgODZoMnYxaC0yek00NCA4NmgxdjFoLTF6TTUwIDg2aDF2MWgtMXpNNzEgODZoMXYxaC0xek0yOSA4N2gydjFoLTJ6TTM0IDg3aDJ2MWgtMnpNNzEgODdoMXYxaC0xek03NCA4N2gzdjFoLTN6TTMwIDg4aDJ2MWgtMnpNMzUgODhoMXYxaC0xek03MCA4OGgxdjFoLTF6TTc0IDg4aDJ2MWgtMnpNNTkgODloMXYxaC0xek02OCA4OWgxdjFoLTF6TTM3IDkwaDF2MWgtMXpNNTggOTBoMXYxaC0xek02MyA5MGgydjFoLTJ6TTU4IDkxaDF2MWgtMXpNNjMgOTFoMXYxaC0xek00OSA5MmgxdjFoLTF6TTU5IDkyaDR2MWgtNHpNNjUgOTJoMXYxaC0xek02NyA5MmgxdjFoLTF6TTQzIDkzaDJ2MWgtMnpNNjEgOTNoMXYxaC0xek02NiA5M2gxdjFoLTF6TTQzIDk0aDJ2MWgtMnpNMzggOTVoMXYxaC0xek00MCA5NWgxdjFoLTF6TTQ1IDk1aDR2MWgtNHpNNTQgOTVoMXYxaC0xek01OCA5NWgydjFoLTJ6TTYxIDk1aDF2MWgtMXpNNDEgOTZoMXYxaC0xek00NiA5NmgydjFoLTJ6TTU4IDk2aDF2MWgtMXpNNjMgOTZoMXYxaC0xek00MSA5N2gxdjFoLTF6TTQ2IDk3aDF2MWgtMXpNNjIgOTdoMnYxaC0yek02MCA5OGgxdjFoLTF6TTU1IDk5aDJ2MWgtMnpNNjAgOTloMnYxaC0yek01NCAxMDBoMnYxaC0yek01OSAxMDBoMnYxaC0yek02MiAxMDBoMXYxaC0xek00OCAxMDFoMXYxaC0xek01MyAxMDFoMnYxaC0yek01OCAxMDFoMnYxaC0yek00NSAxMDJoMXYxaC0xek00NyAxMDJoMXYxaC0xek01MCAxMDJoMnYxaC0yek01NiAxMDJoMXYxaC0xek02MCAxMDJoM3YxaC0zek00NSAxMDNoMXYxaC0xek00OCAxMDNoMXYxaC0xek01MCAxMDNoMXYxaC0xek01MyAxMDNoMXYxaC0xek01NSAxMDNoMXYxaC0xek02MCAxMDNoMnYxaC0yek02NiAxMDNoMXYxaC0xek02OCAxMDNoMXYxaC0xek00OSAxMDRoMXYxaC0xek01NCAxMDRoMXYxaC0xek01OSAxMDRoMnYxaC0yek02NCAxMDRoMnYxaC0yek00OSAxMDVoMnYxaC0yek01NCAxMDVoMXYxaC0xek01OCAxMDVoMnYxaC0yek02NCAxMDVoMnYxaC0yek01MCAxMDZoMnYxaC0yek01MyAxMDZoMXYxaC0xek01NiAxMDZoMXYxaC0xek01OCAxMDZoMXYxaC0xek02MyAxMDZoMXYxaC0xek01MSAxMDdoMXYxaC0xek01NiAxMDdoMnYxaC0yek02MiAxMDdoMXYxaC0xeiIvPjwvc3ZnPg==","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik01MiAxNWgxdjFoLTF6TTYyIDE2aDJ2MWgtMnpNNDYgMTdoMXYxaC0xek01MSAxN2gxdjFoLTF6TTQ0IDE4aDF2MWgtMXpNNDkgMThoMnYxaC0yek01NCAxOGgydjFoLTJ6TTM4IDE5aDF2MWgtMXpNNDQgMTloMXYxaC0xek0zNyAyMGgydjFoLTJ6TTU4IDIwaDF2MWgtMXpNMzcgMjFoMXYxaC0xek00MSAyMWgydjFoLTJ6TTUyIDIxaDF2MWgtMXpNNTcgMjFoMnYxaC0yek00MSAyMmgxdjFoLTF6TTYxIDIyaDF2MWgtMXpNMzQgMjNoMnYxaC0yek00NCAyM2gxdjFoLTF6TTQ5IDIzaDF2MWgtMXpNNTQgMjNoMXYxaC0xek01OSAyM2gzdjFoLTN6TTY5IDIzaDJ2MWgtMnpNMzQgMjRoMXYxaC0xek00NCAyNGgxdjFoLTF6TTQ5IDI0aDJ2MWgtMnpNNjAgMjRoMXYxaC0xek02NSAyNGgxdjFoLTF6TTcwIDI0aDF2MWgtMXpNMzMgMjVoMXYxaC0xek00MyAyNWgydjFoLTJ6TTQ2IDI1aDF2MWgtMXpNNjYgMjVoMXYxaC0xek02OSAyNWgxdjFoLTF6TTMyIDI2aDF2MWgtMXpNMzcgMjZoMXYxaC0xek00NiAyNmgydjFoLTJ6TTcyIDI2aDJ2MWgtMnpNMzEgMjdoMnYxaC0yek0zNiAyN2gydjFoLTJ6TTQ3IDI3aDF2MWgtMXpNNjggMjdoMXYxaC0xek03MiAyN2gydjFoLTJ6TTMwIDI4aDF2MWgtMXpNMzUgMjhoMXYxaC0xek01MCAyOGgxdjFoLTF6TTU0IDI4aDF2MWgtMXpNNTkgMjhoMXYxaC0xek0zNCAyOWgydjFoLTJ6TTQ5IDI5aDJ2MWgtMnpNNTUgMjloMXYxaC0xek02NCAyOWgzdjFoLTN6TTcwIDI5aDF2MWgtMXpNMzMgMzBoMnYxaC0yek00OSAzMGgxdjFoLTF6TTY0IDMwaDF2MWgtMXpNNjYgMzBoMXYxaC0xek03MCAzMGgydjFoLTJ6TTM4IDMxaDF2MWgtMXpNNjQgMzFoMXYxaC0xek02NiAzMWgxdjFoLTF6TTczIDMxaDJ2MWgtMnpNMzcgMzJoMXYxaC0xek02OCAzMmgxdjFoLTF6TTcyIDMyaDJ2MWgtMnpNMzAgMzNoMXYxaC0xek00NiAzM2gxdjFoLTF6TTU2IDMzaDF2MWgtMXpNNjggMzNoMXYxaC0xek03MiAzM2gxdjFoLTF6TTc0IDMzaDF2MWgtMXpNMzAgMzRoMXYxaC0xek01NSAzNGgydjFoLTJ6TTY5IDM0aDF2MWgtMXpNNzQgMzRoMnYxaC0yek0yOSAzNWgxdjFoLTF6TTQ5IDM1aDF2MWgtMXpNNTUgMzVoMXYxaC0xek03NSAzNWgydjFoLTJ6TTI4IDM2aDF2MWgtMXpNNTEgMzZoMXYxaC0xek03MSAzNmgxdjFoLTF6TTc0IDM2aDF2MWgtMXpNNTMgMzdoMXYxaC0xek03MyAzN2gxdjFoLTF6TTUyIDM4aDJ2MWgtMnpNNzMgMzhoMXYxaC0xek00OCAzOWgxdjFoLTF6TTQ5IDQwaDJ2MWgtMnpNNTUgNDBoMXYxaC0xek03NSA0MGgydjFoLTJ6TTU1IDQxaDF2MWgtMXpNNzYgNDFoMXYxaC0xek00OCA0MmgxdjFoLTF6TTUxIDQyaDF2MWgtMXpNNTQgNDJoMXYxaC0xek01NiA0MmgxdjFoLTF6TTc0IDQyaDF2MWgtMXpNNDcgNDNoMXYxaC0xek01NCA0M2gxdjFoLTF6TTU3IDQzaDF2MWgtMXpNNzMgNDNoMXYxaC0xek0zOCA0NGgxdjFoLTF6TTQ2IDQ0aDF2MWgtMXpNMjkgNDVoMXYxaC0xek01NiA0NWgxdjFoLTF6TTc1IDQ1aDF2MWgtMXpNMjkgNDZoMXYxaC0xek00NCA0NmgxdjFoLTF6TTc1IDQ2aDJ2MWgtMnpNMjUgNDdoMXYxaC0xek00MyA0N2gydjFoLTJ6TTQ2IDQ3aDF2MWgtMXpNNTggNDdoMXYxaC0xek02MSA0N2gxdjFoLTF6TTY0IDQ3aDF2MWgtMXpNNjkgNDdoMXYxaC0xek03MiA0N2gxdjFoLTF6TTQxIDQ4aDJ2MWgtMnpNNTcgNDhoMnYxaC0yek02MyA0OGgxdjFoLTF6TTY3IDQ4aDF2MWgtMXpNNzIgNDhoMnYxaC0yek0zMSA0OWgydjFoLTJ6TTM2IDQ5aDJ2MWgtMnpNNDEgNDloMnYxaC0yek01NyA0OWgydjFoLTJ6TTYyIDQ5aDF2MWgtMXpNNjcgNDloMXYxaC0xek03MyA0OWgxdjFoLTF6TTc3IDQ5aDF2MWgtMXpNMjggNTBoMXYxaC0xek0zNSA1MGgxdjFoLTF6TTYxIDUwaDF2MWgtMXpNNjQgNTBoMXYxaC0xek02OSA1MGgxdjFoLTF6TTI5IDUxaDF2MWgtMXpNMzQgNTFoMnYxaC0yek0zOSA1MWgxdjFoLTF6TTYwIDUxaDF2MWgtMXpNNzUgNTFoMnYxaC0yek0yOCA1MmgydjFoLTJ6TTMzIDUyaDJ2MWgtMnpNMzkgNTJoMnYxaC0yek01OSA1MmgydjFoLTJ6TTc0IDUyaDN2MWgtM3pNMzEgNTNoMXYxaC0xek00MyA1M2gxdjFoLTF6TTU5IDUzaDF2MWgtMXpNNjkgNTNoMXYxaC0xek03MiA1M2gxdjFoLTF6TTI2IDU0aDJ2MWgtMnpNMzEgNTRoMnYxaC0yek0zNyA1NGgxdjFoLTF6TTQxIDU0aDF2MWgtMXpNNDcgNTRoMXYxaC0xek02OCA1NGgxdjFoLTF6TTcyIDU0aDJ2MWgtMnpNNzggNTRoMXYxaC0xek0yNCA1NWgxdjFoLTF6TTI3IDU1aDF2MWgtMXpNMzAgNTVoMnYxaC0yek0zNiA1NWgxdjFoLTF6TTQzIDU1aDF2MWgtMXpNNDYgNTVoMXYxaC0xek01MSA1NWgxdjFoLTF6TTU2IDU1aDF2MWgtMXpNNjIgNTVoMXYxaC0xek02OCA1NWgydjFoLTJ6TTc0IDU1aDF2MWgtMXpNNzcgNTVoMXYxaC0xek0yOSA1NmgydjFoLTJ6TTQwIDU2aDF2MWgtMXpNNDMgNTZoMnYxaC0yek01MCA1NmgxdjFoLTF6TTU1IDU2aDJ2MWgtMnpNNjEgNTZoMXYxaC0xek02OSA1NmgxdjFoLTF6TTc2IDU2aDF2MWgtMXpNMjkgNTdoMXYxaC0xek0zOSA1N2gydjFoLTJ6TTQ0IDU3aDF2MWgtMXpNNDkgNTdoMXYxaC0xek01NCA1N2gydjFoLTJ6TTYwIDU3aDF2MWgtMXpNNzAgNTdoMXYxaC0xek03NSA1N2gxdjFoLTF6TTI4IDU4aDF2MWgtMXpNMzMgNThoMXYxaC0xek00NiA1OGgxdjFoLTF6TTQ4IDU4aDF2MWgtMXpNNTEgNThoMXYxaC0xek01MyA1OGgydjFoLTJ6TTU5IDU4aDF2MWgtMXpNNjYgNThoMXYxaC0xek03NCA1OGgxdjFoLTF6TTMyIDU5aDF2MWgtMXpNMzcgNTloMXYxaC0xek00MSA1OWgzdjFoLTN6TTQ2IDU5aDJ2MWgtMnpNNTIgNTloMnYxaC0yek01NyA1OWgxdjFoLTF6TTcyIDU5aDF2MWgtMXpNMzIgNjBoMXYxaC0xek0zNyA2MGgxdjFoLTF6TTQxIDYwaDJ2MWgtMnpNNDYgNjBoMnYxaC0yek01MiA2MGgydjFoLTJ6TTc3IDYwaDJ2MWgtMnpNNDYgNjFoMXYxaC0xek00OCA2MWgxdjFoLTF6TTUxIDYxaDF2MWgtMXpNNTMgNjFoMXYxaC0xek01NiA2MWgxdjFoLTF6TTU5IDYxaDF2MWgtMXpNNjEgNjFoMXYxaC0xek02NiA2MWgxdjFoLTF6TTc0IDYxaDF2MWgtMXpNNDQgNjJoMXYxaC0xek01MCA2MmgxdjFoLTF6TTU1IDYyaDF2MWgtMXpNNjAgNjJoMnYxaC0yek03MyA2MmgxdjFoLTF6TTQzIDYzaDJ2MWgtMnpNNTUgNjNoMXYxaC0xek03MiA2M2gydjFoLTJ6TTQxIDY0aDF2MWgtMXpNNDMgNjRoMXYxaC0xek00NyA2NGgydjFoLTJ6TTUxIDY0aDF2MWgtMXpNNDcgNjVoMXYxaC0xek01NyA2NWgxdjFoLTF6TTYyIDY1aDF2MWgtMXpNNTcgNjZoMXYxaC0xek02MSA2NmgxdjFoLTF6TTU2IDY3aDF2MWgtMXpNNjUgNjdoMXYxaC0xek02NSA2OGgxdjFoLTF6TTc1IDY4aDF2MWgtMXpNNzUgNjloMXYxaC0xek03MyA3MGgxdjFoLTF6TTY4IDcxaDF2MWgtMXpNNzIgNzFoMnYxaC0yek0zNCA3MmgydjFoLTJ6TTY4IDcyaDF2MWgtMXpNNzIgNzJoMXYxaC0xek0zNSA3M2gxdjFoLTF6TTMyIDc1aDF2MWgtMXpNNDggNzVoMXYxaC0xek03MiA3NWgxdjFoLTF6TTMyIDc2aDF2MWgtMXpNMzkgNzZoMnYxaC0yek02NCA3NmgxdjFoLTF6TTcyIDc2aDJ2MWgtMnpNMzkgNzdoMnYxaC0yek02NCA3N2gydjFoLTJ6TTM0IDc4aDF2MWgtMXpNNjUgNzhoMXYxaC0xek02OSA3OGgydjFoLTJ6TTcwIDc5aDJ2MWgtMnpNMzUgODBoMXYxaC0xek01NSA4MGgxdjFoLTF6TTcxIDgwaDF2MWgtMXpNNDggODFoMnYxaC0yek01NCA4MWgydjFoLTJ6TTM2IDgyaDJ2MWgtMnpNNDggODJoMnYxaC0yek01NCA4MmgydjFoLTJ6TTY3IDgyaDF2MWgtMXpNMzMgODNoMnYxaC0yek02NiA4M2gxdjFoLTF6TTY5IDgzaDF2MWgtMXpNNzEgODNoMXYxaC0xek0zNCA4NGgydjFoLTJ6TTM5IDg0aDF2MWgtMXpNNjYgODRoMXYxaC0xek03MCA4NGgxdjFoLTF6TTY0IDg1aDF2MWgtMXpNNjYgODVoMXYxaC0xek02OSA4NWgxdjFoLTF6TTMzIDg2aDF2MWgtMXpNMzcgODZoMXYxaC0xek02MyA4NmgxdjFoLTF6TTY2IDg2aDN2MWgtM3pNMzcgODdoMXYxaC0xek02OCA4N2gxdjFoLTF6TTYxIDg4aDF2MWgtMXpNNjQgODhoMXYxaC0xek02NiA4OGgxdjFoLTF6TTM5IDg5aDJ2MWgtMnpNNTEgODloMXYxaC0xek02NCA4OWgzdjFoLTN6TTY5IDg5aDN2MWgtM3pNMzkgOTBoMXYxaC0xek02NCA5MGgydjFoLTJ6TTcwIDkwaDF2MWgtMXpNMzUgOTFoMXYxaC0xek0zOCA5MWgxdjFoLTF6TTQxIDkxaDF2MWgtMXpNNDMgOTFoMXYxaC0xek00NiA5MWgxdjFoLTF6TTU4IDkxaDF2MWgtMXpNNjEgOTFoMXYxaC0xek02MyA5MWgydjFoLTJ6TTY5IDkxaDF2MWgtMXpNMzYgOTJoMnYxaC0yek00MSA5MmgydjFoLTJ6TTU3IDkyaDJ2MWgtMnpNNjIgOTJoMnYxaC0yek02OCA5MmgxdjFoLTF6TTQxIDkzaDF2MWgtMXpNNTcgOTNoMnYxaC0yek02NyA5M2gxdjFoLTF6TTM4IDk0aDF2MWgtMXpNNDMgOTRoMnYxaC0yek00NiA5NGgxdjFoLTF6TTYxIDk0aDF2MWgtMXpNNjQgOTRoMXYxaC0xek0zOSA5NWgxdjFoLTF6TTQ0IDk1aDF2MWgtMXpNNjAgOTVoMXYxaC0xek02NCA5NWgydjFoLTJ6TTM4IDk2aDJ2MWgtMnpNNDQgOTZoMXYxaC0xek01OSA5NmgxdjFoLTF6TTY0IDk2aDF2MWgtMXpNNDEgOTdoMXYxaC0xek00NiA5N2gxdjFoLTF6TTUyIDk3aDF2MWgtMXpNNTggOTdoMXYxaC0xek02MiA5N2gydjFoLTJ6TTQxIDk4aDJ2MWgtMnpNNDYgOThoMnYxaC0yek01MiA5OGgxdjFoLTF6TTU3IDk4aDJ2MWgtMnpNNjIgOThoMXYxaC0xek00MSA5OWgxdjFoLTF6TTQzIDk5aDF2MWgtMXpNNDYgOTloMXYxaC0xek01MSA5OWgxdjFoLTF6TTU2IDk5aDF2MWgtMXpNNjEgOTloMnYxaC0yek00OSAxMDBoMXYxaC0xek01NSAxMDBoMXYxaC0xek02MCAxMDBoMnYxaC0yek00NCAxMDFoMnYxaC0yek00OSAxMDFoMnYxaC0yek01NCAxMDFoMnYxaC0yek02MCAxMDFoMXYxaC0xek00NiAxMDJoMXYxaC0xek00OSAxMDJoMXYxaC0xek01NCAxMDJoMXYxaC0xek01OSAxMDJoMXYxaC0xek00NiAxMDNoMnYxaC0yek01MiAxMDNoMXYxaC0xek01OCAxMDNoMXYxaC0xeiIvPjwvc3ZnPg==","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik01MCAyMmgydjFoLTJ6TTQ3IDIzaDF2MWgtMXpNNTEgMjNoMnYxaC0yek01NSAyM2gxdjFoLTF6TTYwIDIzaDF2MWgtMXpNNDYgMjRoMXYxaC0xek01MSAyNGgydjFoLTJ6TTQyIDI1aDF2MWgtMXpNNDUgMjVoMXYxaC0xek00OCAyNWgxdjFoLTF6TTUxIDI1aDF2MWgtMXpNNDMgMjZoMXYxaC0xek00NSAyNmgxdjFoLTF6TTQ4IDI2aDF2MWgtMXpNNjAgMjZoMXYxaC0xek00NCAyN2gxdjFoLTF6TTU5IDI3aDJ2MWgtMnpNNDIgMjhoMXYxaC0xek01OCAyOGgxdjFoLTF6TTYwIDI4aDF2MWgtMXpNNjIgMjhoMXYxaC0xek0zNiAyOWgydjFoLTJ6TTQwIDI5aDN2MWgtM3pNNTYgMjloM3YxaC0zek0zNiAzMGgxdjFoLTF6TTQxIDMwaDJ2MWgtMnpNNTYgMzBoMnYxaC0yek02MiAzMGgxdjFoLTF6TTY0IDMwaDF2MWgtMXpNNDIgMzFoMnYxaC0yek00OCAzMWgxdjFoLTF6TTU1IDMxaDF2MWgtMXpNNjIgMzFoMXYxaC0xek0zNCAzMmgxdjFoLTF6TTM4IDMyaDJ2MWgtMnpNNDQgMzJoMXYxaC0xek00OCAzMmgydjFoLTJ6TTU0IDMyaDJ2MWgtMnpNNjUgMzJoMnYxaC0yek0zNCAzM2gxdjFoLTF6TTM4IDMzaDF2MWgtMXpNNDggMzNoMnYxaC0yek01NCAzM2gxdjFoLTF6TTY1IDMzaDJ2MWgtMnpNMzcgMzRoMXYxaC0xek00NSAzNGgxdjFoLTF6TTQ4IDM0aDF2MWgtMXpNNTEgMzRoMXYxaC0xek01MyAzNGgxdjFoLTF6TTU5IDM0aDF2MWgtMXpNNjIgMzRoMnYxaC0yek02NSAzNGgxdjFoLTF6TTY3IDM0aDJ2MWgtMnpNMzYgMzVoMnYxaC0yek00MSAzNWgydjFoLTJ6TTQ2IDM1aDF2MWgtMXpNNjMgMzVoMnYxaC0yek02OCAzNWgydjFoLTJ6TTM1IDM2aDJ2MWgtMnpNNDIgMzZoMXYxaC0xek00NSAzNmgydjFoLTJ6TTU0IDM2aDF2MWgtMXpNNjIgMzZoM3YxaC0zek02OCAzNmgxdjFoLTF6TTM4IDM3aDF2MWgtMXpNNDQgMzdoMnYxaC0yek00OCAzN2gxdjFoLTF6TTU2IDM3aDF2MWgtMXpNMzMgMzhoMnYxaC0yek0zOCAzOGgydjFoLTJ6TTQ0IDM4aDF2MWgtMXpNNDggMzhoMnYxaC0yek01NSAzOGgydjFoLTJ6TTYxIDM4aDF2MWgtMXpNNjYgMzhoMXYxaC0xek0zOCAzOWgxdjFoLTF6TTU0IDM5aDJ2MWgtMnpNNjIgMzloMXYxaC0xek02NiAzOWgydjFoLTJ6TTM1IDQwaDJ2MWgtMnpNNDYgNDBoMXYxaC0xek01MCA0MGgxdjFoLTF6TTUzIDQwaDJ2MWgtMnpNNTggNDBoMXYxaC0xek02MiA0MGgydjFoLTJ6TTY4IDQwaDF2MWgtMXpNMzUgNDFoMnYxaC0yek00NiA0MWgxdjFoLTF6TTUzIDQxaDF2MWgtMXpNNTggNDFoMXYxaC0xek02MyA0MWgxdjFoLTF6TTY3IDQxaDN2MWgtM3pNMzIgNDJoMXYxaC0xek0zNCA0MmgydjFoLTJ6TTM4IDQyaDN2MWgtM3pNNDUgNDJoMXYxaC0xek00NyA0MmgzdjFoLTN6TTU3IDQyaDF2MWgtMXpNNjIgNDJoMXYxaC0xek02NSA0MmgxdjFoLTF6TTY3IDQyaDF2MWgtMXpNNjkgNDJoMXYxaC0xek0zMyA0M2gydjFoLTJ6TTM4IDQzaDJ2MWgtMnpNNDUgNDNoMXYxaC0xek00OCA0M2gxdjFoLTF6TTU2IDQzaDJ2MWgtMnpNNjAgNDNoMnYxaC0yek02NiA0M2gxdjFoLTF6TTMzIDQ0aDJ2MWgtMnpNMzggNDRoM3YxaC0zek00OCA0NGgxdjFoLTF6TTU1IDQ0aDJ2MWgtMnpNNjAgNDRoMXYxaC0xek02NSA0NGgxdjFoLTF6TTMyIDQ1aDF2MWgtMXpNMzUgNDVoMXYxaC0xek0zNyA0NWgxdjFoLTF6TTQwIDQ1aDF2MWgtMXpNNTAgNDVoMnYxaC0yek01NCA0NWgxdjFoLTF6TTYyIDQ1aDF2MWgtMXpNNjQgNDVoMXYxaC0xek02NyA0NWgzdjFoLTN6TTM2IDQ2aDJ2MWgtMnpNNDEgNDZoMnYxaC0yek00NiA0NmgydjFoLTJ6TTUxIDQ2aDF2MWgtMXpNNTMgNDZoMnYxaC0yek02MyA0NmgxdjFoLTF6TTY4IDQ2aDJ2MWgtMnpNMzUgNDdoMXYxaC0xek0zNyA0N2gxdjFoLTF6TTQwIDQ3aDF2MWgtMXpNNDIgNDdoMXYxaC0xek00NyA0N2gxdjFoLTF6TTUwIDQ3aDJ2MWgtMnpNNTMgNDdoMXYxaC0xek02MCA0N2gxdjFoLTF6TTYyIDQ3aDN2MWgtM3pNNjcgNDdoMnYxaC0yek0zMiA0OGg0djFoLTR6TTQwIDQ4aDF2MWgtMXpNNDcgNDhoMnYxaC0yek01MCA0OGgxdjFoLTF6TTUzIDQ4aDF2MWgtMXpNNTcgNDhoMXYxaC0xek02MCA0OGgxdjFoLTF6TTY2IDQ4aDJ2MWgtMnpNMzMgNDloMnYxaC0yek0zOSA0OWgxdjFoLTF6TTQ5IDQ5aDF2MWgtMXpNNTQgNDloMXYxaC0xek02NSA0OWgydjFoLTJ6TTM1IDUwaDF2MWgtMXpNNDAgNTBoMXYxaC0xek00MyA1MGgxdjFoLTF6TTU1IDUwaDF2MWgtMXpNNTkgNTBoMXYxaC0xek02MiA1MGgxdjFoLTF6TTY1IDUwaDF2MWgtMXpNNjcgNTBoMXYxaC0xek0zNSA1MWgydjFoLTJ6TTQwIDUxaDF2MWgtMXpNNDIgNTFoMnYxaC0yek00NiA1MWgydjFoLTJ6TTUxIDUxaDJ2MWgtMnpNNTYgNTFoMXYxaC0xek02MiA1MWgxdjFoLTF6TTY3IDUxaDN2MWgtM3pNMzYgNTJoMnYxaC0yek00MCA1MmgzdjFoLTN6TTQ1IDUyaDJ2MWgtMnpNNTIgNTJoMXYxaC0xek02OCA1MmgydjFoLTJ6TTc0IDUyaDJ2MWgtMnpNMzUgNTNoMXYxaC0xek0zNyA1M2gydjFoLTJ6TTQyIDUzaDJ2MWgtMnpNNDUgNTNoMXYxaC0xek02NiA1M2gydjFoLTJ6TTM0IDU0aDF2MWgtMXpNMzggNTRoMnYxaC0yek00MyA1NGgydjFoLTJ6TTQ4IDU0aDF2MWgtMXpNNjQgNTRoM3YxaC0zek0zNCA1NWgxdjFoLTF6TTM5IDU1aDF2MWgtMXpNNDMgNTVoM3YxaC0zek00OCA1NWgydjFoLTJ6TTYwIDU1aDF2MWgtMXpNNjUgNTVoMnYxaC0yek0zNSA1NmgxdjFoLTF6TTUxIDU2aDF2MWgtMXpNNTcgNTZoMXYxaC0xek0zNSA1N2gydjFoLTJ6TTUxIDU3aDJ2MWgtMnpNNTYgNTdoMnYxaC0yek01MSA1OGgxdjFoLTF6TTI5IDU5aDF2MWgtMXpNMzQgNTloMXYxaC0xek01MyA1OWgydjFoLTJ6TTU5IDU5aDJ2MWgtMnpNNzYgNTloMXYxaC0xek01NCA2MGgxdjFoLTF6TTU5IDYwaDF2MWgtMXpNNTYgNjFoMXYxaC0xek01OCA2MWgxdjFoLTF6TTU2IDYyaDJ2MWgtMnpNNTkgNjJoMXYxaC0xek01NiA2M2gydjFoLTJ6TTU5IDYzaDJ2MWgtMnpNMzQgNjRoMnYxaC0yek01NSA2NGgxdjFoLTF6TTYzIDY0aDF2MWgtMXpNMzMgNjVoMnYxaC0yek00OSA2NWgxdjFoLTF6TTU0IDY1aDJ2MWgtMnpNNTkgNjVoMnYxaC0yek02NCA2NWgydjFoLTJ6TTMyIDY2aDJ2MWgtMnpNNDggNjZoMXYxaC0xek01MyA2NmgzdjFoLTN6TTU4IDY2aDN2MWgtM3pNNjMgNjZoM3YxaC0zek03NiA2NmgxdjFoLTF6TTMyIDY3aDF2MWgtMXpNMzUgNjdoMXYxaC0xek0zNyA2N2gxdjFoLTF6TTQ3IDY3aDF2MWgtMXpNNTAgNjdoMnYxaC0yek01NSA2N2gxdjFoLTF6TTYzIDY3aDF2MWgtMXpNNjYgNjdoMXYxaC0xek0zNiA2OGgydjFoLTJ6TTUxIDY4aDF2MWgtMXpNNjIgNjhoMXYxaC0xek02NiA2OGgydjFoLTJ6TTc3IDY4aDF2MWgtMXpNMzUgNjloM3YxaC0zek00MCA2OWgxdjFoLTF6TTQzIDY5aDF2MWgtMXpNNDcgNjloMXYxaC0xek01MCA2OWgydjFoLTJ6TTU1IDY5aDF2MWgtMXpNNTggNjloMXYxaC0xek02MSA2OWgydjFoLTJ6TTY2IDY5aDF2MWgtMXpNNjggNjloMXYxaC0xek03NiA2OWgydjFoLTJ6TTM0IDcwaDF2MWgtMXpNNDggNzBoMXYxaC0xek01MCA3MGgxdjFoLTF6TTYwIDcwaDF2MWgtMXpNNjQgNzBoMnYxaC0yek02OCA3MGgxdjFoLTF6TTcxIDcwaDF2MWgtMXpNNzQgNzBoMXYxaC0xek0zMyA3MWgydjFoLTJ6TTQ5IDcxaDF2MWgtMXpNNTkgNzFoMnYxaC0yek02NCA3MWgxdjFoLTF6TTcwIDcxaDF2MWgtMXpNNzQgNzFoMnYxaC0yek0zNSA3MmgxdjFoLTF6TTM3IDcyaDF2MWgtMXpNNDAgNzJoMXYxaC0xek00NyA3MmgydjFoLTJ6TTYwIDcyaDF2MWgtMXpNNjMgNzJoMXYxaC0xek02NiA3MmgxdjFoLTF6TTczIDcyaDJ2MWgtMnpNNzYgNzJoMXYxaC0xek0zNSA3M2gzdjFoLTN6TTQyIDczaDF2MWgtMXpNNDYgNzNoM3YxaC0zek01MiA3M2gxdjFoLTF6TTYyIDczaDJ2MWgtMnpNNzIgNzNoMXYxaC0xek03NiA3M2gydjFoLTJ6TTgzIDczaDF2MWgtMXpNMzYgNzRoMnYxaC0yek00MSA3NGgydjFoLTJ6TTQ1IDc0aDJ2MWgtMnpNNDggNzRoMnYxaC0yek01MSA3NGgxdjFoLTF6TTYyIDc0aDJ2MWgtMnpNNjcgNzRoMnYxaC0yek03MSA3NGgydjFoLTJ6TTc3IDc0aDF2MWgtMXpNNDMgNzVoMXYxaC0xek00NSA3NWgxdjFoLTF6TTY2IDc1aDF2MWgtMXpNNjggNzVoMXYxaC0xek03MSA3NWgxdjFoLTF6TTc0IDc1aDF2MWgtMXpNNzYgNzVoMXYxaC0xek04MiA3NWgxdjFoLTF6TTM5IDc2aDF2MWgtMXpNNDQgNzZoMXYxaC0xek02OSA3NmgxdjFoLTF6TTc0IDc2aDJ2MWgtMnpNMzkgNzdoMXYxaC0xek00NCA3N2gydjFoLTJ6TTY4IDc3aDJ2MWgtMnpNNzQgNzdoMXYxaC0xek00MCA3OGgzdjFoLTN6TTYyIDc4aDJ2MWgtMnpNNjcgNzhoMnYxaC0yek00MSA3OWgydjFoLTJ6TTYyIDc5aDF2MWgtMXpNNjcgNzloMnYxaC0yek00MiA4MGgxdjFoLTF6TTQ1IDgwaDF2MWgtMXpNNjIgODBoMnYxaC0yek02NiA4MGgzdjFoLTN6TTQ4IDgxaDJ2MWgtMnpNNTkgODFoMnYxaC0yek02NSA4MWgxdjFoLTF6TTI1IDgyaDF2MWgtMXpNMzAgODJoMXYxaC0xek0zNCA4MmgxdjFoLTF6TTM5IDgyaDF2MWgtMXpNNDggODJoMnYxaC0yek01NCA4MmgxdjFoLTF6TTU5IDgyaDJ2MWgtMnpNNjQgODJoMXYxaC0xek00NSA4M2gxdjFoLTF6TTQ4IDgzaDF2MWgtMXpNNTAgODNoMXYxaC0xek01MyA4M2gxdjFoLTF6TTU2IDgzaDF2MWgtMXpNNjAgODNoMXYxaC0xek02MyA4M2gxdjFoLTF6TTcxIDgzaDF2MWgtMXpNNDAgODRoMnYxaC0yek00NiA4NGgxdjFoLTF6TTUxIDg0aDF2MWgtMXpNNTYgODRoMnYxaC0yek02MiA4NGgxdjFoLTF6TTcxIDg0aDJ2MWgtMnpNNDUgODVoMXYxaC0xek01NSA4NWgxdjFoLTF6TTYwIDg1aDN2MWgtM3pNNjYgODVoMnYxaC0yek03MiA4NWgxdjFoLTF6TTM4IDg2aDF2MWgtMXpNNDEgODZoMnYxaC0yek00NCA4NmgxdjFoLTF6TTUxIDg2aDJ2MWgtMnpNNTcgODZoMXYxaC0xek02NSA4NmgydjFoLTJ6TTQ1IDg3aDF2MWgtMXpNNTAgODdoMnYxaC0yek01NSA4N2gydjFoLTJ6TTY0IDg3aDJ2MWgtMnpNMzYgODhoMXYxaC0xek00NSA4OGgydjFoLTJ6TTUwIDg4aDJ2MWgtMnpNNDIgODloMXYxaC0xek00NyA4OWgxdjFoLTF6TTU4IDkxaDF2MWgtMXpNNTggOTJoMXYxaC0xek01MSA5NWgydjFoLTJ6TTUzIDk2aDV2MWgtNXpNNTkgOTZoMXYxaC0xek01MiA5N2g3djFoLTd6TTQ5IDk4aDF2MWgtMXpNNTYgOTloMnYxaC0yek01NCAxMDBoMXYxaC0xek02MCAxMDJoMXYxaC0xek01NCAxMDNoMnYxaC0yek01OCAxMDNoMnYxaC0yek01NCAxMDRoMXYxaC0xek01OSAxMDRoMnYxaC0yeiIvPjwvc3ZnPg==","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik00OSAxNWgxdjFoLTF6TTUxIDE2aDF2MWgtMXpNNDQgMThoMnYxaC0yek00OSAxOGgydjFoLTJ6TTU0IDE4aDJ2MWgtMnpNNDMgMTloMXYxaC0xek00NSAxOWgxdjFoLTF6TTQ4IDE5aDF2MWgtMXpNNTEgMTloMXYxaC0xek01NCAxOWgzdjFoLTN6TTU5IDE5aDF2MWgtMXpNNDIgMjBoMXYxaC0xek00NyAyMGgydjFoLTJ6TTU4IDIwaDF2MWgtMXpNNDYgMjFoMnYxaC0yek01NyAyMWgydjFoLTJ6TTM4IDIyaDF2MWgtMXpNNDAgMjJoMXYxaC0xek00MyAyMmgydjFoLTJ6TTQ2IDIyaDF2MWgtMXpNNTYgMjJoMXYxaC0xek01OSAyMmgxdjFoLTF6TTQwIDIzaDF2MWgtMXpNNTUgMjNoMXYxaC0xek02MCAyM2gydjFoLTJ6TTY1IDIzaDF2MWgtMXpNNTUgMjRoMnYxaC0yek02MSAyNGgxdjFoLTF6TTY0IDI0aDF2MWgtMXpNNjYgMjRoMXYxaC0xek0zMiAyNWgydjFoLTJ6TTM2IDI1aDN2MWgtM3pNNTEgMjVoM3YxaC0zek01NiAyNWgxdjFoLTF6TTYyIDI1aDF2MWgtMXpNNjYgMjVoMXYxaC0xek0zMSAyNmgydjFoLTJ6TTM2IDI2aDJ2MWgtMnpNNDcgMjZoMXYxaC0xek01MiAyNmgydjFoLTJ6TTYyIDI2aDF2MWgtMXpNNjUgMjZoMnYxaC0yek02OCAyNmgxdjFoLTF6TTM3IDI3aDJ2MWgtMnpNNTggMjdoMnYxaC0yek02MyAyN2gydjFoLTJ6TTY2IDI3aDJ2MWgtMnpNMjkgMjhoMXYxaC0xek0zMyAyOGgzdjFoLTN6TTQ0IDI4aDF2MWgtMXpNNDkgMjhoM3YxaC0zek01NCAyOGgydjFoLTJ6TTYwIDI4aDF2MWgtMXpNNzAgMjhoMXYxaC0xek0yOSAyOWgxdjFoLTF6TTM0IDI5aDF2MWgtMXpNMzkgMjloMXYxaC0xek00NCAyOWgydjFoLTJ6TTQ5IDI5aDJ2MWgtMnpNNTUgMjloMXYxaC0xek01OSAyOWgydjFoLTJ6TTcwIDI5aDF2MWgtMXpNMzIgMzBoMnYxaC0yek00MSAzMGgxdjFoLTF6TTQzIDMwaDF2MWgtMXpNNDYgMzBoMXYxaC0xek00OSAzMGgxdjFoLTF6TTU1IDMwaDJ2MWgtMnpNNTggMzBoMnYxaC0yek02NCAzMGgxdjFoLTF6TTY2IDMwaDJ2MWgtMnpNNjkgMzBoMXYxaC0xek03MiAzMGgxdjFoLTF6TTMxIDMxaDJ2MWgtMnpNMzcgMzFoMXYxaC0xek00MSAzMWgydjFoLTJ6TTQ3IDMxaDF2MWgtMXpNNTcgMzFoMnYxaC0yek02NyAzMWgydjFoLTJ6TTcyIDMxaDJ2MWgtMnpNMzEgMzJoMnYxaC0yek0zNyAzMmgxdjFoLTF6TTQxIDMyaDJ2MWgtMnpNNTcgMzJoMnYxaC0yek02NyAzMmgydjFoLTJ6TTcyIDMyaDF2MWgtMXpNMzMgMzNoMXYxaC0xek00MyAzM2gydjFoLTJ6TTU0IDMzaDF2MWgtMXpNNTggMzNoMXYxaC0xek02MSAzM2gxdjFoLTF6TTY2IDMzaDJ2MWgtMnpNNzIgMzNoMXYxaC0xek0yOSAzNGgxdjFoLTF6TTMzIDM0aDN2MWgtM3pNMzkgMzRoMnYxaC0yek00NCAzNGgxdjFoLTF6TTU0IDM0aDJ2MWgtMnpNNjAgMzRoMXYxaC0xek02NSAzNGgxdjFoLTF6TTcwIDM0aDF2MWgtMXpNMjkgMzVoMXYxaC0xek0zMyAzNWgydjFoLTJ6TTM5IDM1aDJ2MWgtMnpNNDQgMzVoMXYxaC0xek01MCAzNWgydjFoLTJ6TTUzIDM1aDN2MWgtM3pNNTkgMzVoMnYxaC0yek02NSAzNWgydjFoLTJ6TTcwIDM1aDJ2MWgtMnpNMzEgMzZoMXYxaC0xek00MSAzNmgxdjFoLTF6TTUzIDM2aDF2MWgtMXpNNTggMzZoMXYxaC0xek02NiAzNmgydjFoLTJ6TTcyIDM2aDF2MWgtMXpNMzEgMzdoMnYxaC0yek00MSAzN2gydjFoLTJ6TTUyIDM3aDF2MWgtMXpNNTUgMzdoMXYxaC0xek01NyAzN2gydjFoLTJ6TTYyIDM3aDJ2MWgtMnpNNjcgMzdoMXYxaC0xek03MiAzN2gydjFoLTJ6TTMwIDM4aDJ2MWgtMnpNMzUgMzhoMnYxaC0yek00MSAzOGgxdjFoLTF6TTQzIDM4aDF2MWgtMXpNNTEgMzhoMXYxaC0xek02MSAzOGgydjFoLTJ6TTY3IDM4aDF2MWgtMXpNNjkgMzhoMXYxaC0xek03MSAzOGgydjFoLTJ6TTc0IDM4aDF2MWgtMXpNMjkgMzloMnYxaC0yek0zNCAzOWgxdjFoLTF6TTQwIDM5aDF2MWgtMXpNNDMgMzloMnYxaC0yek01MCAzOWgxdjFoLTF6TTYwIDM5aDJ2MWgtMnpNNjQgMzloMnYxaC0yek02OSAzOWgydjFoLTJ6TTI4IDQwaDN2MWgtM3pNMzQgNDBoMXYxaC0xek00NCA0MGgxdjFoLTF6TTYwIDQwaDJ2MWgtMnpNNjQgNDBoMnYxaC0yek02OSA0MGgydjFoLTJ6TTI4IDQxaDF2MWgtMXpNMzAgNDFoMXYxaC0xek0zMyA0MWgxdjFoLTF6TTM1IDQxaDJ2MWgtMnpNNDYgNDFoMXYxaC0xek01OSA0MWgxdjFoLTF6TTY2IDQxaDF2MWgtMXpNNjkgNDFoMXYxaC0xek03MSA0MWgydjFoLTJ6TTc0IDQxaDF2MWgtMXpNMzIgNDJoMXYxaC0xek0zNyA0MmgydjFoLTJ6TTQxIDQyaDN2MWgtM3pNNDYgNDJoMnYxaC0yek01NyA0MmgydjFoLTJ6TTcyIDQyaDJ2MWgtMnpNMzIgNDNoMXYxaC0xek0zNyA0M2gxdjFoLTF6TTQyIDQzaDJ2MWgtMnpNNDYgNDNoMnYxaC0yek01OCA0M2gxdjFoLTF6TTY3IDQzaDJ2MWgtMnpNNzIgNDNoMXYxaC0xek0yOCA0NGgxdjFoLTF6TTMwIDQ0aDF2MWgtMXpNMzMgNDRoMXYxaC0xek0zNSA0NGgxdjFoLTF6TTQzIDQ0aDF2MWgtMXpNNDYgNDRoMXYxaC0xek00OSA0NGgzdjFoLTN6TTU0IDQ0aDN2MWgtM3pNNTkgNDRoM3YxaC0zek02NCA0NGgxdjFoLTF6TTY2IDQ0aDF2MWgtMXpNNzAgNDRoMnYxaC0yek0yOCA0NWgydjFoLTJ6TTM0IDQ1aDJ2MWgtMnpNNDkgNDVoMnYxaC0yek01NCA0NWgydjFoLTJ6TTYwIDQ1aDF2MWgtMXpNNjUgNDVoMXYxaC0xek03MCA0NWgxdjFoLTF6TTM1IDQ2aDF2MWgtMXpNNTUgNDZoMnYxaC0yek02NCA0NmgxdjFoLTF6TTY2IDQ2aDF2MWgtMXpNNjkgNDZoMXYxaC0xek0zMCA0N2gzdjFoLTN6TTM2IDQ3aDF2MWgtMXpNMzggNDdoMXYxaC0xek00MiA0N2gydjFoLTJ6TTQ2IDQ3aDN2MWgtM3pNNTEgNDdoMnYxaC0yek02MyA0N2gxdjFoLTF6TTY3IDQ3aDF2MWgtMXpNNjkgNDdoMXYxaC0xek03MSA0N2g0djFoLTR6TTI1IDQ4aDF2MWgtMXpNMzEgNDhoMnYxaC0yek0zNiA0OGgydjFoLTJ6TTQxIDQ4aDJ2MWgtMnpNNDcgNDhoMXYxaC0xek01MiA0OGgxdjFoLTF6TTY1IDQ4aDF2MWgtMXpNNjcgNDhoMnYxaC0yek03MiA0OGgydjFoLTJ6TTc5IDQ4aDF2MWgtMXpNMjUgNDloMXYxaC0xek0zMiA0OWgydjFoLTJ6TTM4IDQ5aDF2MWgtMXpNNDEgNDloMXYxaC0xek00MyA0OWgxdjFoLTF6TTY0IDQ5aDF2MWgtMXpNNjYgNDloMnYxaC0yek02OSA0OWgxdjFoLTF6TTMwIDUwaDF2MWgtMXpNMzMgNTBoMnYxaC0yek0zOCA1MGgxdjFoLTF6TTQwIDUwaDF2MWgtMXpNNjAgNTBoMnYxaC0yek02NCA1MGgxdjFoLTF6TTY2IDUwaDF2MWgtMXpNNzAgNTBoMnYxaC0yek0yOSA1MWgxdjFoLTF6TTM0IDUxaDJ2MWgtMnpNMzkgNTFoMnYxaC0yek00NCA1MWgxdjFoLTF6TTYwIDUxaDJ2MWgtMnpNNjQgNTFoM3YxaC0zek03MCA1MWgxdjFoLTF6TTMwIDUyaDF2MWgtMXpNMzUgNTJoMXYxaC0xek00MSA1MmgxdjFoLTF6TTQzIDUyaDF2MWgtMXpNNDYgNTJoMXYxaC0xek01NiA1MmgxdjFoLTF6TTYxIDUyaDF2MWgtMXpNNjQgNTJoMXYxaC0xek02NiA1MmgxdjFoLTF6TTY5IDUyaDF2MWgtMXpNNzQgNTJoMXYxaC0xek0zMSA1M2gydjFoLTJ6TTQ3IDUzaDF2MWgtMXpNNTIgNTNoMnYxaC0yek03MyA1M2gydjFoLTJ6TTMxIDU0aDF2MWgtMXpNNDYgNTRoMnYxaC0yek01MiA1NGgxdjFoLTF6TTczIDU0aDF2MWgtMXpNMjQgNTVoMXYxaC0xek0yOSA1NWgydjFoLTJ6TTQ2IDU1aDF2MWgtMXpNNDkgNTVoMXYxaC0xek01NSA1NWgydjFoLTJ6TTc0IDU1aDN2MWgtM3pNODAgNTVoMXYxaC0xek0yOSA1NmgxdjFoLTF6TTQ5IDU2aDJ2MWgtMnpNNTQgNTZoMnYxaC0yek03NSA1NmgydjFoLTJ6TTgwIDU2aDF2MWgtMXpNNDkgNTdoMXYxaC0xek01NCA1N2gxdjFoLTF6TTQ2IDU4aDF2MWgtMXpNNTEgNThoMnYxaC0yek01MiA1OWgxdjFoLTF6TTU1IDU5aDF2MWgtMXpNMzAgNjBoMXYxaC0xek00OCA2MGgxdjFoLTF6TTUxIDYwaDF2MWgtMXpNNTkgNjBoMXYxaC0xek0yOSA2MWgydjFoLTJ6TTUwIDYxaDF2MWgtMXpNNTkgNjFoMnYxaC0yek0yOCA2MmgydjFoLTJ6TTQzIDYyaDJ2MWgtMnpNNDkgNjJoMnYxaC0yek01NCA2MmgzdjFoLTN6TTU5IDYyaDN2MWgtM3pNODAgNjJoMXYxaC0xek0yOCA2M2gxdjFoLTF6TTMwIDYzaDF2MWgtMXpNMzMgNjNoMXYxaC0xek00MyA2M2gxdjFoLTF6TTQ2IDYzaDF2MWgtMXpNNDggNjNoMXYxaC0xek01MSA2M2gxdjFoLTF6TTU0IDYzaDF2MWgtMXpNNTYgNjNoMXYxaC0xek01OSA2M2gxdjFoLTF6TTcxIDYzaDJ2MWgtMnpNNzQgNjNoMXYxaC0xek0zMSA2NGgydjFoLTJ6TTQ2IDY0aDJ2MWgtMnpNNTcgNjRoMnYxaC0yek02MiA2NGgydjFoLTJ6TTcyIDY0aDJ2MWgtMnpNMzEgNjVoM3YxaC0zek00NiA2NWgxdjFoLTF6TTU3IDY1aDJ2MWgtMnpNNjIgNjVoMnYxaC0yek02NiA2NWgxdjFoLTF6TTcyIDY1aDF2MWgtMXpNNzQgNjVoMXYxaC0xek0zMCA2NmgxdjFoLTF6TTMzIDY2aDF2MWgtMXpNMzYgNjZoMXYxaC0xek00MyA2NmgxdjFoLTF6TTQ2IDY2aDF2MWgtMXpNNDggNjZoMXYxaC0xek01MSA2NmgxdjFoLTF6TTU2IDY2aDF2MWgtMXpNNTkgNjZoM3YxaC0zek02NCA2NmgxdjFoLTF6TTY2IDY2aDF2MWgtMXpNNjkgNjZoMXYxaC0xek03MSA2NmgxdjFoLTF6TTc0IDY2aDF2MWgtMXpNMjkgNjdoMXYxaC0xek01NSA2N2gxdjFoLTF6TTYwIDY3aDF2MWgtMXpNNjUgNjdoMnYxaC0yek03MCA2N2gxdjFoLTF6TTMwIDY4aDF2MWgtMXpNNDMgNjhoMXYxaC0xek01NSA2OGgydjFoLTJ6TTU5IDY4aDF2MWgtMXpNNjEgNjhoMXYxaC0xek02NiA2OGgxdjFoLTF6TTY5IDY4aDF2MWgtMXpNNzEgNjhoMXYxaC0xek0zMSA2OWgzdjFoLTN6TTQxIDY5aDR2MWgtNHpNNDggNjloMXYxaC0xek01NiA2OWgxdjFoLTF6TTU4IDY5aDJ2MWgtMnpNNjcgNjloMXYxaC0xek03MiA2OWgxdjFoLTF6TTMxIDcwaDJ2MWgtMnpNMzcgNzBoMXYxaC0xek00MSA3MGgydjFoLTJ6TTQ0IDcwaDF2MWgtMXpNNDcgNzBoMXYxaC0xek01NyA3MGgydjFoLTJ6TTYzIDcwaDF2MWgtMXpNNjcgNzBoMnYxaC0yek03MiA3MGgydjFoLTJ6TTc4IDcwaDF2MWgtMXpNMzIgNzFoMnYxaC0yek0zOCA3MWgxdjFoLTF6TTQxIDcxaDF2MWgtMXpNNDMgNzFoMXYxaC0xek00NiA3MWgxdjFoLTF6TTU2IDcxaDF2MWgtMXpNNTggNzFoMXYxaC0xek02NCA3MWgxdjFoLTF6TTY2IDcxaDJ2MWgtMnpNNjkgNzFoMXYxaC0xek03MiA3MWgxdjFoLTF6TTM0IDcyaDJ2MWgtMnpNNDAgNzJoMXYxaC0xek01NiA3MmgxdjFoLTF6TTY0IDcyaDF2MWgtMXpNNjYgNzJoMXYxaC0xek03MCA3MmgxdjFoLTF6TTM0IDczaDJ2MWgtMnpNNDAgNzNoMXYxaC0xek02NCA3M2gydjFoLTJ6TTcwIDczaDF2MWgtMXpNMzMgNzRoMXYxaC0xek0zNSA3NGgydjFoLTJ6TTM4IDc0aDF2MWgtMXpNNDEgNzRoMXYxaC0xek00NiA3NGgxdjFoLTF6TTU4IDc0aDF2MWgtMXpNNjEgNzRoMXYxaC0xek02MyA3NGgydjFoLTJ6TTY2IDc0aDF2MWgtMXpNNjkgNzRoMXYxaC0xek0zNiA3NWgydjFoLTJ6TTU3IDc1aDJ2MWgtMnpNNjIgNzVoMnYxaC0yek0zNyA3NmgydjFoLTJ6TTU3IDc2aDJ2MWgtMnpNNjEgNzZoM3YxaC0zek00MyA3N2gydjFoLTJ6TTQ2IDc3aDF2MWgtMXpNNTUgNzdoMnYxaC0yek02MSA3N2gxdjFoLTF6TTY0IDc3aDF2MWgtMXpNMjkgNzhoMXYxaC0xek0zNCA3OGgxdjFoLTF6TTQ0IDc4aDJ2MWgtMnpNNTAgNzhoMXYxaC0xek01NSA3OGgxdjFoLTF6TTYwIDc4aDF2MWgtMXpNNDMgNzloMnYxaC0yek00OSA3OWgxdjFoLTF6TTU1IDc5aDJ2MWgtMnpNNTkgNzloMXYxaC0xek0zNiA4MGgxdjFoLTF6TTQxIDgwaDF2MWgtMXpNNDYgODBoMnYxaC0yek01MSA4MGgydjFoLTJ6TTU4IDgwaDF2MWgtMXpNNjcgODBoMXYxaC0xek0zNiA4MWgydjFoLTJ6TTQyIDgxaDF2MWgtMXpNNDcgODFoMXYxaC0xek01MiA4MWgydjFoLTJ6TTU3IDgxaDJ2MWgtMnpNNjIgODFoMXYxaC0xek02NyA4MWgydjFoLTJ6TTQzIDgyaDF2MWgtMXpNNDYgODJoMnYxaC0yek01NiA4MmgxdjFoLTF6TTYxIDgyaDJ2MWgtMnpNMzUgODNoMXYxaC0xek00OSA4M2gydjFoLTJ6TTU1IDgzaDF2MWgtMXpNNTkgODNoM3YxaC0zek00MCA4NGgydjFoLTJ6TTQ5IDg0aDJ2MWgtMnpNNTQgODRoMnYxaC0yek0zOCA4NWgxdjFoLTF6TTQwIDg1aDJ2MWgtMnpNNDYgODVoMXYxaC0xek01MSA4NWgxdjFoLTF6TTU0IDg1aDF2MWgtMXpNNTYgODVoMXYxaC0xek00MCA4NmgydjFoLTJ6TTQwIDg3aDN2MWgtM3pNNDEgODhoMnYxaC0yek02NSA4OWgxdjFoLTF6TTQ2IDkwaDF2MWgtMXpNNjAgOTBoMXYxaC0xek00NiA5MWgzdjFoLTN6TTY1IDkxaDF2MWgtMXpNNDggOTJoMTF2MWgtMTF6TTYzIDkyaDF2MWgtMXpNNjUgOTJoMXYxaC0xek00MSA5M2gxdjFoLTF6TTQ4IDkzaDEwdjFoLTEwek02MSA5M2gxdjFoLTF6TTYzIDkzaDJ2MWgtMnpNNDkgOTRoN3YxaC03ek02MSA5NGgxdjFoLTF6TTYwIDk1aDJ2MWgtMnpNNDMgOTZoMXYxaC0xek01OCA5NmgxdjFoLTF6TTYxIDk2aDF2MWgtMXpNNTggOTdoMXYxaC0xek00NiA5OGgydjFoLTJ6TTU3IDk4aDJ2MWgtMnpNNDkgOTloM3YxaC0zek01NCA5OWgxdjFoLTF6TTQ5IDEwMGgydjFoLTJ6TTU0IDEwMGgydjFoLTJ6Ii8+PC9zdmc+","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik01NyAyMGgzdjFoLTN6TTQ5IDIxaDF2MWgtMXpNNTAgMjJoMnYxaC0yek00MyAyM2gxdjFoLTF6TTQ4IDIzaDF2MWgtMXpNNDIgMjRoMXYxaC0xek01OSAyNGgxdjFoLTF6TTQxIDI1aDF2MWgtMXpNNDYgMjVoMXYxaC0xek01NyAyNWgxdjFoLTF6TTQwIDI2aDF2MWgtMXpNNDUgMjZoMXYxaC0xek00OCAyNmgxdjFoLTF6TTUzIDI2aDF2MWgtMXpNMzkgMjdoMXYxaC0xek00OCAyN2gydjFoLTJ6TTU0IDI3aDF2MWgtMXpNNjYgMjdoMXYxaC0xek0zOCAyOGgydjFoLTJ6TTQ4IDI4aDJ2MWgtMnpNNTQgMjhoMXYxaC0xek02NSAyOGgydjFoLTJ6TTM3IDI5aDF2MWgtMXpNNDIgMjloMXYxaC0xek00OCAyOWgxdjFoLTF6TTYyIDI5aDF2MWgtMXpNNjUgMjloMXYxaC0xek02NyAyOWgydjFoLTJ6TTM2IDMwaDF2MWgtMXpNNDEgMzBoMnYxaC0yek01MSAzMGgxdjFoLTF6TTY0IDMwaDF2MWgtMXpNNjggMzBoMnYxaC0yek0zNSAzMWgydjFoLTJ6TTQwIDMxaDN2MWgtM3pNNTEgMzFoMXYxaC0xek02MyAzMWgydjFoLTJ6TTY4IDMxaDJ2MWgtMnpNNDAgMzJoMXYxaC0xek01NSAzMmgxdjFoLTF6TTM5IDMzaDF2MWgtMXpNNTQgMzNoMXYxaC0xek02MCAzM2gydjFoLTJ6TTY1IDMzaDJ2MWgtMnpNMzggMzRoMXYxaC0xek01MyAzNGgxdjFoLTF6TTYwIDM0aDF2MWgtMXpNNjIgMzRoMXYxaC0xek02NiAzNGgydjFoLTJ6TTQyIDM1aDF2MWgtMXpNNTEgMzZoMXYxaC0xek02MyAzNmgydjFoLTJ6TTY4IDM2aDF2MWgtMXpNMzUgMzdoMXYxaC0xek01MCAzN2gxdjFoLTF6TTY0IDM3aDF2MWgtMXpNNjcgMzdoMXYxaC0xek03MCAzN2gxdjFoLTF6TTM0IDM4aDF2MWgtMXpNNzAgMzhoMXYxaC0xek0zMyAzOWgxdjFoLTF6TTY2IDM5aDF2MWgtMXpNNzEgMzloMnYxaC0yek00OSA0MGgxdjFoLTF6TTY3IDQwaDF2MWgtMXpNNjkgNDFoMXYxaC0xek03MSA0NGgxdjFoLTF6TTcyIDQ1aDF2MWgtMXpNNTEgNDZoMXYxaC0xek01MSA0N2gxdjFoLTF6TTUxIDQ4aDF2MWgtMXpNMzMgNDloMnYxaC0yek00OSA0OWgxdjFoLTF6TTcxIDQ5aDF2MWgtMXpNMzMgNTBoMXYxaC0xek00OCA1MGgydjFoLTJ6TTcxIDUwaDF2MWgtMXpNNDUgNTFoMXYxaC0xek00OCA1MWgxdjFoLTF6TTU5IDUxaDF2MWgtMXpNNjggNTFoMXYxaC0xek0zNiA1MmgxdjFoLTF6TTQxIDUyaDF2MWgtMXpNNDYgNTJoMXYxaC0xek02OCA1MmgydjFoLTJ6TTM1IDUzaDF2MWgtMXpNNDAgNTNoMnYxaC0yek00NiA1M2gydjFoLTJ6TTYyIDUzaDF2MWgtMXpNNjggNTNoMXYxaC0xek03MyA1M2gxdjFoLTF6TTMzIDU0aDF2MWgtMXpNMzkgNTRoMnYxaC0yek00MyA1NGgxdjFoLTF6TTMzIDU1aDJ2MWgtMnpNMzggNTVoMnYxaC0yek00MyA1NWgydjFoLTJ6TTY0IDU1aDF2MWgtMXpNNzEgNTVoMXYxaC0xek0zMiA1NmgxdjFoLTF6TTM4IDU2aDF2MWgtMXpNNjQgNTZoMXYxaC0xek0zNiA1N2gxdjFoLTF6TTQyIDU3aDF2MWgtMXpNNDYgNTdoMXYxaC0xek0zMSA1OGgxdjFoLTF6TTM2IDU4aDF2MWgtMXpNNDEgNThoMnYxaC0yek00NiA1OGgxdjFoLTF6TTUxIDU4aDF2MWgtMXpNNjcgNThoMXYxaC0xek03MiA1OGgxdjFoLTF6TTMyIDU5aDF2MWgtMXpNMzUgNTloMXYxaC0xek00MCA1OWgxdjFoLTF6TTUxIDU5aDF2MWgtMXpNNTUgNTloMXYxaC0xek02NiA1OWgxdjFoLTF6TTM0IDYwaDF2MWgtMXpNNDQgNjBoMXYxaC0xek00OCA2MGgxdjFoLTF6TTU0IDYwaDF2MWgtMXpNNTkgNjBoMnYxaC0yek02NSA2MGgxdjFoLTF6TTMzIDYxaDF2MWgtMXpNNDQgNjFoMXYxaC0xek00OCA2MWgxdjFoLTF6TTUzIDYxaDF2MWgtMXpNNTkgNjFoMXYxaC0xek02NCA2MWgydjFoLTJ6TTMyIDYyaDF2MWgtMXpNMzcgNjJoMXYxaC0xek00MCA2MmgxdjFoLTF6TTUwIDYyaDF2MWgtMXpNNTMgNjJoMXYxaC0xek01NSA2MmgxdjFoLTF6TTU4IDYyaDF2MWgtMXpNNjMgNjJoMXYxaC0xek03MSA2MmgxdjFoLTF6TTM2IDYzaDJ2MWgtMnpNNDIgNjNoMXYxaC0xek00NiA2M2gydjFoLTJ6TTUxIDYzaDF2MWgtMXpNNTcgNjNoMXYxaC0xek02MSA2M2gxdjFoLTF6TTc3IDYzaDF2MWgtMXpNNDIgNjRoMXYxaC0xek00NyA2NGgxdjFoLTF6TTUxIDY0aDF2MWgtMXpNNTcgNjRoMXYxaC0xek02MyA2NGgxdjFoLTF6TTcxIDY0aDF2MWgtMXpNNDAgNjVoMXYxaC0xek01MCA2NWgxdjFoLTF6TTUzIDY1aDN2MWgtM3pNNjAgNjVoMXYxaC0xek02MyA2NWgxdjFoLTF6TTY2IDY1aDF2MWgtMXpNNDggNjZoMnYxaC0yek01NCA2NmgxdjFoLTF6TTU5IDY2aDJ2MWgtMnpNNjUgNjZoMXYxaC0xek0zNSA2N2gxdjFoLTF6TTQ4IDY3aDF2MWgtMXpNNTMgNjdoMXYxaC0xek02MCA2N2gxdjFoLTF6TTUxIDY4aDJ2MWgtMnpNNjIgNjhoMXYxaC0xek01MSA2OWgxdjFoLTF6TTY2IDY5aDF2MWgtMXpNNjEgNzBoMXYxaC0xek02NiA3MGgxdjFoLTF6TTc3IDc0aDF2MWgtMXpNODMgNzRoMXYxaC0xek0zOSA3NWgxdjFoLTF6TTczIDc1aDF2MWgtMXpNNzcgNzVoMXYxaC0xek0zOSA3NmgydjFoLTJ6TTczIDc2aDF2MWgtMXpNMzYgNzloMnYxaC0yek01OSA3OWgxdjFoLTF6TTc3IDc5aDF2MWgtMXpNNDQgODBoMXYxaC0xek02OSA4MGgxdjFoLTF6TTc3IDgwaDF2MWgtMXpNMzggODFoMXYxaC0xek00MyA4MWgydjFoLTJ6TTY4IDgxaDJ2MWgtMnpNMzggODJoMXYxaC0xek03NCA4MmgxdjFoLTF6TTc1IDgzaDF2MWgtMXpNNDAgODRoMXYxaC0xek01MyA4NGgxdjFoLTF6TTU5IDg0aDF2MWgtMXpNNzIgODVoMXYxaC0xek0zMiA4NmgydjFoLTJ6TTQ0IDg2aDF2MWgtMXpNNzEgODZoMXYxaC0xek0yOSA4N2gydjFoLTJ6TTc0IDg3aDJ2MWgtMnpNMzAgODhoMXYxaC0xek0zNSA4OGgxdjFoLTF6TTcwIDg4aDF2MWgtMXpNNzQgODhoMnYxaC0yek01OSA4OWgxdjFoLTF6TTY4IDg5aDF2MWgtMXpNNTggOTBoMXYxaC0xek02MyA5MGgydjFoLTJ6TTYwIDkyaDF2MWgtMXpNNjIgOTJoMXYxaC0xek02NyA5MmgxdjFoLTF6TTQzIDkzaDJ2MWgtMnpNNjEgOTNoMXYxaC0xek02NiA5M2gxdjFoLTF6TTQzIDk0aDF2MWgtMXpNMzggOTVoMXYxaC0xek00MCA5NWgxdjFoLTF6TTQ1IDk1aDF2MWgtMXpNNDcgOTVoMXYxaC0xek01OCA5NWgydjFoLTJ6TTQxIDk2aDF2MWgtMXpNNDYgOTZoMXYxaC0xek02MyA5NmgxdjFoLTF6TTQ2IDk3aDF2MWgtMXpNNjIgOTdoMnYxaC0yek02MCA5OGgxdjFoLTF6TTU1IDk5aDJ2MWgtMnpNNjAgOTloMXYxaC0xek01NCAxMDBoMnYxaC0yek02MCAxMDBoMXYxaC0xek01OSAxMDFoMXYxaC0xek01NiAxMDJoMXYxaC0xek02MSAxMDJoMXYxaC0xek00NSAxMDNoMXYxaC0xek00OCAxMDNoMXYxaC0xek01MCAxMDNoMXYxaC0xek01NSAxMDNoMXYxaC0xek02MCAxMDNoMXYxaC0xek02NiAxMDNoMXYxaC0xek01NCAxMDRoMXYxaC0xek01OSAxMDRoMnYxaC0yek02NCAxMDRoMnYxaC0yek00OSAxMDVoMXYxaC0xek01NCAxMDVoMXYxaC0xek01OCAxMDVoMnYxaC0yek02NCAxMDVoMnYxaC0yek01MCAxMDZoMnYxaC0yek01MyAxMDZoMXYxaC0xek01NiAxMDZoMXYxaC0xek01OCAxMDZoMXYxaC0xek02MyAxMDZoMXYxaC0xek01MSAxMDdoMXYxaC0xek01NyAxMDdoMXYxaC0xek02MiAxMDdoMXYxaC0xeiIvPjwvc3ZnPg==","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik02MCAyNGgxdjFoLTF6TTYwIDI1aDF2MWgtMXpNNjkgMjVoMnYxaC0yek00OSAyNmgxdjFoLTF6TTU4IDI2aDF2MWgtMXpNMzkgMjdoMXYxaC0xek00MyAyN2gxdjFoLTF6TTQ5IDI3aDF2MWgtMXpNNTcgMjdoMnYxaC0yek02MiAyN2gydjFoLTJ6TTUxIDI4aDJ2MWgtMnpNNDUgMjloMXYxaC0xek01MSAyOWgxdjFoLTF6TTY2IDI5aDF2MWgtMXpNNDQgMzBoMXYxaC0xek01MCAzMGgxdjFoLTF6TTYwIDMwaDF2MWgtMXpNNjIgMzBoMXYxaC0xek02NSAzMGgxdjFoLTF6TTQ5IDMxaDJ2MWgtMnpNNDIgMzJoMXYxaC0xek00MSAzM2gydjFoLTJ6TTQ4IDMzaDF2MWgtMXpNNjMgMzNoMnYxaC0yek02OSAzM2gxdjFoLTF6TTQwIDM0aDJ2MWgtMnpNNjUgMzRoMXYxaC0xek02OCAzNGgxdjFoLTF6TTM5IDM1aDJ2MWgtMnpNNDUgMzVoMXYxaC0xek0zOSAzNmgxdjFoLTF6TTQ1IDM2aDJ2MWgtMnpNNjYgMzZoMnYxaC0yek0zNCAzN2gxdjFoLTF6TTQ5IDM3aDF2MWgtMXpNNTMgMzdoM3YxaC0zek0zMyAzOGgxdjFoLTF6TTQ4IDM4aDF2MWgtMXpNNTMgMzhoMnYxaC0yek02MyAzOGgydjFoLTJ6TTY5IDM4aDF2MWgtMXpNMzIgMzloMnYxaC0yek02MyAzOWgxdjFoLTF6TTY1IDM5aDF2MWgtMXpNNjkgMzloMnYxaC0yek0zNiA0MGgydjFoLTJ6TTQyIDQwaDF2MWgtMXpNNzQgNDBoMXYxaC0xek04MSA0MGgxdjFoLTF6TTM2IDQxaDF2MWgtMXpNNDEgNDFoMXYxaC0xek00NSA0MWgxdjFoLTF6TTgwIDQxaDF2MWgtMXpNMjkgNDJoMXYxaC0xek00NCA0MmgydjFoLTJ6TTU1IDQyaDF2MWgtMXpNNzUgNDJoMnYxaC0yek03OSA0MmgxdjFoLTF6TTI4IDQzaDJ2MWgtMnpNNTQgNDNoMnYxaC0yek0yOCA0NGgxdjFoLTF6TTQ4IDQ0aDF2MWgtMXpNNTQgNDRoMXYxaC0xek03OCA0NGgxdjFoLTF6TTgzIDQ0aDF2MWgtMXpNNzkgNDVoMXYxaC0xek04NCA0NWgxdjFoLTF6TTUxIDQ2aDJ2MWgtMnpNODAgNDZoMnYxaC0yek04MSA0N2gxdjFoLTF6TTQ4IDQ5aDF2MWgtMXpNNTMgNDloMXYxaC0xek04MyA0OWgxdjFoLTF6TTc0IDUwaDJ2MWgtMnpNNDcgNTFoMXYxaC0xek01NSA1MWgxdjFoLTF6TTczIDUxaDF2MWgtMXpNODEgNTFoMXYxaC0xek00NSA1MmgydjFoLTJ6TTU0IDUyaDF2MWgtMXpNNzIgNTJoMXYxaC0xek04MSA1MmgxdjFoLTF6TTQ1IDUzaDF2MWgtMXpNNTQgNTNoMXYxaC0xek0zNiA1NWgydjFoLTJ6TTQzIDU1aDF2MWgtMXpNNzQgNTVoMXYxaC0xek03MSA1NmgxdjFoLTF6TTU3IDU3aDF2MWgtMXpNNjIgNTdoMXYxaC0xek02NiA1N2gxdjFoLTF6TTcxIDU3aDJ2MWgtMnpNMzggNThoMnYxaC0yek00NCA1OGgydjFoLTJ6TTQ5IDU4aDJ2MWgtMnpNNjEgNThoMXYxaC0xek02NiA1OGgxdjFoLTF6TTcxIDU4aDJ2MWgtMnpNNzYgNThoMXYxaC0xek0zNiA1OWgxdjFoLTF6TTM4IDU5aDF2MWgtMXpNNDMgNTloMXYxaC0xek02MCA1OWgxdjFoLTF6TTM2IDYwaDJ2MWgtMnpNNDIgNjBoMXYxaC0xek00NiA2MGgydjFoLTJ6TTc0IDYwaDF2MWgtMXpNMzcgNjFoMXYxaC0xek00MSA2MWgydjFoLTJ6TTQ2IDYxaDJ2MWgtMnpNNTggNjFoMXYxaC0xek03NCA2MWgzdjFoLTN6TTQ1IDYyaDF2MWgtMXpNNzEgNjJoMXYxaC0xek0zNCA2M2gxdjFoLTF6TTM5IDYzaDF2MWgtMXpNNDQgNjNoMnYxaC0yek00OSA2M2gxdjFoLTF6TTYxIDYzaDF2MWgtMXpNNjYgNjNoMnYxaC0yek03MSA2M2gxdjFoLTF6TTc2IDYzaDF2MWgtMXpNMzEgNjRoMXYxaC0xek0zOCA2NGgydjFoLTJ6TTQzIDY0aDJ2MWgtMnpNNTIgNjRoMXYxaC0xek01NSA2NGgxdjFoLTF6TTYxIDY0aDF2MWgtMXpNNjYgNjRoMnYxaC0yek03NiA2NGgxdjFoLTF6TTc5IDY0aDJ2MWgtMnpNMzEgNjVoMXYxaC0xek0zNyA2NWgxdjFoLTF6TTUxIDY1aDF2MWgtMXpNNTQgNjVoMXYxaC0xek03NSA2NWgxdjFoLTF6TTc5IDY1aDJ2MWgtMnpNMzYgNjZoMnYxaC0yek01MyA2NmgydjFoLTJ6TTU5IDY2aDF2MWgtMXpNNjkgNjZoMXYxaC0xek03NCA2NmgxdjFoLTF6TTQ0IDY3aDF2MWgtMXpNNDcgNjdoMXYxaC0xek01MiA2N2gydjFoLTJ6TTU4IDY3aDF2MWgtMXpNNjUgNjdoMXYxaC0xek03MCA2N2gxdjFoLTF6TTczIDY3aDF2MWgtMXpNNDEgNjhoMXYxaC0xek00NSA2OGgxdjFoLTF6TTcxIDY4aDF2MWgtMXpNNDEgNjloMnYxaC0yek00NSA2OWgydjFoLTJ6TTc3IDY5aDF2MWgtMXpNNDkgNzBoMXYxaC0xek01NSA3MGgxdjFoLTF6TTU3IDcwaDF2MWgtMXpNNjAgNzBoMXYxaC0xek02NSA3MGgxdjFoLTF6TTQzIDcxaDF2MWgtMXpNNDggNzFoMnYxaC0yek01NCA3MWgxdjFoLTF6TTU5IDcxaDF2MWgtMXpNNzkgNzFoMXYxaC0xek04OCA3MWgydjFoLTJ6TTQyIDcyaDJ2MWgtMnpNNTQgNzJoMXYxaC0xek01OSA3MmgxdjFoLTF6TTc5IDcyaDF2MWgtMXpNODggNzJoMXYxaC0xek00NyA3M2gxdjFoLTF6TTUwIDczaDF2MWgtMXpNNDUgNzRoMnYxaC0yek02MSA3NGgxdjFoLTF6TTU1IDc1aDF2MWgtMXpNNjAgNzVoMXYxaC0xek01NSA3NmgxdjFoLTF6TTgzIDc3aDF2MWgtMXpNNzEgNzloMnYxaC0yek03MSA4MGgydjFoLTJ6TTg1IDgwaDF2MWgtMXpNNzEgODFoMXYxaC0xek03MSA4NGgxdjFoLTF6TTc3IDg3aDF2MWgtMXpNNzggODhoMXYxaC0xek03OSA4OWgxdjFoLTF6TTYyIDkxaDF2MWgtMXpNNzQgOTFoMXYxaC0xek0zMiA5MmgydjFoLTJ6TTc0IDkyaDF2MWgtMXpNNzcgOTJoMXYxaC0xek03OSA5MmgxdjFoLTF6TTczIDkzaDF2MWgtMXpNNzcgOTNoMnYxaC0yek03NyA5NGgxdjFoLTF6TTM3IDk1aDF2MWgtMXpNNzEgOTVoMXYxaC0xek03NCA5NWgzdjFoLTN6TTMzIDk2aDF2MWgtMXpNMzYgOTZoMXYxaC0xek03MCA5NmgxdjFoLTF6TTM0IDk3aDF2MWgtMXpNNzQgOTdoMXYxaC0xek03MiA5OGgydjFoLTJ6TTc3IDk4aDN2MWgtM3pNNzIgOTloMXYxaC0xek03NyA5OWgydjFoLTJ6TTM0IDEwMGgxdjFoLTF6TTM3IDEwMGgxdjFoLTF6TTQyIDEwMGgxdjFoLTF6TTU3IDEwMGgxdjFoLTF6TTY5IDEwMGgxdjFoLTF6TTcxIDEwMGgxdjFoLTF6TTc3IDEwMGgxdjFoLTF6TTM1IDEwMWgydjFoLTJ6TTQwIDEwMWgydjFoLTJ6TTY1IDEwMWgxdjFoLTF6TTcwIDEwMWgxdjFoLTF6TTc2IDEwMWgxdjFoLTF6TTM2IDEwMmgxdjFoLTF6TTQwIDEwMmgxdjFoLTF6TTU3IDEwMmgxdjFoLTF6TTY1IDEwMmgxdjFoLTF6TTcwIDEwMmgxdjFoLTF6TTc1IDEwMmgxdjFoLTF6TTM4IDEwNGgxdjFoLTF6TTQzIDEwNGgxdjFoLTF6TTU4IDEwNGgydjFoLTJ6TTYzIDEwNGgxdjFoLTF6TTM3IDEwNWgzdjFoLTN6TTQyIDEwNWgydjFoLTJ6TTU4IDEwNWgxdjFoLTF6TTQ1IDEwNmgxdjFoLTF6TTU3IDEwNmgxdjFoLTF6TTY1IDEwNmgxdjFoLTF6TTQxIDEwN2gxdjFoLTF6TTQ1IDEwN2gydjFoLTJ6TTYxIDEwN2gxdjFoLTF6TTQxIDEwOGgydjFoLTJ6TTQ1IDEwOGgxdjFoLTF6TTUwIDEwOGgxdjFoLTF6TTU1IDEwOGgxdjFoLTF6TTQ4IDEwOWgxdjFoLTF6TTU0IDEwOWgxdjFoLTF6TTU5IDEwOWgxdjFoLTF6TTQ4IDExMGgxdjFoLTF6TTUzIDExMGgydjFoLTJ6TTU4IDExMGgydjFoLTJ6TTU3IDExMWgydjFoLTJ6TTU0IDExMmgxdjFoLTF6TTU3IDExMmgxdjFoLTF6Ii8+PC9zdmc+","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik01MiAxNWgxdjFoLTF6TTYyIDE2aDJ2MWgtMnpNNDYgMTdoMXYxaC0xek01MSAxN2gxdjFoLTF6TTQ0IDE4aDF2MWgtMXpNNDkgMThoMnYxaC0yek01NCAxOGgydjFoLTJ6TTM4IDE5aDF2MWgtMXpNNDQgMTloMXYxaC0xek0zNyAyMGgydjFoLTJ6TTM3IDIxaDF2MWgtMXpNNDEgMjFoMnYxaC0yek01MiAyMWgxdjFoLTF6TTQxIDIyaDF2MWgtMXpNMzQgMjNoMnYxaC0yek00NCAyM2gxdjFoLTF6TTQ5IDIzaDF2MWgtMXpNNTkgMjNoMXYxaC0xek02OSAyM2gydjFoLTJ6TTM0IDI0aDF2MWgtMXpNNDQgMjRoMXYxaC0xek02MCAyNGgxdjFoLTF6TTcwIDI0aDF2MWgtMXpNMzMgMjVoMXYxaC0xek01MCAyNWgxdjFoLTF6TTU5IDI1aDJ2MWgtMnpNNjkgMjVoM3YxaC0zek0zMiAyNmgxdjFoLTF6TTM5IDI2aDF2MWgtMXpNNDIgMjZoMXYxaC0xek00OSAyNmgxdjFoLTF6TTUzIDI2aDF2MWgtMXpNNTggMjZoMXYxaC0xek02MSAyNmgxdjFoLTF6TTMxIDI3aDJ2MWgtMnpNMzggMjdoMnYxaC0yek00MyAyN2gxdjFoLTF6TTQ4IDI3aDN2MWgtM3pNNTMgMjdoMXYxaC0xek01NyAyN2gydjFoLTJ6TTYyIDI3aDJ2MWgtMnpNNjggMjdoMXYxaC0xek0zMCAyOGgxdjFoLTF6TTM1IDI4aDF2MWgtMXpNNTEgMjhoMnYxaC0yek0zNCAyOWgydjFoLTJ6TTQ1IDI5aDF2MWgtMXpNNTAgMjloMnYxaC0yek02NCAyOWgzdjFoLTN6TTcxIDI5aDF2MWgtMXpNMzMgMzBoMnYxaC0yek00NCAzMGgydjFoLTJ6TTQ5IDMwaDJ2MWgtMnpNNjAgMzBoMXYxaC0xek02MiAzMGgxdjFoLTF6TTY1IDMwaDJ2MWgtMnpNMzggMzFoMXYxaC0xek00MyAzMWgxdjFoLTF6TTQ4IDMxaDN2MWgtM3pNNTYgMzFoMXYxaC0xek01OSAzMWgxdjFoLTF6TTY2IDMxaDF2MWgtMXpNNjkgMzFoMXYxaC0xek03NCAzMWgxdjFoLTF6TTM3IDMyaDF2MWgtMXpNNDIgMzJoMXYxaC0xek00NiAzMmgydjFoLTJ6TTUxIDMyaDF2MWgtMXpNNTYgMzJoMXYxaC0xek02NyAzMmgxdjFoLTF6TTcyIDMyaDF2MWgtMXpNMzAgMzNoMXYxaC0xek00MSAzM2gydjFoLTJ6TTQ2IDMzaDF2MWgtMXpNNDggMzNoMXYxaC0xek02MyAzM2gydjFoLTJ6TTY4IDMzaDJ2MWgtMnpNMzAgMzRoMXYxaC0xek00MCAzNGgydjFoLTJ6TTY1IDM0aDF2MWgtMXpNNjggMzRoNHYxaC00ek03NCAzNGgydjFoLTJ6TTI5IDM1aDF2MWgtMXpNMzkgMzVoMnYxaC0yek00NSAzNWgxdjFoLTF6TTcxIDM1aDF2MWgtMXpNNzUgMzVoMnYxaC0yek0yOCAzNmgxdjFoLTF6TTM5IDM2aDF2MWgtMXpNNDUgMzZoMnYxaC0yek01MSAzNmgxdjFoLTF6TTY2IDM2aDJ2MWgtMnpNMzQgMzdoMXYxaC0xek00OSAzN2gxdjFoLTF6TTUyIDM3aDR2MWgtNHpNNzMgMzdoMXYxaC0xek0zMyAzOGgxdjFoLTF6TTQ4IDM4aDF2MWgtMXpNNTMgMzhoMnYxaC0yek02MyAzOGgydjFoLTJ6TTY5IDM4aDF2MWgtMXpNMzIgMzloMnYxaC0yek00OCAzOWgxdjFoLTF6TTYzIDM5aDF2MWgtMXpNNjUgMzloMXYxaC0xek02OSAzOWgydjFoLTJ6TTc2IDM5aDF2MWgtMXpNMzYgNDBoMnYxaC0yek00MiA0MGgxdjFoLTF6TTQ5IDQwaDJ2MWgtMnpNNzQgNDBoM3YxaC0zek04MSA0MGgxdjFoLTF6TTM2IDQxaDF2MWgtMXpNNDEgNDFoMXYxaC0xek00NSA0MWgxdjFoLTF6TTU1IDQxaDF2MWgtMXpNNzUgNDFoMnYxaC0yek04MCA0MWgxdjFoLTF6TTI5IDQyaDF2MWgtMXpNNDQgNDJoMnYxaC0yek01NSA0MmgydjFoLTJ6TTc1IDQyaDJ2MWgtMnpNNzkgNDJoMnYxaC0yek0yOCA0M2gydjFoLTJ6TTU0IDQzaDJ2MWgtMnpNMjggNDRoMXYxaC0xek00OCA0NGgxdjFoLTF6TTU0IDQ0aDF2MWgtMXpNNzggNDRoMXYxaC0xek04MyA0NGgxdjFoLTF6TTQ3IDQ1aDF2MWgtMXpNNzkgNDVoMXYxaC0xek04NCA0NWgxdjFoLTF6TTUxIDQ2aDJ2MWgtMnpNODAgNDZoMnYxaC0yek04MSA0N2gxdjFoLTF6TTQ4IDQ5aDF2MWgtMXpNNTMgNDloMXYxaC0xek04MyA0OWgxdjFoLTF6TTc0IDUwaDJ2MWgtMnpNNDYgNTFoMnYxaC0yek01NSA1MWgxdjFoLTF6TTc1IDUxaDF2MWgtMXpNODEgNTFoMXYxaC0xek00NSA1MmgydjFoLTJ6TTU0IDUyaDF2MWgtMXpNNzIgNTJoMXYxaC0xek04MSA1MmgxdjFoLTF6TTQ1IDUzaDF2MWgtMXpNNzIgNTNoMXYxaC0xek0yNiA1NGgydjFoLTJ6TTM2IDU0aDJ2MWgtMnpNNzQgNTRoMXYxaC0xek0yNCA1NWgxdjFoLTF6TTI3IDU1aDF2MWgtMXpNMzAgNTVoMXYxaC0xek0zNiA1NWgydjFoLTJ6TTQzIDU1aDF2MWgtMXpNNzQgNTVoMXYxaC0xek0yOSA1NmgydjFoLTJ6TTQ0IDU2aDF2MWgtMXpNNTcgNTZoMXYxaC0xek02MiA1NmgxdjFoLTF6TTcwIDU2aDJ2MWgtMnpNMjkgNTdoMXYxaC0xek00MSA1N2gxdjFoLTF6TTU3IDU3aDF2MWgtMXpNNjEgNTdoMnYxaC0yek02NiA1N2gxdjFoLTF6TTcxIDU3aDJ2MWgtMnpNMjggNThoMXYxaC0xek0zOCA1OGgzdjFoLTN6TTQzIDU4aDN2MWgtM3pNNDkgNThoMnYxaC0yek01NyA1OGgxdjFoLTF6TTYwIDU4aDJ2MWgtMnpNNjYgNThoMXYxaC0xek03MSA1OGgydjFoLTJ6TTc2IDU4aDF2MWgtMXpNMzYgNTloMXYxaC0xek0zOCA1OWgxdjFoLTF6TTQyIDU5aDJ2MWgtMnpNNDYgNTloMXYxaC0xek01MCA1OWgxdjFoLTF6TTU3IDU5aDF2MWgtMXpNNjAgNTloMXYxaC0xek02MiA1OWgydjFoLTJ6TTY4IDU5aDF2MWgtMXpNNzMgNTloMXYxaC0xek0zNiA2MGgydjFoLTJ6TTQxIDYwaDJ2MWgtMnpNNDYgNjBoMnYxaC0yek01OCA2MGgxdjFoLTF6TTc0IDYwaDF2MWgtMXpNMzYgNjFoMnYxaC0yek00MSA2MWgydjFoLTJ6TTQ2IDYxaDN2MWgtM3pNNTggNjFoMXYxaC0xek03MyA2MWg0djFoLTR6TTM4IDYyaDJ2MWgtMnpNNDUgNjJoMXYxaC0xek00OSA2MmgydjFoLTJ6TTY1IDYyaDF2MWgtMXpNNzEgNjJoMXYxaC0xek03MyA2MmgxdjFoLTF6TTM0IDYzaDF2MWgtMXpNMzkgNjNoMnYxaC0yek00NCA2M2gydjFoLTJ6TTQ5IDYzaDF2MWgtMXpNNjEgNjNoMXYxaC0xek02NiA2M2gxdjFoLTF6TTcxIDYzaDJ2MWgtMnpNNzYgNjNoMnYxaC0yek0zMSA2NGgxdjFoLTF6TTM4IDY0aDJ2MWgtMnpNNDMgNjRoMnYxaC0yek00OCA2NGgxdjFoLTF6TTUxIDY0aDJ2MWgtMnpNNTUgNjRoMXYxaC0xek02MSA2NGgydjFoLTJ6TTY2IDY0aDJ2MWgtMnpNNzEgNjRoMXYxaC0xek03NiA2NGgxdjFoLTF6TTc5IDY0aDJ2MWgtMnpNMzEgNjVoMXYxaC0xek0zNyA2NWgxdjFoLTF6TTUxIDY1aDF2MWgtMXpNNTQgNjVoMXYxaC0xek01OCA2NWgxdjFoLTF6TTc1IDY1aDF2MWgtMXpNNzkgNjVoMnYxaC0yek0zNiA2NmgydjFoLTJ6TTUzIDY2aDJ2MWgtMnpNNTkgNjZoMXYxaC0xek02OSA2NmgxdjFoLTF6TTc0IDY2aDF2MWgtMXpNNDQgNjdoMXYxaC0xek00NyA2N2gxdjFoLTF6TTUyIDY3aDJ2MWgtMnpNNTcgNjdoMnYxaC0yek02NSA2N2gxdjFoLTF6TTcwIDY3aDF2MWgtMXpNNzMgNjdoMXYxaC0xek00MSA2OGgxdjFoLTF6TTQ1IDY4aDF2MWgtMXpNNTYgNjhoMXYxaC0xek02NSA2OGgxdjFoLTF6TTcxIDY4aDF2MWgtMXpNNDEgNjloMnYxaC0yek00NSA2OWgydjFoLTJ6TTc3IDY5aDF2MWgtMXpNNDkgNzBoMXYxaC0xek01NSA3MGgxdjFoLTF6TTU3IDcwaDJ2MWgtMnpNNjAgNzBoMXYxaC0xek02NSA3MGgxdjFoLTF6TTczIDcwaDF2MWgtMXpNNDMgNzFoMXYxaC0xek00OCA3MWgydjFoLTJ6TTU0IDcxaDF2MWgtMXpNNTkgNzFoMXYxaC0xek03MiA3MWgxdjFoLTF6TTc5IDcxaDF2MWgtMXpNODggNzFoMnYxaC0yek00MiA3MmgydjFoLTJ6TTU0IDcyaDF2MWgtMXpNNTkgNzJoMXYxaC0xek03MiA3MmgxdjFoLTF6TTc5IDcyaDF2MWgtMXpNODggNzJoMXYxaC0xek00NyA3M2gxdjFoLTF6TTUwIDczaDF2MWgtMXpNNDUgNzRoMnYxaC0yek02MSA3NGgxdjFoLTF6TTU1IDc1aDF2MWgtMXpNNjAgNzVoMXYxaC0xek01NSA3NmgxdjFoLTF6TTY0IDc2aDF2MWgtMXpNODMgNzdoMXYxaC0xek03MSA3OWgydjFoLTJ6TTcxIDgwaDJ2MWgtMnpNODUgODBoMXYxaC0xek03MSA4MWgxdjFoLTF6TTcwIDg0aDJ2MWgtMnpNMzMgODZoMXYxaC0xek0zNiA4NmgxdjFoLTF6TTc3IDg3aDF2MWgtMXpNNzggODhoMXYxaC0xek03OSA4OWgxdjFoLTF6TTM2IDkxaDF2MWgtMXpNNjIgOTFoMXYxaC0xek03NCA5MWgxdjFoLTF6TTMyIDkyaDJ2MWgtMnpNMzYgOTJoMnYxaC0yek03NCA5MmgxdjFoLTF6TTc3IDkyaDF2MWgtMXpNNzkgOTJoMXYxaC0xek0zOCA5M2gxdjFoLTF6TTczIDkzaDF2MWgtMXpNNzcgOTNoMnYxaC0yek0zNyA5NGgydjFoLTJ6TTc3IDk0aDF2MWgtMXpNMzcgOTVoMXYxaC0xek03MSA5NWgxdjFoLTF6TTc0IDk1aDN2MWgtM3pNMzMgOTZoMXYxaC0xek0zNiA5NmgxdjFoLTF6TTcwIDk2aDF2MWgtMXpNMzQgOTdoMXYxaC0xek01OCA5N2gxdjFoLTF6TTYxIDk3aDF2MWgtMXpNNzQgOTdoMXYxaC0xek00NyA5OGgxdjFoLTF6TTU4IDk4aDF2MWgtMXpNNzIgOThoMnYxaC0yek03NyA5OGgzdjFoLTN6TTcyIDk5aDF2MWgtMXpNNzcgOTloMnYxaC0yek0zNCAxMDBoMXYxaC0xek0zNyAxMDBoMXYxaC0xek00MiAxMDBoMXYxaC0xek00NSAxMDBoMXYxaC0xek01NyAxMDBoMXYxaC0xek02MCAxMDBoM3YxaC0zek02OSAxMDBoMXYxaC0xek03MSAxMDBoMXYxaC0xek03NyAxMDBoMXYxaC0xek0zNSAxMDFoMnYxaC0yek00MCAxMDFoMnYxaC0yek02MCAxMDFoMnYxaC0yek02NSAxMDFoMXYxaC0xek03MCAxMDFoMXYxaC0xek03NiAxMDFoMXYxaC0xek0zNiAxMDJoMXYxaC0xek00MCAxMDJoMXYxaC0xek01NyAxMDJoMXYxaC0xek02NSAxMDJoMXYxaC0xek03MCAxMDJoMXYxaC0xek03NSAxMDJoMXYxaC0xek00MiAxMDNoMnYxaC0yek00NyAxMDNoMXYxaC0xek01NyAxMDNoMnYxaC0yek0zOCAxMDRoMXYxaC0xek00MiAxMDRoMnYxaC0yek01OCAxMDRoMnYxaC0yek02MyAxMDRoMXYxaC0xek0zNyAxMDVoM3YxaC0zek00MiAxMDVoMnYxaC0yek01OCAxMDVoMXYxaC0xek00NSAxMDZoMXYxaC0xek01NyAxMDZoMXYxaC0xek02NSAxMDZoMXYxaC0xek00MSAxMDdoMXYxaC0xek00NSAxMDdoMnYxaC0yek02MSAxMDdoMXYxaC0xek00MSAxMDhoMnYxaC0yek00NSAxMDhoMXYxaC0xek01MCAxMDhoMXYxaC0xek01NSAxMDhoMXYxaC0xek00OCAxMDloMXYxaC0xek01NCAxMDloMXYxaC0xek01OSAxMDloMXYxaC0xek00OCAxMTBoMXYxaC0xek01MyAxMTBoMnYxaC0yek01OCAxMTBoMnYxaC0yek01MyAxMTFoMXYxaC0xek01NyAxMTFoMnYxaC0yek01NCAxMTJoMXYxaC0xek01NyAxMTJoMXYxaC0xeiIvPjwvc3ZnPg==","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik01MCAyMmgydjFoLTJ6TTQ3IDIzaDF2MWgtMXpNNTEgMjNoMnYxaC0yek01MSAyNGgydjFoLTJ6TTQ4IDI1aDF2MWgtMXpNNTEgMjVoMXYxaC0xek00NSAyNmgxdjFoLTF6TTQ4IDI2aDF2MWgtMXpNNjAgMjZoMXYxaC0xek00NCAyN2gxdjFoLTF6TTYwIDI3aDF2MWgtMXpNNDIgMjhoMXYxaC0xek02MCAyOGgxdjFoLTF6TTYyIDI4aDF2MWgtMXpNMzYgMjloMnYxaC0yek00MSAyOWgydjFoLTJ6TTU2IDI5aDN2MWgtM3pNMzYgMzBoMXYxaC0xek00MSAzMGgydjFoLTJ6TTU3IDMwaDF2MWgtMXpNNjQgMzBoMXYxaC0xek00MiAzMWgxdjFoLTF6TTYyIDMxaDF2MWgtMXpNMzQgMzJoMXYxaC0xek0zOCAzMmgydjFoLTJ6TTQ4IDMyaDJ2MWgtMnpNNTQgMzJoMnYxaC0yek02NiAzMmgxdjFoLTF6TTM0IDMzaDF2MWgtMXpNNDggMzNoMnYxaC0yek01NCAzM2gxdjFoLTF6TTY1IDMzaDJ2MWgtMnpNMzcgMzRoMXYxaC0xek00NSAzNGgxdjFoLTF6TTUxIDM0aDF2MWgtMXpNNTMgMzRoMXYxaC0xek02MiAzNGgxdjFoLTF6TTY4IDM0aDF2MWgtMXpNMzYgMzVoMXYxaC0xek00MSAzNWgydjFoLTJ6TTQ2IDM1aDF2MWgtMXpNNjMgMzVoMnYxaC0yek02OCAzNWgydjFoLTJ6TTM1IDM2aDF2MWgtMXpNNDIgMzZoMXYxaC0xek00NiAzNmgxdjFoLTF6TTU0IDM2aDF2MWgtMXpNNjIgMzZoM3YxaC0zek02OCAzNmgxdjFoLTF6TTM4IDM3aDF2MWgtMXpNNDggMzdoMXYxaC0xek01NiAzN2gxdjFoLTF6TTMzIDM4aDJ2MWgtMnpNMzggMzhoMnYxaC0yek00NCAzOGgxdjFoLTF6TTQ4IDM4aDF2MWgtMXpNNTUgMzhoMnYxaC0yek02NiAzOGgxdjFoLTF6TTM4IDM5aDF2MWgtMXpNNTQgMzloMnYxaC0yek02MiAzOWgxdjFoLTF6TTY3IDM5aDF2MWgtMXpNMzYgNDBoMXYxaC0xek00NiA0MGgxdjFoLTF6TTUzIDQwaDJ2MWgtMnpNNjMgNDBoMXYxaC0xek02OCA0MGgxdjFoLTF6TTM2IDQxaDF2MWgtMXpNNDYgNDFoMXYxaC0xek01MyA0MWgxdjFoLTF6TTU4IDQxaDF2MWgtMXpNNjMgNDFoMXYxaC0xek02OCA0MWgydjFoLTJ6TTM1IDQyaDF2MWgtMXpNNDAgNDJoMXYxaC0xek00NSA0MmgxdjFoLTF6TTU3IDQyaDF2MWgtMXpNNjIgNDJoMXYxaC0xek02NSA0MmgxdjFoLTF6TTY3IDQyaDF2MWgtMXpNMzQgNDNoMXYxaC0xek0zOCA0M2gxdjFoLTF6TTU2IDQzaDJ2MWgtMnpNNjEgNDNoMXYxaC0xek02NiA0M2gxdjFoLTF6TTMzIDQ0aDJ2MWgtMnpNMzggNDRoMnYxaC0yek01NSA0NGgydjFoLTJ6TTY1IDQ0aDF2MWgtMXpNMzcgNDVoMXYxaC0xek00MCA0NWgxdjFoLTF6TTUwIDQ1aDF2MWgtMXpNNTQgNDVoMXYxaC0xek02MiA0NWgxdjFoLTF6TTY3IDQ1aDF2MWgtMXpNNjkgNDVoMXYxaC0xek0zNiA0NmgxdjFoLTF6TTQxIDQ2aDJ2MWgtMnpNNDYgNDZoMnYxaC0yek01MSA0NmgxdjFoLTF6TTY4IDQ2aDJ2MWgtMnpNMzcgNDdoMXYxaC0xek00MiA0N2gxdjFoLTF6TTQ3IDQ3aDF2MWgtMXpNNTEgNDdoMXYxaC0xek02MyA0N2gydjFoLTJ6TTY3IDQ3aDJ2MWgtMnpNMzMgNDhoMnYxaC0yek00MCA0OGgxdjFoLTF6TTQ4IDQ4aDF2MWgtMXpNNjAgNDhoMXYxaC0xek02NiA0OGgxdjFoLTF6TTMzIDQ5aDJ2MWgtMnpNMzkgNDloMXYxaC0xek01NCA0OWgxdjFoLTF6TTY1IDQ5aDJ2MWgtMnpNMzUgNTBoMXYxaC0xek00MCA1MGgxdjFoLTF6TTU5IDUwaDF2MWgtMXpNNjIgNTBoMXYxaC0xek02NSA1MGgxdjFoLTF6TTY3IDUwaDF2MWgtMXpNMzUgNTFoMnYxaC0yek00MCA1MWgxdjFoLTF6TTQyIDUxaDF2MWgtMXpNNDYgNTFoMXYxaC0xek01MSA1MWgydjFoLTJ6TTU2IDUxaDF2MWgtMXpNNjcgNTFoM3YxaC0zek0zNiA1MmgydjFoLTJ6TTQwIDUyaDN2MWgtM3pNNDYgNTJoMXYxaC0xek02OSA1MmgxdjFoLTF6TTM1IDUzaDF2MWgtMXpNMzcgNTNoMXYxaC0xek00NSA1M2gxdjFoLTF6TTY3IDUzaDF2MWgtMXpNMzQgNTRoMXYxaC0xek0zOCA1NGgydjFoLTJ6TTQzIDU0aDF2MWgtMXpNNjQgNTRoMXYxaC0xek02NiA1NGgxdjFoLTF6TTM5IDU1aDF2MWgtMXpNNDMgNTVoM3YxaC0zek00OCA1NWgxdjFoLTF6TTY1IDU1aDF2MWgtMXpNMzUgNTZoMXYxaC0xek01MSA1NmgxdjFoLTF6TTM2IDU3aDF2MWgtMXpNNTEgNTdoMXYxaC0xek01NiA1N2gydjFoLTJ6TTUxIDU4aDF2MWgtMXpNMzQgNTloMXYxaC0xek01MyA1OWgydjFoLTJ6TTYwIDU5aDF2MWgtMXpNNzYgNTloMXYxaC0xek01NCA2MGgxdjFoLTF6TTU5IDYwaDF2MWgtMXpNNTggNjFoMXYxaC0xek01NiA2MmgydjFoLTJ6TTU2IDYzaDJ2MWgtMnpNNTkgNjNoMXYxaC0xek0zNCA2NGgydjFoLTJ6TTU1IDY0aDF2MWgtMXpNMzMgNjVoMnYxaC0yek01NCA2NWgxdjFoLTF6TTU5IDY1aDF2MWgtMXpNNjQgNjVoMnYxaC0yek0zMyA2NmgxdjFoLTF6TTQ4IDY2aDF2MWgtMXpNNTMgNjZoM3YxaC0zek01OSA2NmgydjFoLTJ6TTc2IDY2aDF2MWgtMXpNMzcgNjdoMXYxaC0xek01MCA2N2gxdjFoLTF6TTYzIDY3aDF2MWgtMXpNMzYgNjhoMnYxaC0yek01MSA2OGgxdjFoLTF6TTYyIDY4aDF2MWgtMXpNNjYgNjhoMnYxaC0yek0zNSA2OWgzdjFoLTN6TTUwIDY5aDF2MWgtMXpNNjEgNjloMnYxaC0yek02NiA2OWgxdjFoLTF6TTY4IDY5aDF2MWgtMXpNNzYgNjloMnYxaC0yek0zNCA3MGgxdjFoLTF6TTYwIDcwaDF2MWgtMXpNNjQgNzBoMnYxaC0yek02OCA3MGgxdjFoLTF6TTc0IDcwaDF2MWgtMXpNNTkgNzFoMnYxaC0yek03MCA3MWgxdjFoLTF6TTc0IDcxaDF2MWgtMXpNMzUgNzJoMXYxaC0xek00MCA3MmgxdjFoLTF6TTQ3IDcyaDJ2MWgtMnpNNjAgNzJoMXYxaC0xek02NiA3MmgxdjFoLTF6TTczIDcyaDF2MWgtMXpNNzYgNzJoMXYxaC0xek0zNSA3M2gzdjFoLTN6TTQyIDczaDF2MWgtMXpNNDYgNzNoM3YxaC0zek01MiA3M2gxdjFoLTF6TTYzIDczaDF2MWgtMXpNNzYgNzNoMnYxaC0yek04MyA3M2gxdjFoLTF6TTM2IDc0aDJ2MWgtMnpNNDIgNzRoMXYxaC0xek00NiA3NGgxdjFoLTF6TTQ4IDc0aDF2MWgtMXpNNTEgNzRoMXYxaC0xek02MiA3NGgxdjFoLTF6TTY3IDc0aDJ2MWgtMnpNNzEgNzRoMnYxaC0yek03NyA3NGgxdjFoLTF6TTQzIDc1aDF2MWgtMXpNNDUgNzVoMXYxaC0xek03MSA3NWgxdjFoLTF6TTc0IDc1aDF2MWgtMXpNNzYgNzVoMXYxaC0xek04MiA3NWgxdjFoLTF6TTM5IDc2aDF2MWgtMXpNNjkgNzZoMXYxaC0xek03NCA3NmgxdjFoLTF6TTM5IDc3aDF2MWgtMXpNNDQgNzdoMnYxaC0yek02OSA3N2gxdjFoLTF6TTc0IDc3aDF2MWgtMXpNNDAgNzhoMXYxaC0xek00MiA3OGgxdjFoLTF6TTYyIDc4aDJ2MWgtMnpNNjggNzhoMXYxaC0xek00MSA3OWgydjFoLTJ6TTYyIDc5aDF2MWgtMXpNNjcgNzloMXYxaC0xek00MiA4MGgxdjFoLTF6TTYyIDgwaDJ2MWgtMnpNNjYgODBoMXYxaC0xek02OCA4MGgxdjFoLTF6TTQ4IDgxaDJ2MWgtMnpNNTkgODFoMnYxaC0yek02NSA4MWgxdjFoLTF6TTI1IDgyaDF2MWgtMXpNMzAgODJoMXYxaC0xek0zNCA4MmgxdjFoLTF6TTM5IDgyaDF2MWgtMXpNNDggODJoMnYxaC0yek01NCA4MmgxdjFoLTF6TTU5IDgyaDF2MWgtMXpNNjQgODJoMXYxaC0xek00NSA4M2gxdjFoLTF6TTQ4IDgzaDF2MWgtMXpNNTMgODNoMXYxaC0xek02MCA4M2gxdjFoLTF6TTYzIDgzaDF2MWgtMXpNNzEgODNoMXYxaC0xek00MCA4NGgydjFoLTJ6TTQ2IDg0aDF2MWgtMXpNNTEgODRoMXYxaC0xek01NiA4NGgydjFoLTJ6TTYyIDg0aDF2MWgtMXpNNzEgODRoMnYxaC0yek01NSA4NWgxdjFoLTF6TTYyIDg1aDF2MWgtMXpNNjYgODVoMnYxaC0yek03MiA4NWgxdjFoLTF6TTQyIDg2aDF2MWgtMXpNNTEgODZoMXYxaC0xek01NyA4NmgxdjFoLTF6TTY2IDg2aDF2MWgtMXpNNDUgODdoMXYxaC0xek01MCA4N2gydjFoLTJ6TTU1IDg3aDJ2MWgtMnpNNjQgODdoMnYxaC0yek0zNiA4OGgxdjFoLTF6TTQ1IDg4aDJ2MWgtMnpNNTAgODhoMXYxaC0xek01OCA5MmgxdjFoLTF6TTUxIDk1aDJ2MWgtMnpNNTMgOTZoNHYxaC00ek01OSA5NmgxdjFoLTF6TTUzIDk3aDV2MWgtNXpNNTYgOTloMXYxaC0xek01NCAxMDBoMXYxaC0xek01NCAxMDNoMnYxaC0yek01OCAxMDNoMnYxaC0yek01NCAxMDRoMXYxaC0xek01OSAxMDRoMXYxaC0xeiIvPjwvc3ZnPg==","data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTIwIiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGZpbGw9IiMzOTc1ZWUiIGQ9Ik00OSAxNWgxdjFoLTF6TTUxIDE2aDF2MWgtMXpNNTEgMTdoMXYxaC0xek00NCAxOGgydjFoLTJ6TTQ5IDE4aDJ2MWgtMnpNNTQgMThoMnYxaC0yek00MyAxOWgzdjFoLTN6TTQ4IDE5aDJ2MWgtMnpNNTEgMTloMXYxaC0xek01NCAxOWgzdjFoLTN6TTU5IDE5aDF2MWgtMXpNNDIgMjBoMXYxaC0xek00NyAyMGgydjFoLTJ6TTUxIDIwaDF2MWgtMXpNNTcgMjBoMnYxaC0yek00MSAyMWgydjFoLTJ6TTQ2IDIxaDJ2MWgtMnpNNTcgMjFoMnYxaC0yek0zOCAyMmgxdjFoLTF6TTQwIDIyaDJ2MWgtMnpNNDMgMjJoMnYxaC0yek00NiAyMmgxdjFoLTF6TTU2IDIyaDF2MWgtMXpNNTkgMjJoMXYxaC0xek02MSAyMmgxdjFoLTF6TTQwIDIzaDF2MWgtMXpNNDQgMjNoMXYxaC0xek01NSAyM2gydjFoLTJ6TTU5IDIzaDN2MWgtM3pNNjUgMjNoMXYxaC0xek01NSAyNGgydjFoLTJ6TTYwIDI0aDJ2MWgtMnpNNjQgMjRoM3YxaC0zek0zMiAyNWgydjFoLTJ6TTM2IDI1aDN2MWgtM3pNNTEgMjVoM3YxaC0zek01NiAyNWgxdjFoLTF6TTYyIDI1aDF2MWgtMXpNNjYgMjVoMXYxaC0xek0zMSAyNmgydjFoLTJ6TTM2IDI2aDJ2MWgtMnpNNDcgMjZoMXYxaC0xek01MiAyNmgydjFoLTJ6TTYyIDI2aDF2MWgtMXpNNjUgMjZoMnYxaC0yek02OCAyNmgxdjFoLTF6TTMxIDI3aDF2MWgtMXpNMzYgMjdoM3YxaC0zek00OCAyN2gxdjFoLTF6TTU4IDI3aDJ2MWgtMnpNNjMgMjdoMnYxaC0yek02NiAyN2g0djFoLTR6TTMwIDI4aDF2MWgtMXpNMzMgMjhoM3YxaC0zek0zOSAyOGgxdjFoLTF6TTQ0IDI4aDJ2MWgtMnpNNDkgMjhoM3YxaC0zek01NCAyOGgydjFoLTJ6TTYwIDI4aDF2MWgtMXpNNzAgMjhoMXYxaC0xek0yOSAyOWgxdjFoLTF6TTM0IDI5aDF2MWgtMXpNMzkgMjloMXYxaC0xek00NCAyOWgydjFoLTJ6TTQ5IDI5aDJ2MWgtMnpNNTQgMjloMnYxaC0yek01OSAyOWgydjFoLTJ6TTcwIDI5aDF2MWgtMXpNMzMgMzBoMXYxaC0xek00MSAzMGgxdjFoLTF6TTQzIDMwaDJ2MWgtMnpNNDYgMzBoMXYxaC0xek00OCAzMGgydjFoLTJ6TTU1IDMwaDJ2MWgtMnpNNTggMzBoMnYxaC0yek02NCAzMGgxdjFoLTF6TTY2IDMwaDJ2MWgtMnpNNjkgMzBoNHYxaC00ek0zMSAzMWgydjFoLTJ6TTM3IDMxaDJ2MWgtMnpNNDEgMzFoMnYxaC0yek01NyAzMWgydjFoLTJ6TTY3IDMxaDJ2MWgtMnpNNzIgMzFoMnYxaC0yek0zMSAzMmgydjFoLTJ6TTM3IDMyaDF2MWgtMXpNNDEgMzJoMnYxaC0yek01NyAzMmgydjFoLTJ6TTY3IDMyaDJ2MWgtMnpNNzIgMzJoMXYxaC0xek0zMCAzM2gxdjFoLTF6TTMzIDMzaDF2MWgtMXpNNDMgMzNoMXYxaC0xek01NCAzM2gxdjFoLTF6TTU2IDMzaDF2MWgtMXpNNTggMzNoMXYxaC0xek02MSAzM2gxdjFoLTF6TTY2IDMzaDJ2MWgtMnpNNjkgMzNoMXYxaC0xek03MSAzM2gydjFoLTJ6TTI5IDM0aDF2MWgtMXpNMzMgMzRoMnYxaC0yek0zOSAzNGgydjFoLTJ6TTQ0IDM0aDF2MWgtMXpNNTQgMzRoMnYxaC0yek02MCAzNGgxdjFoLTF6TTY1IDM0aDF2MWgtMXpNNzAgMzRoMXYxaC0xek0yOCAzNWgydjFoLTJ6TTMzIDM1aDJ2MWgtMnpNMzkgMzVoMXYxaC0xek00OSAzNWgzdjFoLTN6TTU0IDM1aDJ2MWgtMnpNNTkgMzVoMnYxaC0yek02NiAzNWgxdjFoLTF6TTcwIDM1aDJ2MWgtMnpNMzEgMzZoMXYxaC0xek00MSAzNmgxdjFoLTF6TTUxIDM2aDF2MWgtMXpNNTMgMzZoMXYxaC0xek01OCAzNmgxdjFoLTF6TTY3IDM2aDF2MWgtMXpNNzIgMzZoMXYxaC0xek03NCAzNmgxdjFoLTF6TTMxIDM3aDJ2MWgtMnpNNDEgMzdoMnYxaC0yek01MiAzN2gydjFoLTJ6TTU1IDM3aDF2MWgtMXpNNTcgMzdoMnYxaC0yek02MiAzN2gydjFoLTJ6TTY3IDM3aDF2MWgtMXpNNzIgMzdoMnYxaC0yek0zMCAzOGgydjFoLTJ6TTQxIDM4aDF2MWgtMXpNNDMgMzhoMXYxaC0xek01MSAzOGgxdjFoLTF6TTYyIDM4aDF2MWgtMXpNNjcgMzhoMXYxaC0xek02OSAzOGgxdjFoLTF6TTcyIDM4aDN2MWgtM3pNMjkgMzloMnYxaC0yek0zNCAzOWgxdjFoLTF6TTQwIDM5aDF2MWgtMXpNNDMgMzloMnYxaC0yek01MCAzOWgxdjFoLTF6TTYxIDM5aDF2MWgtMXpNNjkgMzloMnYxaC0yek0yOCA0MGgydjFoLTJ6TTM0IDQwaDF2MWgtMXpNNDQgNDBoMXYxaC0xek00OSA0MGgxdjFoLTF6TTYwIDQwaDF2MWgtMXpNNjQgNDBoMXYxaC0xek02OSA0MGgydjFoLTJ6TTI4IDQxaDF2MWgtMXpNMzAgNDFoMXYxaC0xek0zMyA0MWgxdjFoLTF6TTM1IDQxaDF2MWgtMXpNNDYgNDFoMXYxaC0xek01NiA0MWgxdjFoLTF6TTU5IDQxaDF2MWgtMXpNNjYgNDFoMXYxaC0xek02OSA0MWgxdjFoLTF6TTcxIDQxaDF2MWgtMXpNNzQgNDFoMXYxaC0xek0zMiA0MmgxdjFoLTF6TTM3IDQyaDF2MWgtMXpNNDIgNDJoMnYxaC0yek00NiA0MmgydjFoLTJ6TTU3IDQyaDJ2MWgtMnpNNzIgNDJoM3YxaC0zek0zMiA0M2gxdjFoLTF6TTM3IDQzaDF2MWgtMXpNNDMgNDNoMXYxaC0xek00NiA0M2gydjFoLTJ6TTUxIDQzaDF2MWgtMXpNNTcgNDNoMnYxaC0yek02OCA0M2gxdjFoLTF6TTcyIDQzaDJ2MWgtMnpNMjggNDRoMXYxaC0xek0zMCA0NGgxdjFoLTF6TTMzIDQ0aDF2MWgtMXpNMzUgNDRoMXYxaC0xek0zOCA0NGgxdjFoLTF6TTQzIDQ0aDF2MWgtMXpNNDYgNDRoMXYxaC0xek00OSA0NGgzdjFoLTN6TTU0IDQ0aDF2MWgtMXpNNTYgNDRoMXYxaC0xek01OSA0NGgxdjFoLTF6TTYxIDQ0aDF2MWgtMXpNNjQgNDRoMXYxaC0xek02NiA0NGgxdjFoLTF6TTcxIDQ0aDF2MWgtMXpNMjggNDVoMnYxaC0yek0zNCA0NWgydjFoLTJ6TTQ1IDQ1aDF2MWgtMXpNNDkgNDVoMnYxaC0yek01NSA0NWgxdjFoLTF6TTYwIDQ1aDF2MWgtMXpNNzAgNDVoMXYxaC0xek0zMCA0NmgxdjFoLTF6TTM1IDQ2aDF2MWgtMXpNNDQgNDZoMXYxaC0xek02OSA0NmgxdjFoLTF6TTI1IDQ3aDF2MWgtMXpNMzAgNDdoM3YxaC0zek0zOCA0N2gxdjFoLTF6TTQxIDQ3aDN2MWgtM3pNNDYgNDdoM3YxaC0zek01MSA0N2gydjFoLTJ6TTYzIDQ3aDF2MWgtMXpNNjcgNDdoMXYxaC0xek02OSA0N2gxdjFoLTF6TTcxIDQ3aDR2MWgtNHpNMjUgNDhoMXYxaC0xek0zMSA0OGgydjFoLTJ6TTM2IDQ4aDJ2MWgtMnpNNDEgNDhoMnYxaC0yek00NyA0OGgxdjFoLTF6TTUyIDQ4aDF2MWgtMXpNNjUgNDhoMXYxaC0xek02NyA0OGgydjFoLTJ6TTcyIDQ4aDJ2MWgtMnpNNzkgNDhoMXYxaC0xek0zMCA0OWgxdjFoLTF6TTMyIDQ5aDJ2MWgtMnpNMzYgNDloM3YxaC0zek00MSA0OWgxdjFoLTF6TTQzIDQ5aDF2MWgtMXpNNjQgNDloMXYxaC0xek02NiA0OWgydjFoLTJ6TTY5IDQ5aDF2MWgtMXpNNzggNDloMXYxaC0xek0yOSA1MGgydjFoLTJ6TTMzIDUwaDN2MWgtM3pNMzggNTBoM3YxaC0zek01OSA1MGgzdjFoLTN6TTY0IDUwaDF2MWgtMXpNNjYgNTBoMXYxaC0xek02OSA1MGgzdjFoLTN6TTI5IDUxaDF2MWgtMXpNMzQgNTFoMnYxaC0yek0zOSA1MWgydjFoLTJ6TTQ0IDUxaDF2MWgtMXpNNjAgNTFoMnYxaC0yek02NCA1MWgzdjFoLTN6TTcwIDUxaDF2MWgtMXpNMzAgNTJoMXYxaC0xek0zMyA1MmgxdjFoLTF6TTM1IDUyaDF2MWgtMXpNNDAgNTJoMXYxaC0xek00MyA1MmgxdjFoLTF6TTQ2IDUyaDF2MWgtMXpNNTYgNTJoMXYxaC0xek02MSA1MmgxdjFoLTF6TTY0IDUyaDF2MWgtMXpNNjYgNTJoMXYxaC0xek02OSA1MmgxdjFoLTF6TTc0IDUyaDF2MWgtMXpNMzEgNTNoMnYxaC0yek00NyA1M2gxdjFoLTF6TTUyIDUzaDF2MWgtMXpNNzMgNTNoMnYxaC0yek0zMSA1NGgxdjFoLTF6TTQ2IDU0aDJ2MWgtMnpNNTIgNTRoMXYxaC0xek03MiA1NGgydjFoLTJ6TTI0IDU1aDF2MWgtMXpNMjkgNTVoMnYxaC0yek00MyA1NWgxdjFoLTF6TTQ2IDU1aDF2MWgtMXpNNDkgNTVoMXYxaC0xek01MSA1NWgxdjFoLTF6TTU1IDU1aDJ2MWgtMnpNNzQgNTVoM3YxaC0zek04MCA1NWgxdjFoLTF6TTI0IDU2aDF2MWgtMXpNMjkgNTZoMXYxaC0xek00OSA1NmgydjFoLTJ6TTU0IDU2aDJ2MWgtMnpNNzUgNTZoMnYxaC0yek04MCA1NmgxdjFoLTF6TTQ5IDU3aDJ2MWgtMnpNNTQgNTdoMXYxaC0xek03NSA1N2gxdjFoLTF6TTQ2IDU4aDF2MWgtMXpNNTEgNThoMnYxaC0yek01MiA1OWgydjFoLTJ6TTU1IDU5aDF2MWgtMXpNMzAgNjBoMXYxaC0xek00NiA2MGgxdjFoLTF6TTQ4IDYwaDF2MWgtMXpNNTEgNjBoMXYxaC0xek01MyA2MGgxdjFoLTF6TTU5IDYwaDF2MWgtMXpNMjkgNjFoMnYxaC0yek00OSA2MWgydjFoLTJ6TTU2IDYxaDF2MWgtMXpNNTkgNjFoMXYxaC0xek0yOCA2MmgydjFoLTJ6TTQzIDYyaDJ2MWgtMnpNNDkgNjJoMnYxaC0yek01NCA2MmgzdjFoLTN6TTU5IDYyaDN2MWgtM3pNODAgNjJoMXYxaC0xek0yOCA2M2gxdjFoLTF6TTMwIDYzaDF2MWgtMXpNMzMgNjNoMXYxaC0xek00MyA2M2gxdjFoLTF6TTQ2IDYzaDF2MWgtMXpNNDggNjNoMXYxaC0xek01MSA2M2gxdjFoLTF6TTU0IDYzaDF2MWgtMXpNNTYgNjNoMXYxaC0xek01OSA2M2gxdjFoLTF6TTcxIDYzaDJ2MWgtMnpNNzQgNjNoMXYxaC0xek0zMSA2NGgydjFoLTJ6TTQ2IDY0aDJ2MWgtMnpNNTcgNjRoMnYxaC0yek02MiA2NGgydjFoLTJ6TTcyIDY0aDJ2MWgtMnpNMzEgNjVoMnYxaC0yek00NiA2NWgydjFoLTJ6TTU3IDY1aDJ2MWgtMnpNNjIgNjVoMnYxaC0yek03MiA2NWgxdjFoLTF6TTMwIDY2aDF2MWgtMXpNMzMgNjZoMXYxaC0xek00MyA2NmgxdjFoLTF6TTUxIDY2aDF2MWgtMXpNNTYgNjZoMXYxaC0xek02MCA2NmgydjFoLTJ6TTY0IDY2aDF2MWgtMXpNNjYgNjZoMXYxaC0xek02OSA2NmgxdjFoLTF6TTcxIDY2aDF2MWgtMXpNNzQgNjZoMXYxaC0xek0yOSA2N2gxdjFoLTF6TTU1IDY3aDF2MWgtMXpNNjAgNjdoMXYxaC0xek02NSA2N2gydjFoLTJ6TTcwIDY3aDF2MWgtMXpNNDMgNjhoMXYxaC0xek01NiA2OGgxdjFoLTF6TTU5IDY4aDF2MWgtMXpNNjEgNjhoMXYxaC0xek02NiA2OGgxdjFoLTF6TTY5IDY4aDF2MWgtMXpNMzEgNjloM3YxaC0zek00MSA2OWg0djFoLTR6TTQ4IDY5aDF2MWgtMXpNNTYgNjloMXYxaC0xek01OCA2OWgydjFoLTJ6TTcyIDY5aDF2MWgtMXpNMzEgNzBoMnYxaC0yek0zNyA3MGgxdjFoLTF6TTQxIDcwaDJ2MWgtMnpNNDQgNzBoMXYxaC0xek00NyA3MGgxdjFoLTF6TTU3IDcwaDJ2MWgtMnpNNjMgNzBoMXYxaC0xek02NyA3MGgydjFoLTJ6TTcyIDcwaDJ2MWgtMnpNNzggNzBoMXYxaC0xek0zOCA3MWgxdjFoLTF6TTQxIDcxaDF2MWgtMXpNNDMgNzFoMXYxaC0xek00NiA3MWgxdjFoLTF6TTU4IDcxaDF2MWgtMXpNNjQgNzFoMXYxaC0xek02NiA3MWgydjFoLTJ6TTY5IDcxaDF2MWgtMXpNNzIgNzFoMXYxaC0xek0zNCA3MmgydjFoLTJ6TTY0IDcyaDF2MWgtMXpNNzEgNzJoMXYxaC0xek0zNCA3M2gydjFoLTJ6TTQwIDczaDF2MWgtMXpNNjQgNzNoMnYxaC0yek03MCA3M2gxdjFoLTF6TTMzIDc0aDF2MWgtMXpNMzUgNzRoMXYxaC0xek0zOCA3NGgxdjFoLTF6TTQ2IDc0aDF2MWgtMXpNNTggNzRoMXYxaC0xek02MyA3NGgydjFoLTJ6TTY5IDc0aDF2MWgtMXpNMzMgNzVoMXYxaC0xek0zNiA3NWgydjFoLTJ6TTU3IDc1aDJ2MWgtMnpNNjIgNzVoMnYxaC0yek0zNyA3NmgydjFoLTJ6TTU4IDc2aDF2MWgtMXpNNjIgNzZoM3YxaC0zek0zOCA3N2gxdjFoLTF6TTQwIDc3aDF2MWgtMXpNNDMgNzdoMnYxaC0yek01NSA3N2gxdjFoLTF6TTYxIDc3aDF2MWgtMXpNNjQgNzdoMXYxaC0xek0yOSA3OGgxdjFoLTF6TTM0IDc4aDF2MWgtMXpNNDQgNzhoMXYxaC0xek01MCA3OGgxdjFoLTF6TTU1IDc4aDF2MWgtMXpNNjAgNzhoMXYxaC0xek0zNSA3OWgxdjFoLTF6TTQzIDc5aDJ2MWgtMnpNNDkgNzloMXYxaC0xek01NSA3OWgxdjFoLTF6TTU5IDc5aDF2MWgtMXpNMzYgODBoMXYxaC0xek00MSA4MGgxdjFoLTF6TTQ2IDgwaDJ2MWgtMnpNNTIgODBoMXYxaC0xek01OCA4MGgxdjFoLTF6TTY3IDgwaDF2MWgtMXpNMzYgODFoMnYxaC0yek00MiA4MWgxdjFoLTF6TTQ3IDgxaDF2MWgtMXpNNTIgODFoMXYxaC0xek01NyA4MWgydjFoLTJ6TTYyIDgxaDF2MWgtMXpNNjcgODFoMnYxaC0yek0zNyA4MmgydjFoLTJ6TTQzIDgyaDF2MWgtMXpNNDYgODJoMXYxaC0xek00OCA4MmgydjFoLTJ6TTU2IDgyaDF2MWgtMXpNNjEgODJoMnYxaC0yek02NiA4MmgydjFoLTJ6TTM1IDgzaDF2MWgtMXpNNDkgODNoMnYxaC0yek01NSA4M2gxdjFoLTF6TTU5IDgzaDN2MWgtM3pNNDAgODRoMXYxaC0xek00OSA4NGgydjFoLTJ6TTU0IDg0aDJ2MWgtMnpNMzggODVoMXYxaC0xek00MCA4NWgydjFoLTJ6TTQ2IDg1aDF2MWgtMXpNNTEgODVoMXYxaC0xek01NCA4NWgxdjFoLTF6TTQxIDg2aDF2MWgtMXpNNDEgODdoMXYxaC0xek00MSA4OGgydjFoLTJ6TTYyIDg4aDF2MWgtMXpNNjUgODloMXYxaC0xek00NiA5MGgxdjFoLTF6TTYwIDkwaDF2MWgtMXpNNDYgOTFoM3YxaC0zek02NSA5MWgxdjFoLTF6TTQ4IDkyaDExdjFoLTExek02MiA5MmgydjFoLTJ6TTQxIDkzaDF2MWgtMXpNNDggOTNoMTB2MWgtMTB6TTYxIDkzaDF2MWgtMXpNNjMgOTNoMnYxaC0yek00OSA5NGgzdjFoLTN6TTUzIDk0aDJ2MWgtMnpNNjAgOTRoMnYxaC0yek02MCA5NWgydjFoLTJ6TTQzIDk2aDF2MWgtMXpNNTggOTZoMnYxaC0yek02MSA5NmgxdjFoLTF6TTQ3IDk3aDF2MWgtMXpNNTggOTdoMXYxaC0xek00NiA5OGgydjFoLTJ6TTU3IDk4aDJ2MWgtMnpNNDYgOTloMXYxaC0xek00OSA5OWgzdjFoLTN6TTU0IDk5aDF2MWgtMXpNNTYgOTloMXYxaC0xek00OSAxMDBoMnYxaC0yek01NCAxMDBoMnYxaC0yek00OSAxMDFoMXYxaC0xek01NSAxMDFoMXYxaC0xeiIvPjwvc3ZnPg=="]};
+
+</script>
+<script>
+
+/* inlined from web/device/wifi-dashboard.js */
+/* Live WiFi dashboard — a running simulation of wifi.cpp's Karma screen.
+ *
+ * The firmware's dashboard (drawDashboard / updateHeader in wifi.cpp) is the
+ * most informative screen on the device: three stat cards (learned SSIDs,
+ * beacon rate, connected clients), an AP line, a "Top:" line with signal
+ * bars, and an activity log. This focused screen adds a richer deterministic
+ * mock than the generic local-only UI used for the other feature screens.
+ *
+ * This module recreates that screen's *layout and behaviour* and drives it
+ * with a small deterministic simulation, so a reader can see what the device
+ * looks like while it runs. It is explicitly not an emulator:
+ *
+ *   - nothing here transmits; it is arithmetic on arrays of strings
+ *   - the radio counters are invented, not read
+ *   - it cannot flash, scan, or affect hardware in any way
+ *
+ * The layout constants mirror wifi.cpp so the shapes agree; the numbers do
+ * not claim to be measurements.
+ */
+
+/* Places (not a survey) — SSIDs a device in a city might overhear. Using a
+ * fixed list keeps the simulation reproducible and avoids generating names
+ * that could look like real networks near a reader. */
+const SEED_SSIDS = [
+  'HOME-2.4G', 'NETGEAR72', 'xfinitywifi', 'linksys', 'TP-Link_A4F2',
+  'BT-HH6X2K', 'Virgin Media', 'SKY9C31', 'BTHub6-2J4M', 'EE-4G-WiFi',
+  'AndroidAP_3221', 'iPhone-of-Sam', 'Guest', 'Vodafone-9F2C', 'dlink-D8A1',
+];
+
+const LOG_LINES = [
+  ['[*] Karma armed', 'dim'],
+  ['[+] LIVE - answering probes', 'ok'],
+  ['[~] probe "HOME-2.4G" -42dBm', 'text'],
+  ['[~] probe "xfinitywifi" -61dBm', 'text'],
+  ['[+] learned 3 SSIDs', 'ok'],
+  ['[*] hopping ch 6 -> 11', 'dim'],
+  ['[~] probe "NETGEAR72" -55dBm', 'text'],
+  ['[+] AP: xfinitywifi up', 'ok'],
+  ['[~] 2 clients associated', 'text'],
+  ['[!] no probes for 4s', 'warn'],
+  ['[~] probe "AndroidAP_3221" -73dBm', 'text'],
+  ['[+] learned 7 SSIDs', 'ok'],
+];
+
+/** Deterministic PRNG so a reload does not produce a different story. */
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
+function createWifiDashboard() {
+  const rng = makeRng(0x5eed1234);
+  let started = false;
+  let tick = 0;
+  let learned = [];
+  let clients = 0;
+  let log = [];
+  let channel = 6;
+  /* Hold the rate, do not compute it in the getter: the getter runs on every
+   * repaint, so deriving it there made the card flicker between random values
+   * while nothing was happening. The firmware recomputes its rate on a timer
+   * (tickBeaconRate), so this is recomputed on a tick too. */
+  let beaconRate = 0;
+
+  function pick() {
+    return SEED_SSIDS[Math.floor(rng() * SEED_SSIDS.length)];
+  }
+
+  function learnedLabel() {
+    return started ? learned.length : 0;
+  }
+
+  function rate() {
+    return beaconRate;
+  }
+
+  function step() {
+    tick++;
+    if (!started) return;
+    // Recomputed exactly once per tick, so repeated paints agree.
+    beaconRate = 8 + Math.floor(rng() * 14);
+    // A probe arrives every other tick, matching the log's pacing.
+    if (tick % 2 === 0) {
+      const ssid = pick();
+      if (!learned.includes(ssid)) learned.push(ssid);
+      log.push([`[~] probe "${ssid}" -${35 + Math.floor(rng() * 45)}dBm`, 'text']);
+    }
+    if (tick % 7 === 3) {
+      channel = [1, 6, 11][Math.floor(rng() * 3)];
+      log.push([`[*] hopping ch ${channel}`, 'dim']);
+    }
+    if (tick % 9 === 5 && clients < 3) {
+      clients++;
+      log.push([`[+] ${clients} client${clients > 1 ? 's' : ''} associated`, 'ok']);
+    }
+    if (log.length > 40) log = log.slice(-40);
+  }
+
+  function start() {
+    if (started) {
+      started = false;
+      beaconRate = 0;
+      log.push(['[*] Stopped', 'warn']);
+    } else {
+      started = true;
+      clients = 0;
+      learned = [];
+      beaconRate = 8 + Math.floor(rng() * 14);
+      log = LOG_LINES.slice(0, 2).map((l) => l.slice());
+    }
+  }
+
+  function reset() {
+    started = false;
+    tick = 0;
+    learned = [];
+    clients = 0;
+    log = [];
+    channel = 6;
+    beaconRate = 0;
+  }
+
+  return {
+    get started() { return started; },
+    get learned() { return learnedLabel(); },
+    get beaconRate() { return rate(); },
+    get clients() { return clients; },
+    get channel() { return channel; },
+    get log() { return log.slice(-6); },
+    get apLine() {
+      if (!started) return { text: learned.length ? 'Ready - press Start' : 'No SSIDs - Start or Add', tone: 'dim' };
+      if (!learned.length) return { text: 'Waiting for probes...', tone: 'dim' };
+      return { text: `AP: ${learned[learned.length - 1]}`, tone: 'text' };
+    },
+    get topLine() {
+      const best = learned.length ? learned[learned.length - 1] : null;
+      if (!started) return { text: 'Add = seed a test SSID', tone: 'dim', bars: -1 };
+      if (!best) return { text: 'Top: waiting...', tone: 'dim', bars: -1 };
+      // Bars from the simulated arrival order, not from a real RSSI reading.
+      return { text: `Top: ${best}`, tone: 'accent', bars: Math.min(4, 1 + (learned.length % 4)) };
+    },
+    start,
+    reset,
+    step,
+  };
+}
+
+window.SPECTRA_WIFI_DASHBOARD = { createWifiDashboard };
+
+
+/* inlined from web/device/fox-hunt.js */
+/* Live Fox Hunt screen — a running simulation of ESP32-DIV/FoxHuntScreen.cpp.
+ *
+ * The firmware locks onto one MAC, hops channels, and shows how strong that
+ * target is plus whether the operator is walking toward it or away. Fox Hunt
+ * is the one screen where the number *is* the feature, so a static "not
+ * simulated" placeholder hides the whole point of it.
+ *
+ * What this is: a scripted walk toward a transmitter. RSSI rises, wobbles a
+ * little, and the trend arrow follows the firmware's own rule (a 3 dB change
+ * is a real move; less than that is noise). The bars and the "VERY CLOSE"
+ * line come from the same thresholds as FoxHunt.h.
+ *
+ * What this is not: a measurement. Nothing is received, no radio exists here,
+ * and the MAC is a documentation address (RFC 7042 uses 00:00:5E:00:53:xx).
+ * The walk is deterministic so a reload tells the same story.
+ */
+
+/**
+ * A MAC that cannot belong to real hardware. RFC 7042 reserves
+ * 00:00:5E:00:53:00/48 for documentation and examples.
+ */
+const TARGET_MAC = "00:00:5E:00:53:AA";
+
+/** Mirrors foxhunt::kTrendHysteresisDb in ESP32-DIV/FoxHunt.h. */
+const TREND_HYSTERESIS_DB = 3;
+
+/** Mirrors foxhunt::rssiBars. Kept as one function so the preview and the
+ * tests cannot disagree about where a bar changes. */
+function rssiBars(rssi) {
+  if (rssi === 0) return 0;
+  if (rssi <= -90) return 0;
+  if (rssi <= -80) return 1;
+  if (rssi <= -70) return 2;
+  if (rssi <= -60) return 3;
+  return 4;
+}
+
+/** Mirrors foxhunt::isClose. */
+function isClose(rssi) {
+  return rssi >= -55;
+}
+
+/** Mirrors foxhunt::trendFrom, including the "nothing seen yet" case. */
+function trendFrom(previous, current) {
+  if (previous === 0 || current === 0) return "cold";
+  const diff = current - previous;
+  if (diff >= TREND_HYSTERESIS_DB) return "warmer";
+  if (diff <= -TREND_HYSTERESIS_DB) return "colder";
+  return "same";
+}
+
+/* The walk: starts far away, ends close. Hand-written rather than random so
+ * the trend is always legible and the story always finishes. Values in dBm. */
+const WALK = [
+  -88, -84, -80, -81, -75, -70, -71, -66, -61, -63,
+  -58, -55, -56, -50, -46, -47, -42, -38, -35, -31,
+];
+
+/** Channels the firmware hops while hunting (2.4 GHz 1..13). */
+const HUNT_CHANNELS = 13;
+
+function createFoxHunt() {
+  let started = false;
+  let step = 0;
+  let channel = 1;
+  let best = -127;
+  let hits = 0;
+  let previous = 0;
+
+  /** Current reading, or null when nothing has been heard yet. */
+  function rssi() {
+    if (!started || step === 0) return null;
+    return WALK[Math.min(step - 1, WALK.length - 1)];
+  }
+
+  function advance() {
+    step++;
+    const value = WALK[Math.min(step - 1, WALK.length - 1)];
+
+    // A frame from the target was heard, so the hit counter moves.
+    hits += 1;
+    if (value > best) best = value;
+
+    // The firmware hops every 250 ms while hunting.
+    channel = channel >= HUNT_CHANNELS ? 1 : channel + 1;
+
+    const trend = trendFrom(previous === 0 ? 0 : previous, value);
+    previous = value;
+    return trend;
+  }
+
+  return {
+    get started() {
+      return started;
+    },
+    get targetMac() {
+      return TARGET_MAC;
+    },
+    get rssi() {
+      return rssi();
+    },
+    get bars() {
+      const r = rssi();
+      return r === null ? 0 : rssiBars(r);
+    },
+    get best() {
+      return best === -127 ? null : best;
+    },
+    get hits() {
+      return hits;
+    },
+    get channel() {
+      return channel;
+    },
+    get trend() {
+      const r = rssi();
+      if (r === null) return "searching";
+      // Compare with the previous reading, which is what the screen shows.
+      const prevIndex = step - 2;
+      if (prevIndex < 0) return "same";
+      return trendFrom(WALK[prevIndex], r);
+    },
+    get close() {
+      const r = rssi();
+      return r !== null && isClose(r);
+    },
+    get done() {
+      return started && step >= WALK.length;
+    },
+    /** One screen refresh. Returns the trend so the caller can log it. */
+    step() {
+      if (!started) return "cold";
+      if (step >= WALK.length) return this.trend;
+      return advance();
+    },
+    start() {
+      if (started) {
+        started = false;
+        step = 0;
+        channel = 1;
+        best = -127;
+        hits = 0;
+        previous = 0;
+        return;
+      }
+      started = true;
+      step = 0;
+      channel = 1;
+      best = -127;
+      hits = 0;
+      previous = 0;
+      advance(); // first reading arrives immediately
+    },
+    reset() {
+      started = false;
+      step = 0;
+      channel = 1;
+      best = -127;
+      hits = 0;
+      previous = 0;
+    },
+  };
+}
+
+window.SPECTRA_FOX_HUNT = { createFoxHunt };
+
+</script>
+<script>
+/* device.js — browser-only visual approximation of the ESP32-DIV V2 UI.
+ *
+ * NOT AN EMULATOR. It does not run ESP32 code, touch hardware, or transmit
+ * radio signals. Screens, timings and colours are approximations built from
+ * the firmware's menu arrays and the boot sequence in ESP32-DIV.ino.
+ */
+
+
+/* The live dashboard runs on a timer while it is the visible screen. The
+ * interval is set here, not in the module, so the simulation advances only
+ * when someone is looking at it. */
+const { createWifiDashboard } = window.SPECTRA_WIFI_DASHBOARD;
+const dashboard = createWifiDashboard();
+let dashboardTimer = null;
+
+function stopDashboardTimer() {
+  if (dashboardTimer !== null) {
+    clearInterval(dashboardTimer);
+    dashboardTimer = null;
+  }
+}
+
+function startDashboardTimer() {
+  stopDashboardTimer();
+  dashboardTimer = setInterval(() => {
+    dashboard.step();
+    if (state.feature === 'Karma Attack') render();
+  }, 1200);
+}
+
+/* Fox Hunt advances faster than Karma because the firmware redraws it every
+ * 200 ms and hops channels every 250 ms; a slower tick would hide the trend. */
+const { createFoxHunt } = window.SPECTRA_FOX_HUNT;
+const hunt = createFoxHunt();
+let huntTimer = null;
+
+function stopHuntTimer() {
+  if (huntTimer !== null) {
+    clearInterval(huntTimer);
+    huntTimer = null;
+  }
+}
+
+function startHuntTimer() {
+  stopHuntTimer();
+  huntTimer = setInterval(() => {
+    hunt.step();
+    if (state.feature === 'Fox Hunt') render();
+  }, 700);
+}
+
+/* Both live screens are driven by timers; only one can be visible. */
+function stopDatabaseTimers() {
+  stopDashboardTimer();
+  stopHuntTimer();
+}
+
+// Firmware setup(): 10 bitmap frames, 100 ms each, repeated twice, then
+// the 500 ms logo. The preview adds a short, explicitly preview-only update
+// card so recent firmware changes are visible without pretending the physical
+// device displays a changelog during boot.
+const BOOT_ART = window.SPECTRA_BOOT_ART;
+const { MAIN_MENU, WIFI_PAGES, BLUETOOTH_PAGES, PAGED_SUBMENUS, SUBMENUS, PREVIEW_STATUS } =
+  window.SPECTRA_PREVIEW_DATA;
+
+const BOOT_STEPS = [
+  ...Array.from({ length: 20 }, (_, i) => ({ ms: 100, render: () => bootLoading(i % 10) })),
+  { ms: 500, render: bootLogo },
+  { ms: 2200, render: bootUpdateNotes },
+];
+
+const GLYPHS = {
+  wifi: '\u2248',
+  jammer: '\u2248!',
+  dialog: '\u25a4',
+  setting: '\u2699',
+  spoofer: '\u2318',
+  analyzer: '\u224b',
+  stat: '\u25a6',
+  question: '?',
+};
+
+const state = {
+  view: 'boot', // boot | menu | list | feature
+  bootStep: 0,
+  selected: 0,
+  title: '',
+  items: [],
+  page: 0,
+  pages: null,
+  feature: null,
+  previewStep: 0,
+  previewRunning: false,
+  previewSelection: 0,
+  previewDetail: false,
+  showStatus: true,
+  history: [],
+};
+
+const screen = document.getElementById('screen');
+const layer = document.getElementById('screen-layer');
+const live = document.getElementById('live-region');
+
+/* ── helpers ─────────────────────────────────────────────────────── */
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function announce(message) {
+  if (live) live.textContent = message;
+}
+
+function click(node, handler) {
+  node.addEventListener('click', (event) => {
+    event.stopPropagation();
+    handler();
+  });
+}
+
+/* ── status bar ──────────────────────────────────────────────────── */
+
+/* The status bar, matching utils.cpp:drawStatusBar().
+ *
+ * Real layout, left to right: battery outline + fill + percent, then BLE icon
+ * and count, Wi-Fi signal bars, temperature, and an SD icon. The preview used
+ * to show only "N/A" and a temperature, so two of the five things the device
+ * reports were simply missing.
+ *
+ * Colours follow the firmware: battery text green when known, red when low
+ * (<=20%), white "N/A" when no ADC; Wi-Fi bars green when devices were found,
+ * white otherwise; BLE cyan when devices were found. Unknown counts are 0
+ * here, because the preview scans nothing.
+ */
+function renderStatusBar() {
+  const bar = el('div', 'statusbar');
+  if (!state.showStatus) return bar;
+
+  const batt = el('div', 'batt');
+  const shell = el('div', 'batt-shell');
+  const pct = PREVIEW_STATUS.battery;
+  if (pct === null) {
+    batt.append(shell, el('span', 'batt-na', 'N/A'));
+  } else {
+    const fill = el('div', 'batt-fill');
+    fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (pct <= 20) fill.classList.add('low');
+    batt.append(shell, el('span', pct <= 20 ? 'batt-pct low' : 'batt-pct', `${pct}%`));
+    shell.append(fill);
+  }
+  bar.append(batt);
+
+  const metrics = el('div', 'status-metrics');
+
+  // BLE: 16x16 icon plus the scan count, cyan when anything was seen.
+  const bleOn = PREVIEW_STATUS.bleDevices > 0;
+  const ble = el('span', bleOn ? 'st-ble on' : 'st-ble');
+  ble.append(el('span', 'st-icon', '\u16d7'));
+  ble.append(el('span', 'st-num', String(PREVIEW_STATUS.bleDevices)));
+  metrics.append(ble);
+
+  // Wi-Fi: four bars, filled in proportion to the scan count (map 0..15 -> 0..100).
+  const wifiOn = PREVIEW_STATUS.wifiDevices > 0;
+  const strength = Math.max(0, Math.min(100,
+    Math.round((PREVIEW_STATUS.wifiDevices / 15) * 100)));
+  const wifi = el('span', wifiOn ? 'st-wifi on' : 'st-wifi');
+  for (let i = 0; i < 4; i++) {
+    const b = el('i', 'st-bar');
+    if (wifiOn && strength > i * 25) b.classList.add('lit');
+    b.style.height = `${(i + 1) * 3}px`;
+    wifi.append(b);
+  }
+  metrics.append(wifi);
+
+  metrics.append(el('span', 'st-temp', `${PREVIEW_STATUS.tempC}\u00b0C`));
+
+  // SD card: filled when mounted. The preview has no card, so it stays hollow.
+  const sd = el('span', PREVIEW_STATUS.sdMounted ? 'st-sd on' : 'st-sd');
+  sd.append(el('span', 'st-sd-shape'));
+  metrics.append(sd);
+
+  bar.append(el('span', 'spacer'), metrics);
+  return bar;
+}
+
+/* ── boot ────────────────────────────────────────────────────────── */
+
+function bootLoading(frame) {
+  const wrap = el('div', 'boot-layer');
+  const image = el('img', 'boot-skull');
+  image.src = BOOT_ART.loading[frame];
+  image.alt = '';
+  wrap.append(image);
+  return wrap;
+}
+
+function bootLogo() {
+  const wrap = el('div', 'boot-layer');
+  const image = el('img', 'boot-logo');
+  image.src = BOOT_ART.logo;
+  image.alt = '';
+  wrap.append(image,
+    el('div', 'boot-title', 'ESP32-DIV'),
+    el('div', 'boot-sub', 'by CiferTech'),
+    el('div', 'boot-ver', BOOT_ART.version));
+  return wrap;
+}
+
+function bootUpdateNotes() {
+  const wrap = el('div', 'boot-layer boot-update');
+  const card = el('section', 'boot-update-card');
+  card.append(
+    el('div', 'boot-update-kicker', 'PREVIEW · V2 / ESP32-S3'),
+    el('div', 'boot-update-title', 'RECENT UPDATES'),
+    el('div', 'boot-update-line', 'MENU  ·  Safer submenu navigation'),
+    el('div', 'boot-update-line', 'FLASH · Image layout validation'),
+    el('div', 'boot-update-line', 'UI       ·  Navy palette restored'),
+    el('div', 'boot-update-foot', 'Preview notes only — not shown on device boot'));
+  wrap.append(card);
+  return wrap;
+}
+
+/* ── main menu ───────────────────────────────────────────────────── */
+
+function openMenu() {
+  stopDatabaseTimers();
+  state.history = [];
+  state.view = 'menu';
+  state.selected = 0;
+  state.title = '';
+  state.items = [];
+  state.pages = null;
+  state.feature = null;
+  render();
+}
+
+function renderMenu() {
+  const grid = el('div', 'menu-grid');
+  MAIN_MENU.forEach((item, index) => {
+    const cell = el('div', `menu-cell${index === state.selected ? ' selected' : ''}`);
+    cell.append(el('div', 'glyph', GLYPHS[item.icon] || '\u25a1'));
+    cell.append(el('div', '', item.label));
+    click(cell, () => {
+      state.selected = index;
+      openMainItem(item.label);
+    });
+    grid.append(cell);
+  });
+  return grid;
+}
+
+function openMainItem(label) {
+  if (label === 'WiFi') return openPaged('WiFi', WIFI_PAGES);
+  if (label === 'Bluetooth') return openPaged('Bluetooth', BLUETOOTH_PAGES);
+  if (PAGED_SUBMENUS[label]) return openPaged(label, PAGED_SUBMENUS[label]);
+  const items = SUBMENUS[label];
+  if (items) return openList(label, items);
+  return openFeature(label);
+}
+
+function openPaged(title, pages) {
+  state.view = 'list';
+  state.title = title;
+  state.pages = pages;
+  state.page = 0;
+  state.items = pages[0];
+  state.selected = 0;
+  render();
+}
+
+function openList(title, items) {
+  state.view = 'list';
+  state.title = title;
+  state.pages = null;
+  state.page = 0;
+  state.items = items;
+  state.selected = 0;
+  render();
+}
+
+function saveList() {
+  if (state.view === 'list') {
+    state.history.push({ title: state.title, items: state.items, pages: state.pages,
+      page: state.page, selected: state.selected });
+  }
+}
+
+function goBack() {
+  if (state.view === 'feature' || (state.view === 'list' && state.history.length)) {
+    stopDatabaseTimers();
+    const previous = state.history.pop();
+    if (!previous) return openMenu();
+    Object.assign(state, previous, { view: 'list', feature: null });
+    return render();
+  }
+  if (state.view === 'list') {
+    if (state.pages && state.page > 0) {
+      state.page -= 1;
+      state.items = state.pages[state.page];
+      state.selected = 0;
+      return render();
+    }
+    return openMenu();
+  }
+}
+
+function openFeature(name) {
+  saveList();
+  state.view = 'feature';
+  state.title = name;
+  state.feature = name;
+  state.previewStep = 0;
+  state.previewRunning = false;
+  state.previewSelection = 0;
+  state.previewDetail = false;
+  state.selected = 0;
+  state.items = [];
+  // Two features have a running simulation behind them.
+  stopDatabaseTimers();
+  if (name === 'Karma Attack') {
+    dashboard.reset();
+    startDashboardTimer();
+  } else if (name === 'Fox Hunt') {
+    hunt.reset();
+    startHuntTimer();
+  }
+  render();
+}
+
+/* ── list rendering ──────────────────────────────────────────────── */
+
+function renderList() {
+  const wrap = document.createDocumentFragment();
+
+  wrap.append(el('div', 'list-header', state.title));
+
+  const rows = el('div', 'list-rows');
+  state.items.forEach((item, index) => {
+    const row = el('div', `list-row${index === state.selected ? ' selected' : ''}`);
+    row.append(el('span', 'idx', String(index + 1).padStart(2, '0')));
+    row.append(el('span', '', item));
+    click(row, () => {
+      state.selected = index;
+      activateListItem(item);
+    });
+    rows.append(row);
+  });
+  wrap.append(rows);
+
+  if (state.pages) {
+    const dots = el('div', 'page-dots');
+    state.pages.forEach((_, i) => dots.append(el('span', i === state.page ? 'on' : '')));
+    wrap.append(dots);
+  }
+
+  const footer = el('div', 'list-footer');
+  footer.append(el('span', '', '\u25c0 Back'));
+  if (state.pages) {
+    footer.append(el('span', '', `${state.page + 1}/${state.pages.length}`));
+  }
+  const back = el('span', '', 'Exit \u25b6');
+  click(back, () => openMenu());
+  footer.append(back);
+  wrap.append(footer);
+
+  return wrap;
+}
+
+function activateListItem(item) {
+  if (/back|main menu/i.test(item)) return openMenu();
+  if (state.title === 'More' && SUBMENUS[item]) {
+    saveList();
+    return openList(item, SUBMENUS[item]);
+  }
+  openFeature(item);
+}
+
+/* ── generic tool screens: local mock UI only, never hardware actions ── */
+
+function toolPreviewModel(name) {
+  const risky = /jam|deauth|flood|spoof|replay|inject|brute|disrupt|clone|attack|spam|kill|emulat|sour apple|proto kill|rubber ducky|mousejack|fuzz|hash export|hvac controller|tesla charge port|doorbell brute|garage protocols/i.test(name);
+  let type = 'action';
+  if (/karma attack/i.test(name)) type = 'karma';
+  else if (/fox hunt/i.test(name)) type = 'hunt';
+  else if (/device info/i.test(name)) type = 'info';
+  else if (/tcp.*port|port.*scan/i.test(name)) type = 'ports';
+  else if (/wifi setup/i.test(name)) type = 'wifi-setup';
+  else if (/serial/i.test(name)) type = 'console';
+  else if (/update/i.test(name)) type = 'update';
+  else if (/gps|wardriver|satellite/i.test(name)) type = 'gps';
+  else if (/hvac controller/i.test(name)) type = 'hvac';
+  else if (/hash export/i.test(name)) type = 'hash-export';
+  else if (/ghost detector/i.test(name)) type = 'ghost';
+  else if (/station tracker/i.test(name)) type = 'station-list';
+  else if (/tpms|weather/i.test(name)) type = 'sensor';
+  else if (/jamming detector|freq scanner|multi-freq|raw recorder|bug sweeper|protoview|relay det|smart meter|^sensors$/i.test(name)) type = 'radio-list';
+  else if (/2\.4ghz analyzer|multi-channel 24|fz analyzer/i.test(name)) type = 'spectrum';
+  else if (/tesla charge port|doorbell brute|garage protocols/i.test(name)) type = 'action';
+  else if (/ir remote|universal controller|tv-b-gone|ir brute|macro sequencer|flipper raw|record/i.test(name)) type = 'ir';
+  else if (/file|profile|saved|sd/i.test(name)) type = 'storage';
+  else if (/brightness|theme|accent|calibrat|button checker|settings/i.test(name)) type = 'settings';
+  else if (/channel analyzer|spectrum/i.test(name)) type = 'spectrum';
+  // Don't misrender transmit/control tools as passive discovery lists just
+  // because their names contain BLE or WiFi.
+  else if (/jammer|spoofer|spammer|deauther|flood|sour apple|rubber ducky|flipper spam|inject|fuzzer/i.test(name)) type = 'action';
+  else if (/ble|bluetooth|airtag|skimmer|beacon|flipper detect|gatt explorer|tracker detector|camera finder|flock detect|pwnagotchi detect/i.test(name)) type = 'ble-list';
+  else if (/rfid|nfc|card|tag|access|erase|dump|decode/i.test(name)) type = 'rfid';
+  else if (/wifi|ssid|access point|rogue|wps|arp|captive|deauth detector|probe request/i.test(name)) type = 'wifi-list';
+  else if (/scan|detect|sniff|monitor|reader|hunt/i.test(name)) type = 'radio-list';
+
+  const categories = {
+    karma: 'WI-FI DASHBOARD', hunt: 'FOX HUNT', info: 'DEVICE INFORMATION',
+    ports: 'TCP SCAN', 'wifi-setup': 'WI-FI SETUP', console: 'SERIAL MONITOR',
+    update: 'FIRMWARE UPDATE', gps: 'GPS / WARD RIVER', rfid: 'RFID / NFC',
+    ir: 'IR REMOTE', storage: 'SD / PROFILES', settings: 'SETTINGS',
+    spectrum: 'CHANNEL ANALYZER', 'ble-list': 'BLE SCANNER',
+    'wifi-list': 'WI-FI SCANNER', 'radio-list': 'RADIO SCANNER',
+    'station-list': 'WI-FI STATION TRACKER', 'hash-export': 'CAPTURE EXPORT',
+    ghost: 'PASSIVE WI-FI MONITOR', hvac: 'IR HVAC CONTROLLER', sensor: 'SUB-GHZ SENSOR DECODER',
+    action: 'TOOL CONTROL',
+  };
+  return { name, type, risky, category: categories[type] };
+}
+
+function renderToolSimulation(panel) {
+  const model = toolPreviewModel(state.feature);
+  const step = state.previewStep || 0;
+  const status = model.risky && model.type === 'action'
+    ? 'OUTPUT DISABLED · PREVIEW ONLY'
+    : state.previewRunning ? 'RUNNING · LOCAL SIMULATION' : (step === 2 ? 'COMPLETE · SAMPLE ONLY' : 'READY');
+  panel.className += ` tool-preview tool-preview-${model.type}`;
+  panel.append(el('div', 'tool-category', model.category), el('div', 'tool-status', status));
+
+  const row = (label, value, className = '') => {
+    const item = el('div', `tool-row${className ? ` ${className}` : ''}`);
+    item.append(el('span', 'tool-row-label', label), el('span', 'tool-row-value', value));
+    return item;
+  };
+  const section = (title) => panel.append(el('div', 'tool-section-title', title));
+  const action = (label, onClick, disabled = false) => {
+    const button = el('button', `tool-action${disabled ? ' is-disabled' : ''}`, label);
+    button.type = 'button'; button.disabled = disabled;
+    if (!disabled) click(button, onClick);
+    panel.append(button);
+    return button;
+  };
+  const refresh = () => render();
+  const setRunning = (running) => { state.previewRunning = running; state.previewStep = running ? 1 : 2; refresh(); };
+  const selectNext = (count) => { state.previewSelection = (state.previewSelection + 1) % count; refresh(); };
+  const toggleDetails = () => { state.previewDetail = !state.previewDetail; refresh(); };
+  const sample = (label, value, selected = false) => panel.append(row(`${selected ? '>' : ' '} ${label}`, value, 'is-sample'));
+  const detailOr = (heading, rows) => {
+    section(state.previewDetail ? `${heading} · DETAILS` : heading);
+    if (state.previewDetail) {
+      sample('Selected item', rows[state.previewSelection % rows.length][0], true);
+      sample('Signal / state', rows[state.previewSelection % rows.length][1]);
+      panel.append(row('Data source', 'fabricated sample'));
+    } else {
+      rows.forEach(([label, value], index) => sample(label, value, index === state.previewSelection % rows.length));
+    }
+  };
+
+  switch (model.type) {
+    case 'station-list': {
+      const stations = [['LAB-STATION-01', 'CH 6 · req 3 / assoc 1'], ['LAB-STATION-02', 'CH 11 · req 1 / assoc 0']];
+      detailOr('OBSERVED STATIONS', stations);
+      panel.append(row('Source', 'fabricated · no identifiers'), row('Capture', 'not connected'));
+      action('Refresh local sample', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      action('Next station', () => selectNext(stations.length));
+      break;
+    }
+    case 'hash-export':
+      section('CAPTURE SUMMARY');
+      sample('PMKID tuples', '2 · fabricated');
+      sample('Source', 'demo capture only');
+      panel.append(row('SD card', 'not mounted'), row('Hash contents', 'never displayed'));
+      action('Export file · disabled', null, true);
+      break;
+    case 'ghost': {
+      const channel = [1, 6, 11][state.previewSelection % 3];
+      section('PASSIVE MANAGEMENT-FRAME COUNTS');
+      sample('Hidden-SSID beacon frames', String(step * 2), false);
+      sample('All beacon frames', String(step * 9), false);
+      sample('Probe responses', String(step * 3), false);
+      sample('Probe requests', `${step * 4} · aggregate only`, false);
+      panel.append(row('Channel', `${channel} · sample`), row('Last signal', step ? '−61 dBm · sample' : 'N/A'));
+      panel.append(row('Identifiers retained', 'none'), row('Radio access', 'not available in preview'));
+      action(state.previewRunning ? 'Pause sample' : 'Start sample', () => setRunning(!state.previewRunning));
+      action('Hop sample channel', () => selectNext(3));
+      action('Reset sample counters', () => { state.previewStep = 0; state.previewRunning = false; refresh(); });
+      break;
+    }
+    case 'sensor':
+      section(model.name === 'TPMS' ? 'TIRE PRESSURE · DEMO' : 'WEATHER TELEMETRY · DEMO');
+      if (model.name === 'TPMS') {
+        sample('Sensor', 'TEST-TIRE-01');
+        sample('Pressure', `${[32.4, 33.1, 32.8][step % 3]} psi`);
+        sample('Temperature', `${[21, 22, 21][step % 3]} °C`);
+        sample('Battery', 'good · fabricated');
+      } else {
+        sample('Profile', 'Bresser 5-in-1 · 868.3 MHz');
+        sample('Temperature', `${[18.4, 18.6, 18.5][step % 3]} °C`);
+        sample('Humidity', `${[54, 55, 54][step % 3]}%`);
+        sample('Wind / rain', '2.1 m/s · 0.0 mm');
+      }
+      panel.append(row('Receiver', 'not connected'), row('Data source', 'fabricated sample'));
+      action('Refresh sample', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      break;
+    case 'wifi-list': {
+      const results = [['LAB-NET', '−48 dBm · CH 6'], ['TEST-AP', '−67 dBm · CH 11'], ['GUEST-DEMO', '−79 dBm · CH 1']];
+      detailOr('NETWORKS', results);
+      if (!state.previewDetail) panel.append(row('Security', 'WPA2 / OPEN / WPA3'));
+      action(state.previewRunning ? 'Stop scan' : 'Rescan · local mock', () => setRunning(!state.previewRunning));
+      action('Next result', () => selectNext(results.length));
+      action(state.previewDetail ? 'Back to results' : 'Details / Select', toggleDetails);
+      break;
+    }
+    case 'ble-list': {
+      const results = [['TEST-BEACON', '−54 dBm'], ['DEMO-TAG', '−68 dBm'], ['LAB-SENSOR', '−75 dBm']];
+      detailOr('NEARBY DEVICES', results);
+      if (!state.previewDetail) panel.append(row('Scan mode', 'passive · sample data'));
+      action(state.previewRunning ? 'Stop sample scan' : 'Refresh local results', () => setRunning(!state.previewRunning));
+      action('Next device', () => selectNext(results.length));
+      action(model.risky ? 'Clone / spam · disabled' : (state.previewDetail ? 'Back to results' : 'Open details'), model.risky ? null : toggleDetails, model.risky);
+      break;
+    }
+    case 'radio-list': {
+      const results = [['TEST-DEVICE', '−58 dBm'], ['Channel', '6 · sample'], ['Protocol', 'unknown · mock']];
+      detailOr('RECEIVED SAMPLES', results);
+      panel.append(row('Capture', state.previewRunning ? 'active · mock' : 'idle · no receiver'));
+      action(state.previewRunning ? 'Stop mock capture' : 'Start mock capture', () => setRunning(!state.previewRunning));
+      action('Next sample', () => selectNext(results.length));
+      break;
+    }
+    case 'spectrum':
+      section('CHANNEL ACTIVITY · MOCK');
+      [1, 6, 11].forEach((channel, i) => {
+        const bar = el('div', 'tool-spectrum-row');
+        bar.append(el('span', 'tool-spectrum-label', `CH ${channel}`));
+        const track = el('span', 'tool-spectrum-track');
+        const fill = el('span', 'tool-spectrum-fill');
+        fill.style.width = `${[36, 72, 48][(i + step) % 3]}%`;
+        track.append(fill); bar.append(track); panel.append(bar);
+      });
+      action('Refresh sample graph', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      break;
+    case 'ports':
+      section('TARGET / RESULTS');
+      sample('192.0.2.1', 'TEST-NET');
+      sample('80 / TCP', state.previewRunning ? 'checking · mock' : (step === 2 ? 'closed · mock' : 'not scanned'));
+      sample('443 / TCP', state.previewRunning ? 'checking · mock' : (step === 2 ? 'open · mock' : 'not scanned'));
+      panel.append(row('Network sockets', 'none opened'));
+      action(state.previewRunning ? 'Stop mock scan' : (step === 2 ? 'Scan again' : 'Run mock scan'), () => setRunning(!state.previewRunning));
+      break;
+    case 'wifi-setup':
+      section('SAVED NETWORK');
+      sample('SSID', 'DEMO-NET');
+      sample('Security', 'WPA2 · sample');
+      panel.append(row('Password', 'not collected'), row('Connection', state.previewRunning ? 'connected · simulated' : (step === 2 ? 'disconnected · simulated' : 'not attempted')));
+      action(state.previewRunning ? 'Disconnect · local only' : 'Connect · local only', () => setRunning(!state.previewRunning));
+      break;
+    case 'console': {
+      section('SERIAL · 115200 BAUD');
+      const lines = ['[boot] ESP32-DIV V2', '[info] preview console', '[ready] no device attached'];
+      for (let i = 0; i < step; i++) lines.push(`[demo] sample log entry ${i}`);
+      panel.append(el('pre', 'tool-console', lines.join('\n')));
+      action('Append sample line', () => { state.previewStep = (step + 1) % 4; refresh(); });
+      break;
+    }
+    case 'update':
+      section('FIRMWARE');
+      sample('Installed', 'v1.7.2');
+      sample('Available', 'select a local .bin');
+      panel.append(row('Update stage', ['idle', 'checking · mock', 'ready · no write'][step % 3]));
+      panel.append(row('Write to flash', 'disabled'));
+      action('Preview update steps', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      break;
+    case 'gps':
+      section('GPS STATUS');
+      sample('Fix', step ? 'DEMO FIX' : 'NO FIX');
+      sample('Satellites', `${step ? 4 + (step % 3) : 0} · mock`);
+      sample('Coordinates', 'not available');
+      panel.append(row('GPS receiver', 'not connected'));
+      action('Refresh mock data', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      break;
+    case 'rfid':
+      section('CARD / TAG');
+      sample('Reader', step ? 'DEMO TAG' : 'waiting');
+      sample('UID', 'hidden · sample only');
+      panel.append(row('Reader state', state.previewRunning ? 'reading · simulated' : 'idle'));
+      action('Show mock read state', () => setRunning(!state.previewRunning));
+      if (model.risky) action('Clone / write · disabled', null, true);
+      break;
+    case 'hvac': {
+      const brands = ['DemoCool', 'SampleAir', 'LabClimate'];
+      section('CANDIDATE NEC PROFILE');
+      sample('Brand', brands[state.previewSelection % brands.length], true);
+      sample('Code', `0x${(0x2a00 + state.previewSelection).toString(16).toUpperCase()} / 0x${(0x10 + state.previewSelection).toString(16).toUpperCase()}`);
+      panel.append(row('Profile validity', 'unverified sample'), row('IR transmission', 'disabled · preview only'));
+      action('Next brand', () => selectNext(brands.length));
+      action(state.previewRunning ? 'Stop mock test' : 'Test profile · simulated', () => setRunning(!state.previewRunning));
+      break;
+    }
+    case 'ir': {
+      section('REMOTE CONTROL');
+      const keys = ['POWER', 'VOL+', 'CH+', 'OK', 'VOL−', 'CH−'];
+      const pad = el('div', 'tool-ir-pad');
+      keys.forEach((key, index) => {
+        const keyButton = el('button', `tool-ir-key${index === state.previewSelection ? ' selected' : ''}`, key);
+        keyButton.type = 'button';
+        click(keyButton, () => { state.previewSelection = index; state.previewStep = 1; refresh(); });
+        pad.append(keyButton);
+      });
+      panel.append(pad, row('Selected key', keys[state.previewSelection], 'is-sample'), row('IR output', 'disabled · preview only'));
+      break;
+    }
+    case 'storage': {
+      const files = [['demo.ir', 'IR · sample'], ['example.sub', 'SubGHz · read-only'], ['readme.txt', 'text · sample']];
+      detailOr('SD / PROFILE LIST', files);
+      panel.append(row('SD status', 'not mounted'));
+      action(state.previewDetail ? 'Back to files' : 'Open selected sample', toggleDetails);
+      if (!state.previewDetail) action('Next file', () => selectNext(files.length));
+      break;
+    }
+    case 'settings':
+      section('DEVICE OPTIONS');
+      sample('Brightness', `${[50, 70, 90][step % 3]}%`, state.previewSelection === 0);
+      sample('Theme', ['DedSec', 'Navy', 'Stock'][step % 3], state.previewSelection === 1);
+      sample('Accent', ['Blue', 'Red', 'White'][step % 3], state.previewSelection === 2);
+      panel.append(row('Saved to device', 'no · preview only'));
+      action('Change mock setting', () => { state.previewSelection = (state.previewSelection + 1) % 3; state.previewStep = (step + 1) % 3; refresh(); });
+      break;
+    default:
+      section('CONTROL');
+      sample('Mode', model.risky ? 'transmit action' : 'tool demo');
+      panel.append(row('Hardware output', 'disabled'), row('Preview state', status));
+      action('Start · disabled', null, true);
+      action('Inspect UI state', () => { state.previewStep = (step + 1) % 3; refresh(); });
+      break;
+  }
+  panel.append(el('div', 'tool-safety', 'PREVIEW ONLY · all sample data is fabricated; hardware actions are disabled.'));
+}
+
+/* ── feature screens ─────────────────────────────────────────────── */
+
+function renderFeature() {
+  const wrap = document.createDocumentFragment();
+  wrap.append(el('div', 'list-header', state.title));
+
+  const panel = el('div', 'feature-panels');
+  panel.append(el('div', 'feature-title', state.title));
+
+  if (state.feature === 'Karma Attack') {
+    return renderKarma(panel);
+  }
+
+  if (state.feature === 'Fox Hunt') {
+    return renderFoxHunt(panel);
+  }
+
+  if (state.feature === 'Device Info') {
+    panel.append(
+      el('div', 'feature-line', 'Board: ESP32-DIV V2 (preview)'),
+      el('div', 'feature-line dim', 'Chip: ESP32-S3'),
+      el('div', 'feature-line dim', 'Battery: N/A (simulated)'),
+      el('div', 'feature-line warn', 'Heap and temperature unavailable'),
+    );
+  } else {
+    renderToolSimulation(panel);
+  }
+
+  const back = el('div', 'feature-back', '\u25c0 Back');
+  click(back, () => goBack());
+  panel.append(back);
+  wrap.append(panel);
+  return wrap;
+}
+
+/* The live Karma dashboard, laid out like wifi.cpp:updateHeader().
+ *
+ * Stat cards: learned SSIDs | beacon rate | clients. Then the AP line, the
+ * "Top:" line with signal bars, and the activity log. The Start/Stop button
+ * is a real control in the preview because it is a real control on the
+ * device (the centre touch key drives it there).
+ */
+function renderKarma(panel) {
+  const d = dashboard;
+
+  panel.classList.add('karma');
+  panel.append(el('div', 'karma-live', d.started ? 'LIVE' : 'IDLE'));
+
+  const cards = el('div', 'karma-cards');
+  const card = (label, value, tone) => {
+    const c = el('div', 'karma-card');
+    c.append(el('div', `karma-value${tone ? ' ' + tone : ''}`, String(value)));
+    c.append(el('div', 'karma-label', label));
+    return c;
+  };
+  cards.append(
+    card('SSIDS', d.learned, d.learned > 0 ? 'on' : ''),
+    card('RATE', d.beaconRate, d.started && d.beaconRate > 0 ? 'accent' : ''),
+    card('CLIENTS', d.clients, d.clients > 0 ? 'ok' : ''),
+  );
+  panel.append(cards);
+
+  const ap = d.apLine;
+  panel.append(el('div', `karma-line tone-${ap.tone}`, ap.text));
+
+  const top = d.topLine;
+  const topRow = el('div', 'karma-top');
+  topRow.append(el('span', `karma-line tone-${top.tone}`, top.text));
+  if (top.bars >= 0) {
+    const bars = el('span', 'karma-bars');
+    for (let i = 0; i < 4; i++) {
+      const b = el('i', i < top.bars ? 'lit' : '');
+      b.style.height = `${(i + 1) * 3}px`;
+      bars.append(b);
+    }
+    topRow.append(bars);
+  }
+  panel.append(topRow);
+
+  panel.append(el('div', 'karma-log-title', 'ACTIVITY'));
+  const log = el('div', 'karma-log');
+  const lines = d.log;
+  if (!lines.length) {
+    log.append(el('div', 'karma-log-line tone-dim', '* idle - press Start'));
+  } else {
+    for (const [text, tone] of lines) {
+      log.append(el('div', `karma-log-line tone-${tone}`, text));
+    }
+  }
+  panel.append(log);
+
+  const controls = el('div', 'karma-controls');
+  const toggle = el('button', d.started ? 'karma-btn stop' : 'karma-btn', d.started ? 'Stop' : 'Start');
+  toggle.type = 'button';
+  click(toggle, () => {
+    d.start();
+    render();
+  });
+  const add = el('button', 'karma-btn ghost', 'Add');
+  add.type = 'button';
+  click(add, () => {
+    // Seeds one SSID, the same effect as the device's "Add" key.
+    d.step();
+    render();
+  });
+  controls.append(toggle, add);
+  panel.append(controls);
+
+  const back = el('div', 'feature-back', '\u25c0 Back');
+  click(back, () => goBack());
+  panel.append(back);
+  return panel;
+}
+
+/* The live Fox Hunt screen, laid out like FoxHuntScreen.cpp.
+ *
+ * TARGET (the MAC), a big SIGNAL readout with bars, the trend arrow, and the
+ * channel/hits/best footer. The firmware cannot give a bearing -- one antenna
+ * -- so the trend is the only directional information, and it is shown the
+ * same way here: an arrow and a word, not a compass.
+ */
+function renderFoxHunt(panel) {
+  const d = hunt;
+  const rssi = d.rssi;
+  const trendWord = {
+    warmer: 'WARMER >>',
+    colder: '<< COLDER',
+    same: 'HOLDING',
+    searching: 'SEARCHING',
+    cold: 'SEARCHING',
+  }[d.trend] || 'SEARCHING';
+
+  panel.classList.add('foxhunt');
+  panel.append(el('div', 'fox-live', d.started ? 'HUNTING' : 'IDLE'));
+
+  const target = el('div', 'fox-block');
+  target.append(el('div', 'fox-label', 'TARGET'));
+  target.append(el('div', 'fox-mac', d.targetMac));
+  panel.append(target);
+
+  const signal = el('div', 'fox-block');
+  signal.append(el('div', 'fox-label', 'SIGNAL'));
+
+  const readout = el('div', 'fox-readout');
+  const value = el('span', 'fox-dbm', rssi === null ? '--' : String(rssi));
+  if (rssi !== null && d.close) value.classList.add('close');
+  readout.append(value);
+  if (rssi !== null) readout.append(el('span', 'fox-unit', 'dBm'));
+
+  const bars = el('span', 'fox-bars');
+  for (let i = 0; i < 4; i++) {
+    const b = el('i', i < d.bars ? 'lit' : '');
+    b.style.height = `${(i + 1) * 4}px`;
+    bars.append(b);
+  }
+  readout.append(bars);
+  signal.append(readout);
+  panel.append(signal);
+
+  panel.append(el('div', `fox-trend trend-${d.trend}`, trendWord));
+
+  const footer = el('div', 'fox-footer');
+  footer.append(el('span', 'fox-stat', `ch ${d.channel}`));
+  footer.append(el('span', 'fox-stat', `hits ${d.hits}`));
+  footer.append(
+    el('span', 'fox-stat', d.best === null ? 'best --' : `best ${d.best} dBm`),
+  );
+  panel.append(footer);
+
+  if (d.close) panel.append(el('div', 'fox-close-note', 'VERY CLOSE'));
+
+  const controls = el('div', 'karma-controls');
+  const toggle = el(
+    'button',
+    d.started ? 'karma-btn stop' : 'karma-btn',
+    d.started ? 'Stop' : 'Start',
+  );
+  toggle.type = 'button';
+  click(toggle, () => {
+    d.start();
+    render();
+  });
+  controls.append(toggle);
+  panel.append(controls);
+
+  const note = el('div', 'fox-note');
+  note.append(
+    el('div', 'fox-note-line', 'Simulated walk toward the target.'),
+  );
+  note.append(
+    el('div', 'fox-note-line dim', 'No radio. MAC is RFC 7042 documentation.'),
+  );
+  panel.append(note);
+
+  const back = el('div', 'feature-back', '\u25c0 Back');
+  click(back, () => goBack());
+  panel.append(back);
+  return panel;
+}
+
+/* ── render ──────────────────────────────────────────────────────── */
+
+function render() {
+  layer.replaceChildren();
+  updateBootControls();
+  if (state.view === 'boot') {
+    layer.append(BOOT_STEPS[state.bootStep].render());
+    return;
+  }
+  layer.append(renderStatusBar());
+  const body = el('div', 'body');
+  if (state.view === 'menu') body.append(renderMenu());
+  else if (state.view === 'list') body.append(renderList());
+  else body.append(renderFeature());
+  layer.append(body);
+
+  const label =
+    state.view === 'menu'
+      ? `Main menu, ${MAIN_MENU[state.selected].label} selected`
+      : state.view === 'list'
+        ? `${state.title} menu, ${state.items[state.selected] || 'no item'} selected`
+        : `${state.title} feature screen`;
+  announce(label);
+}
+
+/* ── boot sequence ───────────────────────────────────────────────── */
+
+let bootTimer = null;
+state.bootManual = false;
+
+function updateBootControls() {
+  const mode = document.getElementById('btn-boot-mode');
+  const previous = document.getElementById('btn-boot-prev');
+  const next = document.getElementById('btn-boot-next');
+  const label = document.getElementById('boot-step-label');
+  if (!mode || !previous || !next || !label) return;
+  const inBoot = state.view === 'boot';
+  mode.setAttribute('aria-pressed', String(state.bootManual));
+  mode.textContent = state.bootManual ? 'Automatic boot' : 'Manual boot steps';
+  previous.disabled = !inBoot || !state.bootManual || state.bootStep === 0;
+  next.disabled = !inBoot || !state.bootManual;
+  if (!inBoot) {
+    label.textContent = 'Boot complete';
+    return;
+  }
+  const name = state.bootStep < 20
+    ? `Loading frame ${state.bootStep + 1}/20`
+    : state.bootStep === 20 ? 'Logo' : 'Recent updates';
+  label.textContent = `${name} · step ${state.bootStep + 1}/${BOOT_STEPS.length}`;
+  next.textContent = state.bootStep === BOOT_STEPS.length - 1 ? 'Finish ▶' : 'Next ▶';
+}
+
+function startBoot() {
+  clearTimeout(bootTimer);
+  stopDatabaseTimers();
+  state.history = [];
+  state.feature = null;
+  state.view = 'boot';
+  state.bootStep = 0;
+  render();
+  if (state.bootManual) return;
+  const advance = () => {
+    if (state.bootStep >= BOOT_STEPS.length - 1) {
+      openMenu();
+      return;
+    }
+    state.bootStep += 1;
+    render();
+    bootTimer = setTimeout(advance, BOOT_STEPS[state.bootStep].ms);
+  };
+  bootTimer = setTimeout(advance, BOOT_STEPS[0].ms);
+}
+
+function stepBoot(delta) {
+  if (!state.bootManual || state.view !== 'boot') return;
+  clearTimeout(bootTimer);
+  const nextStep = state.bootStep + delta;
+  if (nextStep < 0) return;
+  if (nextStep >= BOOT_STEPS.length) {
+    openMenu();
+    return;
+  }
+  state.bootStep = nextStep;
+  render();
+}
+
+/* ── input ───────────────────────────────────────────────────────── */
+
+function moveSelection(delta) {
+  if (state.view === 'menu') {
+    const n = MAIN_MENU.length;
+    state.selected = (state.selected + delta + n) % n;
+  } else if (state.view === 'list') {
+    const n = state.items.length;
+    state.selected = (state.selected + delta + n) % n;
+  } else {
+    return;
+  }
+  render();
+}
+
+function activate() {
+  if (state.view === 'menu') return openMainItem(MAIN_MENU[state.selected].label);
+  if (state.view === 'list') return activateListItem(state.items[state.selected]);
+  if (state.view === 'feature') return goBack();
+}
+
+function nextPage() {
+  if (state.view !== 'list' || !state.pages) return;
+  state.page = (state.page + 1) % state.pages.length;
+  state.items = state.pages[state.page];
+  state.selected = 0;
+  render();
+}
+
+document.addEventListener('keydown', (event) => {
+  const key = event.key;
+  if (state.view === 'boot') return;
+  if (key === 'ArrowUp' || key === 'ArrowLeft') {
+    moveSelection(-1);
+    event.preventDefault();
+  } else if (key === 'ArrowDown' || key === 'ArrowRight') {
+    moveSelection(1);
+    event.preventDefault();
+  } else if (key === 'Enter' || key === ' ') {
+    activate();
+    event.preventDefault();
+  } else if (key === 'Escape' || key === 'Backspace') {
+    goBack();
+    event.preventDefault();
+  } else if (key === 'PageDown' || key === 'Tab') {
+    nextPage();
+    event.preventDefault();
+  }
+});
+
+/* ── controls ────────────────────────────────────────────────────── */
+
+document.getElementById('btn-reboot').addEventListener('click', () => startBoot());
+document.getElementById('btn-boot-mode').addEventListener('click', () => {
+  state.bootManual = !state.bootManual;
+  startBoot();
+});
+document.getElementById('btn-boot-prev').addEventListener('click', () => stepBoot(-1));
+document.getElementById('btn-boot-next').addEventListener('click', () => stepBoot(1));
+
+const themeButton = document.getElementById('btn-theme');
+if (document.body?.classList && themeButton) {
+  document.body.classList.add('dedsec-theme');
+  themeButton.addEventListener('click', () => {
+    const enabled = document.body.classList.toggle('dedsec-theme');
+    themeButton.textContent = enabled ? 'Switch to stock palette' : 'Switch to DedSec palette';
+    themeButton.setAttribute('aria-pressed', String(enabled));
+  });
+}
+document.getElementById('btn-menu').addEventListener('click', openMenu);
+document.getElementById('btn-back').addEventListener('click', goBack);
+document.getElementById('btn-next').addEventListener('click', nextPage);
+document.getElementById('key-up').addEventListener('click', () => moveSelection(-1));
+document.getElementById('key-down').addEventListener('click', () => moveSelection(1));
+document.getElementById('key-select').addEventListener('click', activate);
+
+document.getElementById('chk-status').addEventListener('change', (event) => {
+  state.showStatus = event.target.checked;
+  render();
+});
+
+/* Clicking the screen behaves like the device's touch panel. */
+screen.addEventListener('click', () => {
+  if (state.view === 'boot') return;
+  activate();
+});
+
+startBoot();
+
+</script>
+</body>
+</html>

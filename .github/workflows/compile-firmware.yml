@@ -1,0 +1,289 @@
+name: Compile firmware
+
+# Compiles the sketch for all three board profiles with the real ESP32
+# toolchain. This is the check that host tests cannot perform: the firmware had
+# never been compiled for its target, so every "it is untested" caveat in the
+# docs traced back to this missing step.
+#
+# The approach is adapted from ESP32Marauder's build_parallel.yml (MIT),
+# Copyright (c) 2020 Just Call Me Koko: install each library by git ref into
+# the sketch directory rather than through the library index, because that is
+# the only way to pin an exact revision, and select the TFT_eSPI setup file per
+# board. See docs/MARAUDER-PORTING.md.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * 1"   # Mondays; also catches upstream tag deletion
+  pull_request:
+    paths:
+      - "ESP32-DIV/**"
+      - "Libraries/**"
+      - ".github/workflows/compile-firmware.yml"
+      - "ESP32-DIV/libraries.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compile-firmware-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compile:
+    name: compile ${{ matrix.profile.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - name: V2 (ESP32-S3)
+            id: v2
+            boot_offset: "0x0"
+            flag: BOARD_ESP32_DIV_V2
+            # Schematic/v2/Main-Schematic.jpg (U5) and main-BOM.xls specify
+            # ESP32-S3-WROOM-1U-N16 (16 MB flash, no PSRAM). Do not enable
+            # PSRAM=opi: GPIOs 35-37 drive the ILI9341 TFT and XPT2046 touch.
+            fqbn: esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=min_spiffs
+            setup: User_Setup v2.h
+          - name: V1 (classic ESP32)
+            id: v1
+            boot_offset: "0x1000"
+            flag: BOARD_ESP32_DIV_V1
+            fqbn: esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs
+            setup: User_Setup v1.h
+          - name: CYD (classic ESP32)
+            id: cyd
+            boot_offset: "0x1000"
+            flag: BOARD_CYD
+            fqbn: esp32:esp32:esp32:FlashSize=16M,PartitionScheme=min_spiffs
+            setup: User_Setup cyd.h
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh \
+            | BINDIR=/usr/local/bin sh
+          arduino-cli version
+
+      - name: Install ESP32 core 2.0.17
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls \
+            https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@2.0.17
+          arduino-cli core list
+
+      # Libraries are cloned by git ref into the sketch directory. Arduino
+      # builds a sketch against libraries/ inside the sketch folder, so this
+      # pins exact revisions without depending on the library index, which
+      # cannot express an exact git tag for every entry.
+      - name: Install pinned libraries
+        run: |
+          cd ESP32-DIV
+          mkdir -p libraries
+          clone() {
+            echo "::group::$1 @ $2"
+            git clone --quiet --depth 1 --branch "$2" "https://github.com/$1.git" "libraries/$(basename "$1")"
+            echo "::endgroup::"
+          }
+          clone Bodmer/TFT_eSPI                    V2.5.43
+          clone xreef/PCF8574_library              v2.4.0
+          clone PaulStoffregen/XPT2046_Touchscreen v1.4
+          clone h2zero/NimBLE-Arduino              1.4.3   # also provides NimBLEHIDDevice.h
+          clone sui77/rc-switch                    2.6.4
+          clone LSatan/SmartRC-CC1101-Driver-Lib   v3.0.2
+          clone kosme/arduinoFFT                   1.6.2
+          clone nRF24/RF24                         v1.4.11
+          # NOT Arduino-IRremote: ir.cpp includes <IRremoteESP8266.h>, which only
+          # crankyoldgit's library ships. Both provide IRrecv.h and IRsend.h.
+          clone crankyoldgit/IRremoteESP8266       v2.8.6
+          clone adafruit/Adafruit-PN532            1.3.4
+          # Transitive: Adafruit_PN532.h includes Adafruit_I2CDevice.h.
+          clone adafruit/Adafruit_BusIO            1.17.4
+          clone bblanchon/ArduinoJson              v7.4.3
+          ls libraries
+
+      # TFT_eSPI takes its pin map from inside the library, not from the sketch.
+      # This is the step most builds get wrong, so it is checked, not assumed.
+      - name: Select TFT_eSPI setup for ${{ matrix.profile.name }}
+        run: |
+          set -euo pipefail
+          dest="ESP32-DIV/libraries/TFT_eSPI/User_Setup.h"
+          cp "Libraries/${{ matrix.profile.setup }}" "$dest"
+          test -f "$dest"
+
+          # The selected setup must actually contain a driver define and the
+          # pin map. A silently-empty or wrong file compiles to a blank screen.
+          grep -qE '^#define [A-Z0-9_]+_DRIVER' "$dest" \
+            || { echo "::error::No *_DRIVER define in $dest"; exit 1; }
+          grep -qE '^#define TFT_(MISO|MOSI|SCLK|CS|DC)' "$dest" \
+            || { echo "::error::No TFT pin map in $dest"; exit 1; }
+
+          # TFT_eSPI includes User_Setup.h through User_Setup_Select.h, which is
+          # what User_Setup_Select.h is for: it ships containing
+          # `#include <User_Setup.h>`, and that is the supported configuration.
+          # An earlier version of this workflow rejected exactly that line and
+          # broke all three builds, so this now verifies the wiring is present
+          # instead of assuming it must be absent.
+          sel="ESP32-DIV/libraries/TFT_eSPI/User_Setup_Select.h"
+          if [ -f "$sel" ]; then
+            grep -qE '^\s*#include\s*[<"]User_Setup\.h[>"]' "$sel" \
+              || { echo "::error::User_Setup_Select.h does not include User_Setup.h; the copied setup would be ignored"; exit 1; }
+          else
+            echo "::warning::User_Setup_Select.h not present; relying on TFT_eSPI's default include"
+          fi
+          echo "Selected ${{ matrix.profile.setup }}:"
+          grep -E '^#define [A-Z0-9_]+_DRIVER' "$dest"
+
+      # Compiler errors are surfaced as check annotations as well as in the log.
+      # Annotations appear in the PR without opening the job log, and they are
+      # retrievable through the API when the log blob host is unreachable.
+      - name: Build ${{ matrix.profile.name }}
+        run: |
+          set +e
+          # --libraries is required. Arduino-cli does NOT discover a
+          # libraries/ folder inside the sketch the way the IDE does; without
+          # this the build fails immediately on the first #include with
+          # "fatal error: PCF8574.h: No such file or directory".
+          arduino-cli compile \
+            --fqbn "${{ matrix.profile.fqbn }}" \
+            --libraries ESP32-DIV/libraries \
+            --warnings default \
+            --build-property "compiler.cpp.extra_flags=-D${{ matrix.profile.flag }}" \
+            --output-dir build-out \
+            ESP32-DIV 2>&1 | tee compile.log
+          rc=${PIPESTATUS[0]}
+
+          if [ "$rc" -ne 0 ]; then
+            # Emit the first errors as annotations. ::error:: lines are capped
+            # at 10 per step, so take the first few distinct ones.
+            grep -E '(error:|fatal error:|undefined reference|multiple definition|first defined here|overflowed|will not fit|exceeds available|section .* overlaps|relocation truncated|Sketch too big|cannot find|No such file|ld: )' compile.log \
+              | grep -v '^::' | head -8 | while IFS= read -r line; do
+                echo "::error title=${{ matrix.profile.name }} compile::${line:0:400}"
+              done
+            echo "=== last 60 lines ==="
+            tail -60 compile.log
+            exit "$rc"
+          fi
+          echo "=== build ok ==="
+          tail -12 compile.log
+
+      - name: Report binary size
+        run: |
+          grep -E 'Sketch uses|Global variables use' compile.log || true
+          ls -l build-out
+
+      # The four parts a web installer needs. They are merged into a single
+      # image by the package job, because esptool is needed for that and it is
+      # cheaper to do it once than in all three matrix legs.
+      - name: Upload firmware parts
+        uses: actions/upload-artifact@v4
+        with:
+          name: parts-${{ matrix.profile.id }}
+          path: |
+            build-out/ESP32-DIV.ino.bootloader.bin
+            build-out/ESP32-DIV.ino.partitions.bin
+            build-out/ESP32-DIV.ino.bin
+          retention-days: 30
+          if-no-files-found: error
+
+  package:
+    name: Merge flash images and build web installer
+    needs: [compile]
+    if: always() && needs.compile.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install esptool
+        run: pip install --disable-pip-version-check "esptool>=4.5"
+
+      - name: Fetch firmware parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: parts-*
+          path: parts
+
+      - name: Merge each profile into a single image
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # The bootloader offset differs by chip family: 0x0 on the S3,
+          # 0x1000 on classic ESP32. Everything else is at a fixed offset.
+          declare -A CHIP=( [v2]=esp32s3 [v1]=esp32 [cyd]=esp32 )
+          declare -A BOOT=( [v2]=0x0 [v1]=0x1000 [cyd]=0x1000 )
+          for id in v2 v1 cyd; do
+            d="parts/parts-$id"
+            echo "::group::merge $id"
+            ls -l "$d"
+            esptool.py --chip "${CHIP[$id]}" merge_bin \
+              --output "dist/esp32-div-$id-merged.bin" \
+              --flash-mode dio --flash-freq 80m --flash-size 16MB \
+              "${BOOT[$id]}" "$d/ESP32-DIV.ino.bootloader.bin" \
+              0x8000 "$d/ESP32-DIV.ino.partitions.bin" \
+              0x10000 "$d/ESP32-DIV.ino.bin"
+            echo "::endgroup::"
+          done
+          ls -l dist
+
+      - name: Generate installer manifests and pages
+        run: python3 tools/make_web_installer.py --parts parts --out dist
+
+      - name: Verify the generated site
+        run: python3 tools/make_web_installer.py --verify dist
+
+      # esptool exiting 0 only proves it wrote a file. These checks prove the
+      # files are ESP images: magic byte 0xE9, a sane size, and the app image
+      # present at the offset the partition table will point at.
+      - name: Verify the merged images are real ESP images
+        run: |
+          set -euo pipefail
+          # The bootloader offset differs by chip family, so the magic byte is
+          # checked AT that offset rather than at byte 0. On classic ESP32 the
+          # bootloader sits at 0x1000 and the bytes below it are legitimately
+          # 0xFF padding; checking byte 0 there reports a false failure.
+          declare -A BOOT=( [v2]=0 [v1]=4096 [cyd]=4096 )
+          declare -A CHIP=( [v2]=esp32s3 [v1]=esp32 [cyd]=esp32 )
+          for id in v2 v1 cyd; do
+            f="dist/esp32-div-$id-merged.bin"
+            test -f "$f" || { echo "::error::$f missing"; exit 1; }
+
+            magic=$(od -An -tx1 -j "${BOOT[$id]}" -N1 "$f" | tr -d ' \n')
+            if [ "$magic" != "e9" ]; then
+              echo "::error::$f has no ESP bootloader magic 0xE9 at ${BOOT[$id]} for ${CHIP[$id]} (got 0x$magic)"
+              exit 1
+            fi
+
+            size=$(stat -c%s "$f")
+            if [ "$size" -lt 400000 ] || [ "$size" -gt 16777216 ]; then
+              echo "::error::$f is $size bytes, outside the plausible range for a 16 MB part"
+              exit 1
+            fi
+
+            # The app image must be present where the partition table expects
+            # it: byte 0xE9 at 0x10000. A truncated merge would miss it.
+            app_magic=$(od -An -tx1 -j 65536 -N1 "$f" | tr -d ' \n')
+            if [ "$app_magic" != "e9" ]; then
+              echo "::error::$f has no application image at 0x10000 (got 0x$app_magic)"
+              exit 1
+            fi
+
+            echo "OK $id: $((size/1024)) KiB, bootloader 0xE9 at ${BOOT[$id]}, app 0xE9 at 0x10000"
+          done
+          sha256sum dist/*.bin
+
+      - name: Upload web installer bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-installer
+          path: dist/
+          retention-days: 30

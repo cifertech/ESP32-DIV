@@ -4,6 +4,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "icon.h"
+#include "BleDisplay.h"
+#include "IBeacon.h"
+#include "FlipperBle.h"
 #include "shared.h"
 #include "utils.h"
 
@@ -261,6 +264,14 @@ bool generateSamsungAdvPacket(uint8_t modelIndex, BLEAdvertisementData& advData)
 bool generateGoogleAdvPacket(BLEAdvertisementData& advData) {
   uint8_t advDataRaw[GOOGLE_ADV_SIZE];
   memcpy(advDataRaw, GOOGLE_ADV_TEMPLATE, GOOGLE_ADV_SIZE);
+  // Model ID examples adapted from ESP32WifiPhisher (MIT); no promise that
+  // a given Android version resolves these IDs or displays a popup.
+  static const uint8_t modelIds[][3] = {
+    {0x47, 0x00, 0x00}, {0x92, 0xBB, 0xBD}, {0x82, 0x1F, 0x66},
+    {0xF5, 0x24, 0x94}, {0x71, 0x8F, 0xA4}, {0xCD, 0x82, 0x56}
+  };
+  const size_t model = static_cast<size_t>(random(sizeof(modelIds) / sizeof(modelIds[0])));
+  memcpy(advDataRaw + 8, modelIds[model], 3);
   advDataRaw[GOOGLE_ADV_SIZE - 1] = (uint8_t)(random(121) - 100);
   advData.addData(std::string((char*)advDataRaw, GOOGLE_ADV_SIZE));
   return true;
@@ -2089,6 +2100,13 @@ static void startScan() {
     ensureBleStackReady();
     s_scan = BLEDevice::getScan();
   }
+  // BLE stack init can fail; without this guard the next line would
+  // dereference a null scanner and crash the feature.
+  if (!s_scan) {
+    Serial.println("[ble] scanner init failed; continuous scan skipped");
+    s_scanning = false;
+    return;
+  }
   s_scan->stop();
   s_scan->setAdvertisedDeviceCallbacks(&s_callbacks, true);
   s_scan->setActiveScan(true);
@@ -2847,6 +2865,11 @@ static void startScan() {
     ensureBleStackReady();
     s_scan = BLEDevice::getScan();
   }
+  if (!s_scan) {
+    Serial.println("[ble] scanner init failed; continuous scan skipped");
+    s_scanning = false;
+    return;
+  }
   s_scan->stop();
   s_scan->setAdvertisedDeviceCallbacks(&s_callbacks, true);
   s_scan->setActiveScan(true);
@@ -3130,13 +3153,19 @@ OperationMode currentMode = BLE_MODULE;
 
 bool jammerActive = false;
 
-int bluetooth_channels[] = {32, 34, 46, 48, 50, 52, 0, 1, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
+// RF_CH values (2400 + n MHz). RF_CH 0/1 are 2400/2401 MHz, below the
+// Bluetooth band start of 2402 MHz; see JammerChannels.h (#259).
+int bluetooth_channels[] = {32, 34, 46, 48, 50, 52, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
 int ble_channels[] = {2, 26, 80};
 
 const byte BLE_channels[] = {2, 26, 80};
+// Advertising channels 37/38/39 are 2402/2426/2480 MHz -> RF_CH 2/26/80.
+// Groups swept by the three radios, one advertising channel each. The old
+// group3 {80, 83, 86, 89} put three of four channels above 2480 MHz, past the
+// top of the ISM band, so the third radio jammed nothing usable (#259).
 byte channelGroup1[] = {2, 5, 8, 11};
 byte channelGroup2[] = {26, 29, 32, 35};
-byte channelGroup3[] = {80, 83, 86, 89};
+byte channelGroup3[] = {80, 77, 74, 71};
 
 #define SCREEN_HEIGHT 320
 #define LINE_HEIGHT 12
@@ -3528,6 +3557,11 @@ static void bgBleScanTask(void* ) {
         vTaskDelay(250 / portTICK_PERIOD_MS);
         continue;
       }
+      if (!bleScan) {
+        bgBleScanRunning = false;
+        vTaskDelay(BG_BLE_SCAN_INTERVAL_MS / portTICK_PERIOD_MS);
+        continue;
+      }
       bgBleScanRunning = true;
       isScanning = true;
       bleResults = bleScan->start(2, false);
@@ -3584,6 +3618,21 @@ void startBLEScan() {
   screenNeedsUpdate = true;
   fullScreenUpdate = true;
   ensureBleInit();
+  // ensureBleInit() can fail (BLE stack unavailable, low heap). Without
+  // this guard the next line dereferences a null bleScan and crashes.
+  if (!bleScan) {
+    isScanning = false;
+    screenNeedsUpdate = true;
+    bleScanClearBody();
+    tft.setTextColor(UI_WARN, TFT_BLACK);
+    tft.setCursor(10, LIST_HEADER_Y);
+    tft.println("BLE unavailable");
+    tft.setCursor(10, LIST_HEADER_Y + 15);
+    tft.setTextColor(UI_TEXT, TFT_BLACK);
+    tft.println("Scanner init failed.");
+    Serial.println("[ble] scanner init failed; scan skipped");
+    return;
+  }
   fgBleScanInProgress = true;
   bleResults = bleScan->start(5, false);
   fgBleScanInProgress = false;
@@ -3782,20 +3831,32 @@ void displayBLEDetails() {
     tft.print("No Service UUID");
   }
   if (device.haveManufacturerData()) {
-    String manufacturerData = String((char*)device.getManufacturerData().c_str());
+    // Advertisement data is binary, not a C string: render as bounded hex
+    // instead of casting the buffer to char*, which truncates at the
+    // first 0x00 byte (or reads past the buffer when it has no NUL).
+    // `auto` keeps this portable: NimBLE returns std::string in 1.x and
+    // may return a byte container in other versions. Both support
+    // data()/size().
+    const auto md = device.getManufacturerData();
+    char hex[64];
+    bleDataHexPrefix(reinterpret_cast<const uint8_t*>(md.data()), md.size(),
+                     sizeof(hex) / 3, hex, sizeof(hex));
     y += 20;
     tft.setCursor(10, y);
-    tft.print("Manufacturer: " + manufacturerData);
+    tft.print("Mfg: " + String(hex));
   } else {
     y += 20;
     tft.setCursor(10, y);
     tft.print("No Manufacturer Data");
   }
   if (device.haveServiceData()) {
-    String serviceData = String((char*)device.getServiceData().c_str());
+    const auto sd = device.getServiceData();
+    char hex[64];
+    bleDataHexPrefix(reinterpret_cast<const uint8_t*>(sd.data()), sd.size(),
+                     sizeof(hex) / 3, hex, sizeof(hex));
     y += 30;
     tft.setCursor(10, y);
-    tft.print("Service Data: " + serviceData);
+    tft.print("Svc Data: " + String(hex));
   } else {
     y += 30;
     tft.setCursor(10, y);
@@ -5005,19 +5066,26 @@ OperationMode currentMode = WiFi_MODULE;
 
 bool jammerActive = false;
 
-const byte bluetooth_channels[] =        {32, 34, 46, 48, 50, 52, 0, 1, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
+// All tables below hold nRF24 RF_CH values (centre = 2400 + n MHz), not the
+// protocol's own channel numbers. See JammerChannels.h and issue #259: the
+// WiFi and Zigbee tables previously held 1..12 and 11/15/20/25, which cover
+// only the bottom ~12 MHz of the band, and the Bluetooth table included RF_CH
+// 0 and 1 (2400/2401 MHz), below the 2402 MHz Bluetooth band start.
+const byte bluetooth_channels[] =        {32, 34, 46, 48, 50, 52, 2, 4, 6, 8, 22, 24, 26, 28, 30, 74, 76, 78, 80};
 const byte ble_channels[] =              {2, 26, 80};
-const byte WiFi_channels[] =             {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+const byte WiFi_channels[] =             {12, 17, 22, 27, 32, 37, 42, 47, 52, 57, 62, 67, 72};
 const byte usbWireless_channels[] =      {40, 50, 60};
 const byte videoTransmitter_channels[] = {70, 75, 80};
 const byte rc_channels[] =               {1, 3, 5, 7};
-const byte zigbee_channels[] =           {11, 15, 20, 25};
+const byte zigbee_channels[] =           {5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80};
 const byte nrf24_channels[] =            {76, 78, 79};
 
 const byte BLE_channels[] = {2, 26, 80};
+// Advertising channels 37/38/39 = 2402/2426/2480 MHz = RF_CH 2/26/80. The old
+// group3 {80, 83, 86, 89} drove three of four radios past 2480 MHz (#259).
 byte channelGroup1[] = {2, 5, 8, 11};
 byte channelGroup2[] = {26, 29, 32, 35};
-byte channelGroup3[] = {80, 83, 86, 89};
+byte channelGroup3[] = {80, 77, 74, 71};
 
 #define SCREEN_HEIGHT 320
 #define LINE_HEIGHT 12
@@ -5516,8 +5584,10 @@ static int esbVisibleLogLines() {
   return n > kEsbMaxLogLines ? kEsbMaxLogLines : n;
 }
 
+// RF_CH 83 = 2483 MHz sits above the 2480 MHz top of the ISM band, so the
+// radio hopped outside the band on every sweep. Stay at or below RF_CH 80 (#259).
 static const uint8_t kHopChannels[] = {
-  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 83
+  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 80
 };
 static constexpr int kHopCount = sizeof(kHopChannels) / sizeof(kHopChannels[0]);
 
@@ -6335,8 +6405,9 @@ static constexpr uint32_t kRpHopIntervalMs = 80;
 static constexpr uint8_t kRpReplayBursts = 4;
 static constexpr uint16_t kRpReplayGapMs = 8;
 
+// RF_CH 83 = 2483 MHz is above the 2480 MHz band edge; clamp to RF_CH 80 (#259).
 static const uint8_t kRpHopChannels[] = {
-  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 83
+  2, 5, 10, 26, 40, 50, 60, 70, 76, 78, 79, 80, 80
 };
 static constexpr int kRpHopCount = sizeof(kRpHopChannels) / sizeof(kRpHopChannels[0]);
 static const uint8_t kRpPromiscAddr[5] = {0xAA, 0xAA, 0xAA, 0xAA, 0xAA};
@@ -8892,7 +8963,10 @@ static const unsigned char* icons[ICON_NUM] = {
 #define STATUS_DOT_SIZE 8
 #define LINE_HEIGHT 16
 #define MAX_LINES 16
-#define MAX_DEVICES 32
+// Issue #234: 32 entries overflowed on any site with more than a couple of
+// BLE advertisers; the device table is a fixed array, so raise it to 64 and
+// keep the existing bounds checks in place.
+#define MAX_DEVICES 64
 #define SCAN_INTERVAL 5000
 #define MAX_LINE_LENGTH 38
 #define BEACON_PREFIX "4c000215"
@@ -9501,7 +9575,12 @@ public:
         }
         return;
       }
+      // pBLEScan->start() returns once the chunk ends, but NimBLE's host task
+      // runs at high priority: without an explicit yield the IDLE task on the
+      // same core is starved and the task watchdog reboots the device after
+      // ~30-60 s (#234). One tick is enough to let IDLE run.
       pBLEScan->start(kScanChunkSec, false);
+      vTaskDelay(1);
     }
     addLine("BLE Scan Started T:" + String(millis()), DARK_GRAY, true, MessageType::STATUS);
     updateHeader();
@@ -9564,3 +9643,203 @@ void exit() {
   sniffer.stop();
 }
 }
+
+// Re-broadcast an iBeacon payload selected by the operator. This clones the
+// manufacturer payload, not the source radio address or other BLE services.
+namespace BeaconCloner {
+static constexpr size_t kCapacity = 8;
+static ibeacon::Data hits[kCapacity];
+static size_t count, selected;
+static bool transmitting, initialized;
+static BLEScan* scanner;
+static BLEAdvertising* advertiser;
+
+static void draw(const char* status) {
+  bleClearBody(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, TFT_BLACK);
+  tft.setCursor(10, 40); tft.print("Beacon Cloner");
+  tft.setCursor(10, 65); tft.print(status);
+  tft.setTextFont(1);
+  tft.setCursor(10, 90); tft.printf("iBeacon %u / %u", count ? (unsigned)(selected + 1) : 0, (unsigned)count);
+  if (count) {
+    const ibeacon::Data& d = hits[selected];
+    tft.setCursor(10, 112); tft.print("UUID:");
+    tft.setCursor(10, 128);
+    for (unsigned i=4; i<20; ++i) {
+      tft.printf("%02X", d.manufacturer[i]);
+      if (i==7 || i==9 || i==11 || i==13) tft.print("-");
+    }
+    tft.setCursor(10, 152); tft.printf("Major: %u", (unsigned)ibeacon::major(d));
+    tft.setCursor(10, 170); tft.printf("Minor: %u", (unsigned)ibeacon::minor(d));
+    tft.setCursor(10, 188); tft.printf("TX power: %d dBm", (int)(int8_t)d.manufacturer[24]);
+  }
+  tft.setCursor(10, 215); tft.print("Only use authorized beacons");
+  setTouchNavLabels("Scan", "Next", "Exit", nullptr, transmitting ? "Stop" : "Clone");
+  redrawTouchButtonBar();
+}
+
+static void stopAdvertising() {
+  if (advertiser) advertiser->stop();
+  transmitting = false;
+}
+static void scan() {
+  stopAdvertising();
+  count = selected = 0;
+  draw("Scanning for 4 seconds...");
+  scanner->stop();
+  scanner->setAdvertisedDeviceCallbacks(nullptr);
+  scanner->clearResults();
+  scanner->setActiveScan(false);
+  BLEScanResults results = scanner->start(4, false);
+  for (int i=0; i<results.getCount() && count<kCapacity; ++i) {
+    BLEAdvertisedDevice device = results.getDevice(i);
+    if (!device.haveManufacturerData()) continue;
+    const std::string data = device.getManufacturerData();
+    ibeacon::Data beacon{};
+    if (!ibeacon::parse((const uint8_t*)data.data(), data.size(), beacon)) continue;
+    bool duplicate = false;
+    for (size_t j=0; j<count; ++j) {
+      if (!memcmp(hits[j].manufacturer, beacon.manufacturer, ibeacon::kManufacturerLength)) {
+        duplicate = true; break;
+      }
+    }
+    if (!duplicate) hits[count++] = beacon;
+  }
+  scanner->clearResults();
+  draw(count ? "Select and press Clone" : "No iBeacons found");
+}
+static void toggle() {
+  if (transmitting) { stopAdvertising(); draw("Stopped"); return; }
+  if (!count || !advertiser) { draw("Scan first"); return; }
+  scanner->stop();
+  BLEAdvertisementData adv;
+  adv.setFlags(0x06);
+  adv.setManufacturerData(std::string((const char*)hits[selected].manufacturer, ibeacon::kManufacturerLength));
+  advertiser->stop();
+  advertiser->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
+  advertiser->setAdvertisementData(adv);
+  advertiser->setMinInterval(0x00a0);
+  advertiser->setMaxInterval(0x00a0);
+  transmitting = advertiser->start();
+  draw(transmitting ? "Broadcasting clone" : "Broadcast failed");
+}
+void setup() {
+  initialized = false; transmitting = false; count = selected = 0;
+  scanner = nullptr; advertiser = nullptr;
+  if (!bleRequireStackOrExit()) return;
+  pauseBackgroundRadioTasks();
+  setTouchButtonInputEnabled(true);
+  scanner = BLEDevice::getScan();
+  advertiser = BLEDevice::getAdvertising();
+  if (!scanner || !advertiser) { feature_exit_requested = true; return; }
+  scanner->stop(); advertiser->stop();
+  initialized = true;
+  draw("Press Scan");
+}
+void loop() {
+  if (!initialized) { feature_exit_requested = true; return; }
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) scan();
+  if (isButtonPressedEdge(BTN_DOWN) && count) {
+    stopAdvertising(); selected = (selected + 1) % count; draw("Select and press Clone");
+  }
+  if (isButtonPressedEdge(BTN_RIGHT)) toggle();
+  delay(20);
+}
+void exit() {
+  stopAdvertising();
+  if (scanner) { scanner->stop(); scanner->setAdvertisedDeviceCallbacks(nullptr); scanner->clearResults(); }
+  initialized = false; scanner = nullptr; advertiser = nullptr;
+}
+} // namespace BeaconCloner
+
+// Flipper-style 16-bit service UUIDs are public, spoofable heuristics.
+// Detection is not authentication; broadcast does not emulate GATT services.
+namespace FlipperTools {
+static BLEScan* scanner;
+static BLEAdvertising* advertiser;
+static bool initialized, sending, isDetect;
+static uint16_t found;
+static int strongest;
+static unsigned selected;
+
+static void draw(const char* message) {
+  bleClearBody(TFT_BLACK);
+  drawStatusBar(readBatteryVoltage(), true);
+  tft.setTextDatum(TL_DATUM); tft.setTextSize(1); tft.setTextFont(2);
+  tft.setTextColor(UI_TEXT, TFT_BLACK);
+  tft.setCursor(10, 40); tft.print(isDetect ? "Flipper Detect" : "Flipper Spam");
+  tft.setCursor(10, 70); tft.print(message);
+  tft.setTextFont(1);
+  if (isDetect) {
+    tft.setCursor(10, 104); tft.printf("Matches: %u", (unsigned)found);
+    if (found) { tft.setCursor(10, 124); tft.printf("Best RSSI: %d dBm", strongest); }
+    tft.setCursor(10, 149); tft.print("UUID match is not identity");
+    setTouchNavLabels("Scan", nullptr, "Exit", nullptr, nullptr);
+  } else {
+    tft.setCursor(10, 104); tft.printf("16-bit UUID: %04X", (unsigned)flipper_ble::kServices[selected]);
+    tft.setCursor(10, 126); tft.print("Advertising only; no GATT");
+    tft.setCursor(10, 148); tft.print("Use only with permission");
+    setTouchNavLabels("Next", nullptr, "Exit", nullptr, sending ? "Stop" : "Start");
+  }
+  redrawTouchButtonBar();
+}
+static void stop() { if (advertiser) advertiser->stop(); sending = false; }
+static void scan() {
+  stop(); found = 0; strongest = -127;
+  draw("Scanning for 4 seconds...");
+  scanner->stop(); scanner->setAdvertisedDeviceCallbacks(nullptr);
+  scanner->clearResults(); scanner->setActiveScan(false);
+  BLEScanResults results = scanner->start(4, false);
+  for (int i = 0; i < results.getCount(); ++i) {
+    BLEAdvertisedDevice device = results.getDevice(i);
+    if (flipper_ble::hasSignature(device.getPayload(), device.getPayloadLength())) {
+      if (found != UINT16_MAX) ++found;
+      if (device.getRSSI() > strongest) strongest = device.getRSSI();
+    }
+  }
+  scanner->clearResults();
+  draw(found ? "Possible matches found" : "No matches found");
+}
+static void toggle() {
+  if (sending) { stop(); draw("Stopped"); return; }
+  const uint16_t uuid = flipper_ble::kServices[selected];
+  const uint8_t payload[] = {2, 1, 6, 3, 3, uint8_t(uuid), uint8_t(uuid >> 8),
+                             8, 9, 'F', 'l', 'i', 'p', 'p', 'e', 'r'};
+  BLEAdvertisementData adv;
+  adv.addData(std::string((const char*)payload, sizeof(payload)));
+  advertiser->stop();
+  advertiser->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
+  advertiser->setAdvertisementData(adv);
+  advertiser->setMinInterval(0x00a0); advertiser->setMaxInterval(0x00a0);
+  sending = advertiser->start();
+  draw(sending ? "Broadcasting" : "Broadcast failed");
+}
+void setup(bool detect) {
+  scanner = nullptr; advertiser = nullptr; initialized = sending = false;
+  isDetect = detect; found = 0; strongest = -127; selected = 0;
+  if (!bleRequireStackOrExit()) return;
+  pauseBackgroundRadioTasks(); setTouchButtonInputEnabled(true);
+  scanner = BLEDevice::getScan(); advertiser = BLEDevice::getAdvertising();
+  if (!scanner || !advertiser) { feature_exit_requested = true; return; }
+  scanner->stop(); advertiser->stop(); initialized = true;
+  draw(detect ? "Press Scan" : "Press Start");
+}
+void loop() {
+  if (!initialized) { feature_exit_requested = true; return; }
+  updateStatusBar(); maintainTouchNavBar();
+  if (isButtonPressedEdge(BTN_LEFT)) {
+    if (isDetect) scan();
+    else { stop(); selected = (selected + 1) % 3; draw("Press Start"); }
+  }
+  if (!isDetect && isButtonPressedEdge(BTN_RIGHT)) toggle();
+  delay(20);
+}
+void exit() {
+  stop();
+  if (scanner) { scanner->stop(); scanner->setAdvertisedDeviceCallbacks(nullptr); scanner->clearResults(); }
+  initialized = false; scanner = nullptr; advertiser = nullptr;
+}
+} // namespace FlipperTools

@@ -1,5 +1,8 @@
 #include "SettingsStore.h"
 #include "Touchscreen.h"
+// Provides touchMapAxis(). This file calls it but did not include it, so the
+// build failed with "'touchMapAxis' was not declared in this scope".
+#include "TouchMap.h"
 #include <TFT_eSPI.h>
 
 extern TFT_eSPI tft;
@@ -124,13 +127,16 @@ bool readTouchRawXY(int16_t& x, int16_t& y, uint16_t zThresh) {
 
 static void mapTouchToScreen(int16_t rawX, int16_t rawY, int& x, int& y) {
   auto& s = settings();
+  // Bounded mapping: touchMapAxis clamps raw readings into the calibrated
+  // range, handles reversed axes, and cannot divide by zero even if the
+  // saved calibration is degenerate (min == max).
 #if defined(BOARD_CYD)
   // Same axis order as the RNT CYD touch test (no inverted Y).
-  x = ::map(rawX, s.touchXMin, s.touchXMax, 0, TFT_WIDTH - 1);
-  y = ::map(rawY, s.touchYMin, s.touchYMax, 0, TFT_HEIGHT - 1);
+  x = touchMapAxis(rawX, s.touchXMin, s.touchXMax, 0, TFT_WIDTH - 1);
+  y = touchMapAxis(rawY, s.touchYMin, s.touchYMax, 0, TFT_HEIGHT - 1);
 #else
-  x = ::map(rawX, s.touchXMin, s.touchXMax, 0, TFT_WIDTH - 1);
-  y = ::map(rawY, s.touchYMax, s.touchYMin, 0, TFT_HEIGHT - 1);
+  x = touchMapAxis(rawX, s.touchXMin, s.touchXMax, 0, TFT_WIDTH - 1);
+  y = touchMapAxis(rawY, s.touchYMax, s.touchYMin, 0, TFT_HEIGHT - 1);
 #endif
 }
 

@@ -1,0 +1,437 @@
+[
+ [
+  "WiFi",
+  "Packet Monitor",
+  "Real-time waterfall visualization of WiFi activity across all 14 channels"
+ ],
+ [
+  "WiFi",
+  "Beacon Spammer",
+  "Broadcast multiple fake SSIDs to flood WiFi scanners"
+ ],
+ [
+  "WiFi",
+  "WiFi Deauther",
+  "Send deauthentication frames to disconnect clients from access points"
+ ],
+ [
+  "WiFi",
+  "Deauth Detector",
+  "Passive monitor that alerts when deauthentication attacks are detected"
+ ],
+ [
+  "WiFi",
+  "WiFi Scanner",
+  "Network scanner with SSID, BSSID, RSSI signal bars, channel, encryption, and vendor name from OUI lookup"
+ ],
+ [
+  "WiFi",
+  "Captive Portal",
+  "Fake access point with login page for security awareness testing"
+ ],
+ [
+  "WiFi",
+  "Evil Twin Detect",
+  "Scans for duplicate SSIDs with different BSSIDs indicating evil twin attacks"
+ ],
+ [
+  "WiFi",
+  "Probe Sniffer",
+  "Captures probe requests to reveal what networks nearby devices are searching for"
+ ],
+ [
+  "WiFi",
+  "Hidden AP Detect",
+  "Discovers cloaked wireless networks through probe response analysis"
+ ],
+ [
+  "WiFi",
+  "Rogue AP Scanner",
+  "Compares detected APs against a whitelist to identify unauthorized access points"
+ ],
+ [
+  "WiFi",
+  "Channel Analyzer",
+  "Bar graph visualization of AP distribution across channels 1-14"
+ ],
+ [
+  "WiFi",
+  "EAPOL Capture",
+  "Captures WPA/WPA2 4-way handshakes and saves as PCAP files"
+ ],
+ [
+  "WiFi",
+  "PMKID Capture",
+  "Captures PMKID from the first EAPOL message without requiring a full handshake"
+ ],
+ [
+  "WiFi",
+  "Karma Attack",
+  "Responds to all probe requests by creating APs matching any SSID devices search for"
+ ],
+ [
+  "WiFi",
+  "WiFi Geiger",
+  "Signal strength meter with real-time RSSI graph for tracking specific access points"
+ ],
+ [
+  "WiFi",
+  "Pwnagotchi Detect",
+  "Detect Pwnagotchi devices by monitoring for characteristic beacon frame patterns"
+ ],
+ [
+  "WiFi",
+  "Probe Flood",
+  "Flood network with probe requests for wireless stress testing"
+ ],
+ [
+  "WiFi",
+  "Ping Scanner",
+  "Scan local network for active hosts via ICMP ping sweep"
+ ],
+ [
+  "WiFi",
+  "Station Tracker",
+  "Track WiFi client devices and monitor their AP associations over time"
+ ],
+ [
+  "Bluetooth",
+  "BLE Jammer",
+  "Floods BLE advertising channels (37, 38, 39) to disrupt Bluetooth Low Energy connections"
+ ],
+ [
+  "Bluetooth",
+  "BLE Spoofer",
+  "Broadcasts fake BLE advertisements mimicking various devices"
+ ],
+ [
+  "Bluetooth",
+  "Sour Apple",
+  "Spoof Apple BLE proximity pairing packets to trigger popups on iOS devices"
+ ],
+ [
+  "Bluetooth",
+  "Sniffer",
+  "Passive BLE advertisement monitor showing device names, MAC addresses, RSSI"
+ ],
+ [
+  "Bluetooth",
+  "BLE Scanner",
+  "Active scanner with vendor name from OUI, company name, signal bars, distance estimation, TX power, and service UUIDs"
+ ],
+ [
+  "Bluetooth",
+  "Skimmer Detect",
+  "Detects 40+ Bluetooth skimmer module patterns (HC-05/06, BT04/05, JDY, HM, MLT series) with threat scoring"
+ ],
+ [
+  "Bluetooth",
+  "Camera Finder",
+  "Detects 50+ camera BLE patterns including Wyze, Ring, Blink, Arlo, Nest, Hikvision, and spy camera signatures"
+ ],
+ [
+  "Bluetooth",
+  "GATT Explorer",
+  "Connects to BLE devices and enumerates all services, characteristics, and descriptors"
+ ],
+ [
+  "Bluetooth",
+  "Android Spam",
+  "Broadcasts Samsung Galaxy Buds and Google FastPair packets to trigger pairing popups"
+ ],
+ [
+  "Bluetooth",
+  "Beacon Cloner",
+  "Scans for iBeacons, captures UUID/Major/Minor values, and rebroadcasts them"
+ ],
+ [
+  "Bluetooth",
+  "BLE Fuzzer",
+  "Sends malformed and randomized BLE packets to test device robustness"
+ ],
+ [
+  "Bluetooth",
+  "Flipper Detect",
+  "Detect Flipper Zero devices nearby by BLE advertisement patterns"
+ ],
+ [
+  "Bluetooth",
+  "Flipper Spam",
+  "Mimic Flipper Zero BLE advertisements"
+ ],
+ [
+  "Bluetooth",
+  "AirTag Spoof",
+  "Spoof Apple AirTag BLE signals for tracking awareness testing"
+ ],
+ [
+  "Bluetooth",
+  "Flock Detect",
+  "Detect persistent BLE trackers following you by monitoring for persistent nearby beacons"
+ ],
+ [
+  "Bluetooth",
+  "BLE Rubber Ducky",
+  "HID-over-GATT keyboard injection with DuckyScript-compatible scripts"
+ ],
+ [
+  "2.4GHz",
+  "Scanner",
+  "NRF24-based spectrum analyzer scanning all 128 channels (2400-2527 MHz)"
+ ],
+ [
+  "2.4GHz",
+  "2.4GHz Analyzer",
+  "Enhanced spectrum view with waterfall display showing signal history over time"
+ ],
+ [
+  "2.4GHz",
+  "Tracker Detector",
+  "Detects 12 tracker types: AirTag, Tile, SmartTag, Chipolo, Google Find My, Pebblebee, Moto Tag, Amazon Sidewalk, Eufy, Nut"
+ ],
+ [
+  "2.4GHz",
+  "Proto Kill",
+  "Disrupts various 2.4GHz protocols by flooding specific channels"
+ ],
+ [
+  "2.4GHz",
+  "Drone Detector",
+  "Identifies drone control signals and FPV video feeds (DJI, FrSky, etc.)"
+ ],
+ [
+  "2.4GHz",
+  "MouseJack Detect",
+  "Scans for vulnerable wireless keyboards and mice using unencrypted protocols"
+ ],
+ [
+  "2.4GHz",
+  "WiFi Cam Detect",
+  "Detects hidden WiFi cameras by analyzing traffic patterns"
+ ],
+ [
+  "2.4GHz",
+  "Multi-Channel 24",
+  "Uses all 3 NRF24 modules simultaneously with presets for BLE, WiFi, Drone, Zigbee"
+ ],
+ [
+  "IR Remote",
+  "IR Record",
+  "Record infrared signals from any remote control and save to SD card"
+ ],
+ [
+  "IR Remote",
+  "Saved Profile",
+  "Browse and replay previously recorded IR signals from SD card"
+ ],
+ [
+  "IR Remote",
+  "TV-B-Gone",
+  "Cycle through power-off codes for hundreds of TV brands"
+ ],
+ [
+  "IR Remote",
+  "HVAC Controller",
+  "Pre-loaded IR codes for 12 AC brands (Samsung, LG, Daikin, Mitsubishi, Haier, Gree, Midea, Carrier, Panasonic, Toshiba, Fujitsu, Generic)"
+ ],
+ [
+  "IR Remote",
+  "IR Brute Force",
+  "Iterate through IR code ranges to find working codes for unknown devices"
+ ],
+ [
+  "IR Remote",
+  "Universal Remote",
+  "General-purpose IR remote with common button layouts for TV, audio, and appliance control"
+ ],
+ [
+  "IR Remote",
+  "Protocol Analyzer",
+  "Decode and display IR protocol details (NEC, Samsung, Sony, RC5/6, etc.) with timing analysis"
+ ],
+ [
+  "IR Remote",
+  "Macro Sequencer",
+  "Chain multiple IR commands into automated sequences with configurable delays"
+ ],
+ [
+  "IR Remote",
+  "Flipper Import",
+  "Import and transmit Flipper Zero `.ir` files from SD card"
+ ],
+ [
+  "SubGHz",
+  "Replay Attack",
+  "Capture and replay SubGHz signals for fixed-code devices"
+ ],
+ [
+  "SubGHz",
+  "SubGHz Jammer",
+  "Broadband jamming across 315/433/868/915 MHz"
+ ],
+ [
+  "SubGHz",
+  "Saved Profile",
+  "Browse, manage, and replay previously captured signals from SD card"
+ ],
+ [
+  "SubGHz",
+  "Freq Analyzer",
+  "Real-time spectrum analyzer for SubGHz bands"
+ ],
+ [
+  "SubGHz",
+  "TPMS Decoder",
+  "Decodes tire pressure monitoring system signals (315/433 MHz)"
+ ],
+ [
+  "SubGHz",
+  "Weather Decoder",
+  "Decodes Acurite, LaCrosse, Oregon Scientific, Fine Offset protocols. Temperature, humidity, wind, rainfall"
+ ],
+ [
+  "SubGHz",
+  "Smart Meter",
+  "Decodes AMR meter transmissions (SCM, SCM+, IDM, R900, NETIDM) for electric, gas, and water meters"
+ ],
+ [
+  "SubGHz",
+  "Relay Detector",
+  "Detects car key fob relay attack equipment"
+ ],
+ [
+  "SubGHz",
+  "Bug Sweeper",
+  "Scans SubGHz spectrum for hidden RF transmitters and surveillance bugs"
+ ],
+ [
+  "SubGHz",
+  "Bruteforce",
+  "Iterates through code ranges for simple fixed-code systems"
+ ],
+ [
+  "SubGHz",
+  "ProtoView",
+  "Advanced protocol analyzer with timing analysis"
+ ],
+ [
+  "SubGHz",
+  "Rolling Flaws",
+  "Tests for known vulnerabilities in rolling code implementations (KeeLoq, etc.)"
+ ],
+ [
+  "SubGHz",
+  "Tesla Charge Port",
+  "Transmits the 315MHz signal that opens Tesla charge port doors"
+ ],
+ [
+  "SubGHz",
+  "POCSAG Decoder",
+  "Real-time POCSAG pager decoder using CC1101 hardware 2-FSK demodulation. BCH error correction, multi-baud (512/1200/2400), numeric and alphanumeric decoding"
+ ],
+ [
+  "SubGHz",
+  "Genie Recorder",
+  "Specialized recorder for Genie Intellicode garage door openers"
+ ],
+ [
+  "SubGHz",
+  "RAW Recorder",
+  "Records any SubGHz signal with precise timing data for later analysis or replay"
+ ],
+ [
+  "SubGHz",
+  "Freq Scanner",
+  "Automated scanner that sweeps through SubGHz bands looking for active transmissions"
+ ],
+ [
+  "SubGHz",
+  "Garage Protocols",
+  "Pre-loaded codes for Linear, Chamberlain, LiftMaster, Genie, Craftsman"
+ ],
+ [
+  "SubGHz",
+  "Car Key Analyzer",
+  "Multi-frequency capture with vehicle ID (20+ manufacturers), button detection, virtual remote save/replay"
+ ],
+ [
+  "SubGHz",
+  "Doorbell Trigger",
+  "Frequency presets for common wireless doorbells with learn mode"
+ ],
+ [
+  "SubGHz",
+  "Doorbell Brute",
+  "Optimized brute force with 12+ manufacturer prefixes (Byron, Friedland, Heath Zenith, etc.)"
+ ],
+ [
+  "SubGHz",
+  "FZ Analyzer",
+  "Flipper Zero compatible frequency analyzer"
+ ],
+ [
+  "SubGHz",
+  "Security Sensors",
+  "Decode wireless security sensor transmissions (door/window, motion, glass break)"
+ ],
+ [
+  "SubGHz",
+  "Multi-Freq Scanner",
+  "Rapid frequency hopping across multiple SubGHz bands with simultaneous signal monitoring"
+ ],
+ [
+  "SubGHz",
+  "Flipper File",
+  "Import and replay Flipper Zero `.sub` signal files from SD card"
+ ],
+ [
+  "Tools & Settings",
+  "Serial Monitor",
+  "Built-in serial terminal for debug output"
+ ],
+ [
+  "Tools & Settings",
+  "Update Firmware",
+  "OTA firmware updates via WiFi or SD card"
+ ],
+ [
+  "Tools & Settings",
+  "Button Checker",
+  "Hardware diagnostic for all buttons"
+ ],
+ [
+  "Tools & Settings",
+  "Brightness",
+  "Adjustable display brightness (saved to EEPROM)"
+ ],
+ [
+  "Tools & Settings",
+  "Screen Timeout",
+  "Auto screen-off timer for battery preservation"
+ ],
+ [
+  "Tools & Settings",
+  "LED Control",
+  "Status LED on/off"
+ ],
+ [
+  "Tools & Settings",
+  "SubGHz Region",
+  "Select regional frequency plan (US/EU/JP)"
+ ],
+ [
+  "Tools & Settings",
+  "Device Info",
+  "Firmware version, chip info, free RAM, CPU temp, battery voltage"
+ ],
+ [
+  "Tools & Settings",
+  "WiFi Setup",
+  "On-screen keyboard for WiFi configuration"
+ ],
+ [
+  "Tools & Settings",
+  "License",
+  "View license status and device information"
+ ]
+]

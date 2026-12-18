@@ -1,0 +1,134 @@
+name: Host tests
+
+# These checks do NOT build or flash ESP32 firmware. They exercise pure
+# helper logic, parsers, a mock Arduino API, the dashboard server and the
+# browser previews. A green run here is not hardware validation.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-helpers:
+    name: C++ helpers (plain + sanitizers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Firmware helper tests
+        run: ./tests/run_tests.sh
+
+      - name: Survey scheduler tests
+        run: ./tools/SpectraSurvey/run_tests.sh
+
+      - name: AddressSanitizer + UBSan
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -IESP32-DIV tests/test_main.cpp ESP32-DIV/FoxHunt.cpp ESP32-DIV/I2cBus.cpp \
+            ESP32-DIV/OuiLookup.cpp ESP32-DIV/Eapol.cpp \
+            -o /tmp/tests_san
+          /tmp/tests_san
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Itools/SpectraSurvey -Itools/SpectraSurvey/arduino_mock \
+            tools/SpectraSurvey/test_survey.cpp -o /tmp/survey_san
+          /tmp/survey_san
+
+  python-tools:
+    name: Python tools and server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Tool self-tests
+        run: |
+          python3 tools/check_touch_settings.py --self-test
+          python3 tools/inspect_wifi_pcap.py --self-test
+
+      - name: Python tests
+        run: |
+          python3 -m unittest tests.test_tools
+          python3 -m unittest tests.test_web_server
+          python3 -m unittest tests.test_verify_merged_firmware
+
+  llm-integration:
+    name: LLM red-team (offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Self-test
+        working-directory: integrations/llm-redteam
+        run: python3 main.py --self-test
+
+      - name: Unit tests
+        working-directory: integrations/llm-redteam
+        run: python3 -m unittest discover -s tests -v
+
+  previews:
+    name: Device previews
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Module preview test
+        run: node tests/js/device_preview_test.mjs
+
+      - name: Single-file preview test
+        run: node tests/js/single_file_preview_test.mjs
+
+      - name: Firmware source resolution
+        run: node tests/js/firmware_source_test.mjs
+
+      - name: Degraded page (no build.json)
+        run: node tests/js/degraded_page_test.mjs
+
+      - name: Preview artwork matches firmware
+        run: node tests/js/preview_artwork_test.mjs
+
+      - name: Navy theme palette
+        run: node tests/js/theme_test.mjs
+
+      - name: Live WiFi dashboard
+        run: node tests/js/wifi_dashboard_test.mjs
+
+      - name: Fork configuration
+        run: node tests/js/fork_config_test.mjs
+
+  full-host-suite:
+    name: Complete host suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: ./tests/run_all.sh
+
+  all-green:
+    name: All host checks
+    needs: [cpp-helpers, python-tools, llm-integration, previews, full-host-suite]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "All host-side checks passed. Hardware is still unvalidated."

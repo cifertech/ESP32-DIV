@@ -1,13 +1,21 @@
 #include <ArduinoJson.h>
 #include <SD.h>
 #include "SettingsStore.h"
+#include "TouchMap.h"
 #include "utils.h"
 
 
 static AppSettings g_settings;
 AppSettings& settings() { return g_settings; }
 
+/* Index 0 is the default (SettingsStore.h: accentColor = 0), so the first
+ * entry decides how a fresh device looks. Navy leads because the whole
+ * palette is navy-on-black; the remaining presets are unchanged so an
+ * existing settings file keeps the accent it saved. Orange stays available
+ * rather than being deleted -- removing a preset would renumber every later
+ * one and silently change the accent of anyone who had picked, say, Cyan. */
 static const AccentOption kAccentPresets[] = {
+  {"Navy",   0x3BBD},
   {"Orange", 0xFBE4},
   {"Green",  0xB721},
   {"Red",    0xF800},
@@ -92,6 +100,16 @@ bool settingsLoad() {
   File f = SD.open(SETTINGS_PATH, FILE_READ);
   if (!f) return false;
 
+  // Partial-write detection: a settings file truncated mid-write (power
+  // loss, SD removed during save) shows up as an empty file or a JSON
+  // parse failure. Either way keep board defaults instead of trusting
+  // half-written data. This detects damage; it does not make writes
+  // atomic.
+  if (f.size() == 0) {
+    f.close();
+    return false;
+  }
+
   StaticJsonDocument<512> doc;
   DeserializationError err = deserializeJson(doc, f);
   f.close();
@@ -114,10 +132,21 @@ bool settingsLoad() {
 
   if (settingsTouchSavedForBoard(doc)) {
     JsonObjectConst touch = doc["touch"];
-    s.touchXMin = touch["xMin"] | s.touchXMin;
-    s.touchXMax = touch["xMax"] | s.touchXMax;
-    s.touchYMin = touch["yMin"] | s.touchYMin;
-    s.touchYMax = touch["yMax"] | s.touchYMax;
+    const int xMin = touch["xMin"] | (int)s.touchXMin;
+    const int xMax = touch["xMax"] | (int)s.touchXMax;
+    const int yMin = touch["yMin"] | (int)s.touchYMin;
+    const int yMax = touch["yMax"] | (int)s.touchYMax;
+    // Validate the saved calibration before trusting it: values must be
+    // inside the 12-bit ADC range and the range must be non-degenerate.
+    // Invalid or stale data falls back to the board defaults.
+    if (touchCalibrationValid(xMin, xMax, yMin, yMax)) {
+      s.touchXMin = (uint16_t)xMin;
+      s.touchXMax = (uint16_t)xMax;
+      s.touchYMin = (uint16_t)yMin;
+      s.touchYMax = (uint16_t)yMax;
+    } else {
+      settingsApplyBoardTouchDefaults();
+    }
   } else {
     settingsApplyBoardTouchDefaults();
   }

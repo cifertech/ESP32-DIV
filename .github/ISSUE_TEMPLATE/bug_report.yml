@@ -1,0 +1,94 @@
+name: Bug report
+description: Report a defect in the firmware, a tool, or the dashboard.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. This project is experimental: the firmware on
+        this branch has **not** been validated on hardware. Please say whether
+        you observed the issue on a real device or only in a host tool.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Firmware (ESP32-DIV/)
+        - Touch / settings
+        - Wi-Fi
+        - Bluetooth LE
+        - EEPROM / captive portal
+        - Battery / status bar
+        - tools/check_touch_settings.py
+        - tools/inspect_wifi_pcap.py
+        - tools/SpectraSurvey
+        - integrations/llm-redteam
+        - web dashboard
+        - web/device preview
+        - Documentation
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where did you see it?
+      options:
+        - Real device (validated hardware)
+        - Real device (unvalidated hardware)
+        - Host test / tool only
+        - Browser preview only
+    validations:
+      required: true
+
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or branch
+      placeholder: e.g. arena/624e77bf-esp32-div @ 90f7967
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include serial output if relevant.
+    validations:
+      required: true
+
+  - type: textarea
+    id: test-output
+    attributes:
+      label: Host test output
+      description: |
+        If applicable, paste the output of `./tests/run_all.sh`.
+      render: shell
+
+  - type: checkboxes
+    id: hygiene
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed passwords, SSIDs, MAC addresses and other personal data from logs.
+          required: true
+        - label: I did not attach a firmware binary from an untrusted source.
+          required: true

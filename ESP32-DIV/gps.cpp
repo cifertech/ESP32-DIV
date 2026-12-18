@@ -2586,7 +2586,7 @@ static bool wardWigleSaveCfgToSd() {
 
 static void wardDrawWigleCfgPage();
 
-static void wardWigleRunFieldEditor(const char* title, char* buf, size_t cap, uint8_t maxKbLen, bool requireNonEmpty) {
+static void wardWigleRunFieldEditor(const char* title, char* buf, size_t cap, uint8_t maxKbLen, bool requireNonEmpty, bool sensitive = false) {
   s_fgScanPaused = true;
   delay(200);
   OnScreenKeyboardConfig cfg{};
@@ -2594,6 +2594,7 @@ static void wardWigleRunFieldEditor(const char* title, char* buf, size_t cap, ui
   cfg.titleLine2 = "^ caps, # sym";
   osKeyboardUseStandardLayout(cfg);
   cfg.maxLen = maxKbLen;
+  cfg.maskInput = sensitive;
   cfg.shuffleNames = nullptr;
   cfg.shuffleCount = 0;
   cfg.buttonsY = 195;
@@ -2673,9 +2674,9 @@ static void wardDrawWigleCfgPage() {
   };
 
   rowCard(0, "API name", s_wigUser, false);
-  rowCard(1, "API token", s_wigTok, false);
+  rowCard(1, "API token", s_wigTok[0] ? "(hidden)" : "", false);
   rowCard(2, "Wi-Fi SSID", s_wigSsid, s_wigUseSavedWifi);
-  rowCard(3, "Wi-Fi password", s_wigPass, s_wigUseSavedWifi);
+  rowCard(3, "Wi-Fi password", s_wigPass[0] ? "(hidden)" : "", s_wigUseSavedWifi);
   const int y4 = kWigleFirstRowY + 4 * (kWigleRowH + kWigleRowGap);
   tft.fillRoundRect(pad, y4, cardW, kWigleRowH, kWardUiRadius, UI_FG);
   tft.drawRoundRect(pad, y4, cardW, kWigleRowH, kWardUiRadius, UI_LINE);
@@ -2723,7 +2724,11 @@ static int wardWifiChannelToMHz(int ch) {
   if (ch == 14) {
     return 2484;
   }
-  if (ch >= 32) {
+  // 5 GHz is 32..177. The upper bound is load-bearing: this value goes into
+  // the Frequency column of an uploaded WiGLE CSV, so an out-of-range channel
+  // from a malformed row would otherwise upload an invented frequency. WiGLE
+  // and ESP32Marauder both report 0 for unknown channels.
+  if (ch >= 32 && ch <= 177) {
     return 5000 + ch * 5;
   }
   return 0;
@@ -3009,214 +3014,12 @@ static bool wardBuildBasicAuth(const char* user, const char* token, char* b64, s
   return true;
 }
 
-static bool wardWigleStreamUpload(File& csv, const char* uploadName, const char* b64Auth, char* errBuf, size_t errCap) {
-  if (errBuf && errCap) {
-    errBuf[0] = '\0';
-  }
-  WiFiClientSecure cli;
-  cli.setInsecure();
-  if (!cli.connect("api.wigle.net", 443)) {
-    if (errBuf && errCap) {
-      snprintf(errBuf, errCap, "TLS connect failed");
-    }
-    return false;
-  }
-
-  const char* boundary = "----esp32divWigle7aF3";
-  char partDonate[160];
-  snprintf(partDonate, sizeof(partDonate),
-           "--%s\r\n"
-           "Content-Disposition: form-data; name=\"donate\"\r\n\r\n"
-           "false\r\n",
-           boundary);
-
-  String head2 = String("--") + boundary + "\r\n" + "Content-Disposition: form-data; name=\"file\"; filename=\"" +
-                 String(uploadName) + "\"\r\n" + "Content-Type: text/csv\r\n\r\n";
-  String tail = String("\r\n--") + boundary + "--\r\n";
-
-  const size_t part1Len = strlen(partDonate);
-  const size_t head2Len = head2.length();
-  const size_t tailLen = tail.length();
-  const size_t fileLen = csv.size();
-  const size_t contentLen = part1Len + head2Len + fileLen + tailLen;
-
-  cli.printf("POST /api/v2/file/upload HTTP/1.1\r\nHost: api.wigle.net\r\n");
-  cli.printf("User-Agent: ESP32-DIV-Wardrive/1\r\n");
-  cli.printf("Authorization: Basic %s\r\n", b64Auth);
-  cli.printf("Content-Type: multipart/form-data; boundary=%s\r\n", boundary);
-  cli.printf("Content-Length: %u\r\n\r\n", (unsigned)contentLen);
-
-  cli.write((const uint8_t*)partDonate, part1Len);
-  cli.print(head2);
-
-  csv.seek(0);
-  uint8_t buf[512];
-  while (csv.available()) {
-    size_t n = csv.read(buf, sizeof(buf));
-    if (n) {
-      cli.write(buf, n);
-    }
-    yield();
-  }
-  cli.print(tail);
-
-  unsigned long t0 = millis();
-  int code = -1;
-  while (cli.connected() && (millis() - t0) < 45000UL) {
-    if (cli.available()) {
-      String ln = cli.readStringUntil('\n');
-      ln.trim();
-      if (ln.length() > 5 && strncmp(ln.c_str(), "HTTP/", 5) == 0) {
-        int c0 = -1;
-        if (sscanf(ln.c_str(), "HTTP/%*d.%*d %d", &c0) == 1) {
-          code = c0;
-        }
-      }
-      if (code > 0 && ln.length() == 0) {
-        break;
-      }
-    } else {
-      delay(2);
-    }
-  }
-  String body;
-  while (cli.available() && body.length() < 512) {
-    body += (char)cli.read();
-  }
-  cli.stop();
-
-  if (code < 200 || code > 299) {
-    if (errBuf && errCap) {
-      if (code < 0) {
-        snprintf(errBuf, errCap, "No HTTP status %.80s", body.c_str());
-      } else {
-        snprintf(errBuf, errCap, "HTTP %d %.80s", code, body.c_str());
-      }
-    }
-    return false;
-  }
-  (void)body;
-  return true;
-}
-
-/** Pause scans, join Wi‑Fi, convert CSV to WiGLE v1.6, upload, disconnect. */
+// Fail closed: the previous upload used setInsecure(), exposing the API
+// credential to a network attacker. No connection or credential is sent.
 static void wardPerformWigleUpload(const char* srcCsvPath, File* liveLog) {
-  char apiUser[96];
-  char apiTok[128];
-  char staSsid[80];
-  char staPass[80];
-  bool useStoredWifi = false;
-  if (!wardReadWigleConfig(apiUser, sizeof(apiUser), apiTok, sizeof(apiTok), staSsid, sizeof(staSsid), staPass,
-                           sizeof(staPass), &useStoredWifi)) {
-    wardNotify("WiGLE", "SD:/config/wigle.txt — line1: WiGLE API name, line2: token. If this ESP32 already "
-                        "joined Wi‑Fi once, stop at line 2. Else add line3=SSID line4=password. Optional "
-                        "line3 AUTO or - uses saved Wi‑Fi only.");
-    return;
-  }
-
-  char b64[512];
-  if (!wardBuildBasicAuth(apiUser, apiTok, b64, sizeof(b64))) {
-    wardNotify("WiGLE", "Auth encode failed.");
-    return;
-  }
-
-  wardLogPush("WiGLE: start");
-  s_fgScanPaused = true;
-  delay(450);
-
-  if (liveLog) {
-    liveLog->flush();
-  }
-
-  WiFi.scanDelete();
-  WiFi.disconnect();
-  delay(150);
-  WiFi.mode(WIFI_STA);
-  if (useStoredWifi) {
-    WiFi.begin();
-  } else {
-    WiFi.begin(staSsid, staPass);
-  }
-
-  bool gotIp = false;
-  for (int i = 0; i < 70; i++) {
-    if (WiFi.status() == WL_CONNECTED) {
-      gotIp = true;
-      break;
-    }
-    delay(400);
-  }
-  if (!gotIp) {
-    wardNotify("WiGLE", useStoredWifi ? "WiFi failed. Connect this device to Wi‑Fi once in another tool, "
-                                        "or add SSID + password on lines 3–4 of wigle.txt."
-                                      : "WiFi connect failed (check wigle.txt SSID/pass).");
-    WiFi.disconnect();
-    delay(100);
-    s_fgScanPaused = false;
-    return;
-  }
-
-  wardLogPush("WiGLE: WiFi OK");
-  File out = SD.open(WARD_WIGLE_TMP_CSV, FILE_WRITE);
-  if (!out) {
-    wardNotify("WiGLE", "Could not write temp CSV on SD.");
-    WiFi.disconnect();
-    delay(100);
-    s_fgScanPaused = false;
-    return;
-  }
-  wardLogPush("WiGLE: convert");
-  if (!wardConvertWardCsvToWigle(srcCsvPath, out)) {
-    out.close();
-    SD.remove(WARD_WIGLE_TMP_CSV);
-    wardNotify("WiGLE", "Could not read ward CSV or convert.");
-    WiFi.disconnect();
-    delay(100);
-    s_fgScanPaused = false;
-    return;
-  }
-  out.flush();
-  out.close();
-
-  File up = SD.open(WARD_WIGLE_TMP_CSV, FILE_READ);
-  if (!up || up.size() < 64) {
-    if (up) {
-      up.close();
-    }
-    SD.remove(WARD_WIGLE_TMP_CSV);
-    wardNotify("WiGLE", "Converted file empty or missing.");
-    WiFi.disconnect();
-    delay(100);
-    s_fgScanPaused = false;
-    return;
-  }
-
-  const char* slash = strrchr(srcCsvPath, '/');
-  const char* base = slash ? slash + 1 : srcCsvPath;
-  char uploadName[48];
-  snprintf(uploadName, sizeof(uploadName), "%s", base);
-  for (char* p = uploadName; *p; ++p) {
-    if (*p == '"' || *p == '\\' || *p == '\r' || *p == '\n') {
-      *p = '_';
-    }
-  }
-
-  wardLogPush("WiGLE: POST");
-  char err[160];
-  bool ok = wardWigleStreamUpload(up, uploadName[0] ? uploadName : "wardrive.csv", b64, err, sizeof(err));
-  up.close();
-  SD.remove(WARD_WIGLE_TMP_CSV);
-
-  WiFi.disconnect();
-  delay(120);
-
-  s_fgScanPaused = false;
-
-  if (ok) {
-    wardNotify("WiGLE", "Upload OK. Check wigle.net uploads.");
-    } else {
-    wardNotify("WiGLE", err[0] ? err : "Upload failed.");
-    }
+  (void)srcCsvPath;
+  (void)liveLog;
+  wardNotify("WiGLE", "Upload disabled: TLS identity unverified. Export CSV manually.");
 }
 
 static void wardPrintCsvGpsPrefix(File& logf, uint32_t now) {
@@ -3768,7 +3571,7 @@ void session() {
           if (bh == 0) {
             wardWigleRunFieldEditor("API name", s_wigUser, sizeof(s_wigUser), 63, true);
           } else if (bh == 1) {
-            wardWigleRunFieldEditor("API token", s_wigTok, sizeof(s_wigTok), 127, true);
+            wardWigleRunFieldEditor("API token", s_wigTok, sizeof(s_wigTok), 127, true, true);
           } else if (bh == 2) {
             if (s_wigUseSavedWifi) {
               wardNotify("WiGLE", "Turn Auto Wi-Fi off (tap bottom row) to edit SSID.");
@@ -3779,7 +3582,7 @@ void session() {
             if (s_wigUseSavedWifi) {
               wardNotify("WiGLE", "Turn Auto Wi-Fi off to edit password.");
             } else {
-              wardWigleRunFieldEditor("Wi-Fi password", s_wigPass, sizeof(s_wigPass), 63, false);
+              wardWigleRunFieldEditor("Wi-Fi password", s_wigPass, sizeof(s_wigPass), 63, false, true);
             }
           } else if (bh == 4) {
             s_wigUseSavedWifi = !s_wigUseSavedWifi;
