@@ -1,0 +1,624 @@
+/* device.css — visual approximation of the ESP32-DIV V2 enclosure.
+ * Not an emulator: colours, fonts and timing are approximations. */
+
+:root {
+  /* Navy + black, matching ESP32-DIV/shared.h. The accent is the same
+   * rgb(57,117,238) the panel emits for ICON_Dark (0x3BBD), so a screenshot
+   * of this page and a photo of the device agree on the hue. */
+  --bg: #05070d;
+  --panel: #0b101c;
+  --line: #20305a;
+  --text: #e8edf5;
+  --muted: #8b95a7;
+  --accent: #3975ee;
+  --screen-bg: #080810;
+  --screen-fg: #e8edf5;
+  --screen-ui: #4a5d83;
+  --green: #37d67a;
+  --red: #ff4d4f;
+  --cyan: #35d0e0;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(at 15% 0%, rgba(57, 117, 238, 0.10), transparent 45%),
+    radial-gradient(at 90% 10%, rgba(53, 208, 224, 0.06), transparent 40%),
+    var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 16px 64px;
+}
+
+header { text-align: center; max-width: 760px; margin-bottom: 28px; }
+.reboot-button {
+  display: inline-block;
+  margin: 12px 0;
+  padding: 12px 22px;
+  border: 1px solid #80aaff;
+  border-radius: 8px;
+  background: #2456bf;
+  color: #fff;
+  font: 700 15px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.reboot-button:hover, .reboot-button:focus-visible { background: #3975ee; outline: 2px solid white; outline-offset: 2px; }
+.boot-stepper { display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; margin: 4px 0 10px; }
+.boot-stepper button { border: 1px solid #20305a; border-radius: 6px; padding: 7px 10px; color: var(--text); background: #0b101c; cursor: pointer; font: 600 12px ui-sans-serif, system-ui, sans-serif; }
+.boot-stepper button:disabled { opacity: .42; cursor: not-allowed; }
+#boot-step-label { min-width: 150px; color: var(--muted); font: 11px ui-monospace, monospace; }
+body.dedsec-theme .boot-stepper button:not(:disabled) { border-color: #a72e38; }
+
+h1 {
+  font-size: 22px;
+  margin: 0 0 6px;
+  letter-spacing: 0.02em;
+}
+
+.sub { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; }
+
+.warn {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #a9c4ff;
+  background: #0d1424;
+  border: 1px solid #24365e;
+  border-radius: 8px;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.stage {
+  display: flex;
+  gap: 40px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* ── Device shell ─────────────────────────────────────────────── */
+.device {
+  position: relative;
+  width: 320px;
+  padding: 26px 24px 34px;
+  border-radius: 26px;
+  background: linear-gradient(165deg, #1a2338 0%, #0d1220 55%, #070a12 100%);
+  box-shadow:
+    0 0 0 1px #313a49,
+    0 26px 60px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  user-select: none;
+}
+
+.device::after {
+  /* PCB texture hint */
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border-radius: 18px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 9px);
+  pointer-events: none;
+}
+
+.brand {
+  font-size: 10px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: #6f7a8c;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.screen-frame {
+  position: relative;
+  background: #05070a;
+  border-radius: 8px;
+  padding: 7px;
+  box-shadow: inset 0 0 0 1px #2a323f, inset 0 0 22px rgba(0,0,0,0.9);
+}
+
+.screen {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 240 / 320;
+  background: var(--screen-bg);
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--screen-fg);
+}
+
+/* Screen content is rendered on a canvas-like absolutely positioned layer */
+.screen-layer { position: absolute; inset: 0; }
+
+.statusbar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 20px;
+  background: #1b2029;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 7px;
+  font-size: 9px;
+  color: var(--screen-fg);
+  border-bottom: 1px solid #2c333f;
+}
+
+.statusbar .batt { display: flex; align-items: center; gap: 4px; }
+.batt-shell {
+  width: 20px; height: 9px; border: 1px solid #e8edf5; border-radius: 2px;
+  position: relative; padding: 1px;
+}
+.batt-shell::after {
+  content: ''; position: absolute; right: -3px; top: 2px;
+  width: 2px; height: 3px; background: #e8edf5; border-radius: 0 1px 1px 0;
+}
+.batt-fill { height: 100%; background: var(--green); border-radius: 1px; }
+.batt-fill.low { background: var(--red); }
+.batt-na { font-size: 8px; color: #98a2b3; }
+.batt-pct { font-size: 8px; color: var(--green); }
+.batt-pct.low { color: var(--red); }
+
+.statusbar .spacer { flex: 1; }
+
+/* Status bar metrics, matching utils.cpp:drawStatusBar(): BLE icon + count,
+ * Wi-Fi bars, temperature, SD. Sizes are the 240x320 panel's, scaled by the
+ * same factor as the rest of the screen. */
+.status-metrics { display: flex; align-items: center; gap: 5px; }
+.st-ble, .st-wifi, .st-sd { display: inline-flex; align-items: center; gap: 2px; }
+.st-icon { font-size: 9px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-icon { color: var(--cyan); opacity: 1; }
+.st-num { font-size: 8px; color: #ffffff; opacity: 0.75; }
+.st-ble.on .st-num { color: var(--cyan); opacity: 1; }
+
+/* Four bars, heights 3/6/9/12px: the same step the firmware draws. */
+.st-wifi { align-items: flex-end; height: 12px; }
+.st-bar {
+  display: block; width: 3px; background: #ffffff; opacity: 0.3;
+  border-radius: 1px 1px 0 0;
+}
+.st-wifi.on .st-bar.lit { background: var(--green); opacity: 1; }
+.st-temp { font-size: 8px; color: var(--green); }
+
+.st-sd-shape {
+  display: block; width: 8px; height: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 1px;
+}
+.st-sd.on .st-sd-shape { border-color: var(--green); background: rgba(55, 214, 122, 0.25); }
+
+.body {
+  position: absolute;
+  top: 20px; left: 0; right: 0; bottom: 0;
+  padding: 10px;
+}
+
+/* ── Boot ─────────────────────────────────────────────────────── */
+/* Positions mirror the 240 x 320 display in utils.cpp. */
+.boot-layer { position: absolute; inset: 0; background: #000; color: #fff; }
+.boot-skull { position: absolute; left: 29.167%; top: 31.25%; width: 41.667%; height: 37.5%; image-rendering: pixelated; }
+.boot-logo { position: absolute; left: 18.75%; top: 20.3125%; width: 62.5%; height: 46.875%; image-rendering: pixelated; }
+.boot-title, .boot-sub, .boot-ver { position: absolute; white-space: nowrap; line-height: 1; }
+.boot-title { top: 70.3125%; left: 28.57%; font-size: 14px; }
+.boot-sub { top: 76.5625%; left: 28.57%; font-size: 8px; }
+.boot-ver { top: 92.1875%; left: 40%; font-size: 8px; }
+.boot-update { display: grid; place-items: center; padding: 12px; box-sizing: border-box; }
+.boot-update-card { width: 100%; box-sizing: border-box; border: 1px solid #3975ee; border-left-width: 3px; padding: 14px 12px 12px; background: #080d18; color: #dce6ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.boot-update-kicker { color: #7eabff; font-size: 8px; letter-spacing: .08em; margin-bottom: 10px; }
+.boot-update-title { color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .06em; margin-bottom: 12px; }
+.boot-update-line { border-top: 1px solid #182746; padding: 8px 0 0; margin-top: 7px; font-size: 8px; line-height: 1.35; }
+.boot-update-foot { color: #8290a8; font-size: 7px; line-height: 1.4; margin-top: 12px; }
+
+/* ── Menu grid ────────────────────────────────────────────────── */
+.menu-grid {
+  position: absolute;
+  top: 30px; left: 8px; right: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px 4px;
+}
+
+.menu-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 5px 2px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--screen-fg);
+  font-size: 8px;
+  line-height: 1.1;
+  text-align: center;
+  transition: background 0.12s ease;
+}
+
+.menu-cell .glyph {
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  color: var(--accent);
+  font-size: 17px;
+  border: 1px solid #2c333f;
+  border-radius: 5px;
+  background: #12161d;
+}
+
+.menu-cell.selected { background: #1d232d; }
+.menu-cell.selected .glyph { border-color: var(--accent); box-shadow: 0 0 10px rgba(57,117,238,0.45); }
+
+/* ── List menus ───────────────────────────────────────────────── */
+.list-header {
+  position: absolute; top: 28px; left: 8px; right: 8px;
+  font-size: 9px; color: var(--screen-ui);
+  border-bottom: 1px solid #2c333f;
+  padding-bottom: 4px;
+}
+
+.list-rows { position: absolute; top: 46px; left: 6px; right: 6px; }
+
+.list-row {
+  display: flex; align-items: center; gap: 6px;
+  height: 20px; padding: 0 5px;
+  font-size: 9px; color: var(--screen-fg);
+  border-radius: 3px; cursor: pointer;
+}
+
+.list-row .idx { color: var(--screen-ui); width: 14px; font-size: 8px; }
+.list-row.selected { background: var(--accent); color: #ffffff; }
+.list-row.selected .idx { color: #4a3a1d; }
+
+.list-footer {
+  position: absolute; bottom: 6px; left: 0; right: 0;
+  display: flex; justify-content: space-between;
+  padding: 0 10px;
+  font-size: 8px; color: var(--screen-ui);
+}
+
+.page-dots { display: flex; gap: 4px; justify-content: center; position: absolute; bottom: 22px; left: 0; right: 0; }
+.page-dots span { width: 4px; height: 4px; border-radius: 50%; background: #39404d; }
+.page-dots span.on { background: var(--accent); }
+
+.feature-panels { position: absolute; top: 30px; left: 8px; right: 8px; bottom: 26px; overflow: hidden; }
+
+.feature-title { font-size: 10px; color: var(--accent); margin-bottom: 6px; }
+.feature-line { font-size: 8.5px; color: var(--screen-fg); line-height: 1.6; }
+.feature-line.dim { color: var(--screen-ui); }
+.feature-line.warn { color: #9db8ff; }
+.feature-back {
+  position: absolute; bottom: 2px; left: 8px;
+  font-size: 8px; color: var(--screen-ui); cursor: pointer;
+  border: 1px solid #2c333f; border-radius: 3px; padding: 2px 6px;
+}
+.tool-category { color: #88aaff; font: 700 6.5px ui-monospace, monospace; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0 4px; }
+.tool-status { color: #e7edfa; background: #101b32; border-left: 2px solid #3975ee; padding: 3px 5px; font: 700 7px ui-monospace, monospace; margin-bottom: 5px; }
+.tool-section-title { color: #7184a7; font: 700 6px ui-monospace, monospace; letter-spacing: .08em; margin: 5px 0 2px; }
+.tool-row { display: flex; justify-content: space-between; gap: 4px; border-bottom: 1px solid #1a2438; padding: 2px 1px; font: 6.5px ui-monospace, monospace; line-height: 1.25; }
+.tool-row-label { color: #b5bfd2; overflow: hidden; text-overflow: ellipsis; }
+.tool-row-value { color: #edf2fc; text-align: right; white-space: nowrap; }
+.tool-row.is-sample .tool-row-value { color: #89adff; }
+.tool-action { margin-top: 5px; padding: 4px 6px; border: 1px solid #3975ee; border-radius: 4px; background: #0b1428; color: #dce6ff; font: 700 6.5px ui-monospace, monospace; cursor: pointer; }
+.tool-action:hover, .tool-action:focus-visible { background: #142955; outline: 1px solid #80aaff; }
+.tool-action.is-disabled, .tool-ir-key:disabled { opacity: .48; cursor: not-allowed; }
+.tool-safety { color: #8190aa; font: 5.5px/1.35 ui-monospace, monospace; margin-top: 5px; }
+.tool-console { color: #9bb5e9; background: #060a12; border: 1px solid #1c2a44; padding: 4px; font: 6px/1.5 ui-monospace, monospace; white-space: pre-wrap; margin: 2px 0; }
+.tool-ir-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 4px 8px; }
+.tool-ir-key { min-height: 14px; border: 1px solid #263958; border-radius: 3px; background: #101b32; color: #bdccec; font: 6px ui-monospace, monospace; cursor: pointer; }
+.tool-ir-key.selected { border-color: #80aaff; background: #203b6e; color: #fff; }
+.tool-spectrum-row { display: flex; align-items: center; gap: 5px; margin: 5px 0; font: 6px ui-monospace, monospace; }
+.tool-spectrum-label { width: 25px; color: #b5bfd2; }
+.tool-spectrum-track { flex: 1; height: 7px; background: #101b32; border: 1px solid #263958; }
+.tool-spectrum-fill { display: block; height: 100%; background: #3975ee; }
+
+/* ── Controls ─────────────────────────────────────────────────── */
+.controls { width: 300px; }
+
+.controls h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); margin: 0 0 10px; }
+
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+
+button {
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+button:hover { border-color: #3a4557; background: #151b24; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-width: 210px;
+  margin-bottom: 18px;
+}
+
+.keypad button { aspect-ratio: 1.6; font-size: 14px; display: grid; place-items: center; }
+.keypad .blank { visibility: hidden; }
+
+.hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.hint kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: #12161d;
+}
+
+.toggle-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 18px; }
+.toggle-row input { accent-color: var(--accent); }
+
+@media (max-width: 720px) {
+  .stage { gap: 28px; }
+  .controls { width: 320px; }
+}
+
+/* ── live Karma dashboard ────────────────────────────────────────────
+ * Matches wifi.cpp:updateHeader(): three stat cards side by side, a status
+ * line, the "Top:" line with signal bars, and a scrolling activity log.
+ * Kept inside the 240x320 screen, so sizes are the panel's, not the page's. */
+.feature-panels.karma { display: flex; flex-direction: column; gap: 3px; }
+
+.karma-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: var(--muted);
+}
+.karma-live:not(:empty) { font-weight: 700; }
+.feature-panels.karma .karma-live { color: #7f8ea8; }
+.feature-panels.karma .karma-live::after { content: ''; }
+
+.karma-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.karma-card {
+  border: 1px solid var(--line); border-radius: 3px;
+  background: rgba(57, 117, 238, 0.06);
+  padding: 2px 0 1px; text-align: center;
+}
+.karma-value { font-size: 13px; font-weight: 700; color: #5a6478; line-height: 1.05; }
+.karma-value.on { color: #ffffff; }
+.karma-value.accent { color: var(--accent); }
+.karma-value.ok { color: var(--green); }
+.karma-label { font-size: 6px; letter-spacing: 0.08em; color: var(--muted); }
+
+.karma-line { font-size: 8px; line-height: 1.35; }
+.tone-dim { color: #6b7688; }
+.tone-text { color: var(--screen-fg); }
+.tone-ok { color: var(--green); }
+.tone-warn { color: #ffb020; }
+.tone-accent { color: var(--accent); }
+
+.karma-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
+.karma-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.karma-bars i { display: block; width: 3px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.karma-bars i.lit { background: var(--accent); opacity: 1; }
+
+.karma-log-title { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); margin-top: 2px; }
+.karma-log {
+  flex: 1; min-height: 0; overflow: hidden;
+  border-top: 1px solid var(--line); padding-top: 2px;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.karma-log-line { font-size: 7px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.karma-controls { display: flex; gap: 4px; margin-top: 2px; }
+.karma-btn {
+  flex: 1; font: inherit; font-size: 8px; padding: 3px 0; cursor: pointer;
+  background: var(--accent); color: #fff; border: 1px solid var(--accent);
+  border-radius: 3px;
+}
+.karma-btn.stop { background: #8a2330; border-color: #b23040; }
+.karma-btn.ghost { background: transparent; color: var(--screen-fg); border-color: var(--line); }
+.karma-btn:hover { filter: brightness(1.15); }
+.karma-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+/* ── Fox Hunt ───────────────────────────────────────────────────────
+ * Matches FoxHuntScreen.cpp: target, a large signal readout with bars, the
+ * trend arrow, and a channel/hits/best footer. The trend is the only
+ * directional information the device can offer (one antenna, no bearing),
+ * so it is the largest element after the number itself. */
+.feature-panels.foxhunt { display: flex; flex-direction: column; gap: 4px; }
+
+.fox-live {
+  align-self: flex-start; font-size: 7px; letter-spacing: 0.12em;
+  padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line);
+  color: #7f8ea8;
+}
+.feature-panels.foxhunt .fox-live { color: #7f8ea8; }
+
+.fox-block { display: flex; flex-direction: column; gap: 1px; }
+.fox-label { font-size: 6px; letter-spacing: 0.12em; color: var(--muted); }
+.fox-mac { font-size: 9px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
+
+.fox-readout { display: flex; align-items: flex-end; gap: 4px; margin-top: 1px; }
+.fox-dbm { font-size: 26px; font-weight: 700; line-height: 1; color: var(--screen-fg); }
+.fox-dbm.close { color: var(--accent); }
+.fox-unit { font-size: 7px; color: var(--muted); padding-bottom: 3px; }
+
+.fox-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; margin-left: auto; padding-bottom: 2px; }
+.fox-bars i { display: block; width: 4px; background: #ffffff; opacity: 0.22; border-radius: 1px 1px 0 0; }
+.fox-bars i.lit { background: var(--accent); opacity: 1; }
+
+.fox-trend {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.fox-trend.trend-warmer { color: var(--accent); }
+.fox-trend.trend-colder { color: #ffb020; }
+.fox-trend.trend-same { color: var(--screen-fg); }
+
+.fox-footer { display: flex; gap: 6px; font-size: 7px; color: var(--muted); }
+.fox-stat { white-space: nowrap; }
+
+.fox-close-note {
+  align-self: flex-start; font-size: 8px; font-weight: 700; letter-spacing: 0.1em;
+  color: var(--accent); border: 1px solid var(--accent); border-radius: 2px;
+  padding: 1px 5px;
+}
+
+.fox-note { margin-top: auto; padding-top: 3px; border-top: 1px solid var(--line); }
+.fox-note-line { font-size: 6px; line-height: 1.4; color: var(--muted); }
+.fox-note-line.dim { color: #5a6478; }
+
+/* Optional DedSec-inspired mock skin. It changes only browser presentation;
+ * it does not alter firmware code or radio behavior. */
+body.dedsec-theme {
+  --bg: #080809;
+  --panel: #111113;
+  --line: #6d2228;
+  --text: #f1efed;
+  --muted: #a9a1a0;
+  --accent: #ef303b;
+  --screen-bg: #050506;
+  --screen-fg: #f1efed;
+  --screen-ui: #74232a;
+  --green: #ff3944;
+  --red: #ff3944;
+  --cyan: #eee9e4;
+  background:
+    radial-gradient(ellipse at 50% 12%, rgba(212, 29, 42, .15), transparent 48%),
+    linear-gradient(145deg, #0b0a0b, #050506 70%);
+}
+body.dedsec-theme header h1 {
+  letter-spacing: .16em;
+  font-size: clamp(18px, 3vw, 24px);
+  text-transform: uppercase;
+  text-shadow: 2px 0 rgba(239,48,59,.35), -2px 0 rgba(255,255,255,.12);
+}
+body.dedsec-theme .warn {
+  color: #f0dadd;
+  background: #160d0f;
+  border-color: #6d2228;
+}
+body.dedsec-theme .device {
+  background: linear-gradient(155deg, #292326 0%, #121012 46%, #080809 100%);
+  box-shadow: 0 0 0 1px #554044, 0 26px 60px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.06);
+}
+body.dedsec-theme .brand {
+  color: #f0444d;
+  letter-spacing: .4em;
+}
+body.dedsec-theme .screen-frame {
+  box-shadow: inset 0 0 0 1px #57262a, inset 0 0 22px rgba(0,0,0,.95), 0 0 22px rgba(212,29,42,.12);
+}
+body.dedsec-theme .screen::after {
+  content: '';
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+  pointer-events: none;
+  opacity: .12;
+  background: repeating-linear-gradient(to bottom, transparent 0 3px, rgba(255,255,255,.22) 4px, transparent 5px);
+}
+body.dedsec-theme .statusbar { background: #211416; border-bottom-color: #61272c; }
+body.dedsec-theme .menu-cell.selected { background: #311317; }
+body.dedsec-theme .menu-cell.selected .glyph {
+  border-color: var(--accent);
+  box-shadow: 0 0 12px rgba(239,48,59,.42);
+}
+body.dedsec-theme .menu-cell .glyph { background: #171113; border-color: #492328; }
+body.dedsec-theme .reboot-button,
+.theme-button {
+  border: 1px solid #a72e38;
+  border-radius: 3px;
+  background: #241114;
+  color: #fff;
+  padding: 10px 16px;
+  font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .04em;
+  cursor: pointer;
+  margin: 6px;
+}
+body.dedsec-theme .reboot-button:hover,
+.theme-button:hover { background: #45161d; outline: 1px solid #ef303b; }
+body.dedsec-theme .controls button:not(.reboot-button):not(.theme-button) {
+  border-color: #512329;
+  background: #171113;
+  color: #f1efed;
+}
+body.dedsec-theme .controls button:hover { border-color: #ef303b; }
+
+/* Extra HUD finish for the optional mock-only theme. */
+body.dedsec-theme .device::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 30px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0444d;
+  box-shadow: 0 0 7px #ef303b, 0 0 16px rgba(239,48,59,.55);
+}
+body.dedsec-theme .sim-badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 2px 4px;
+  color: #ffd9dc;
+  background: #351218;
+  border: 1px solid #87313b;
+  border-radius: 2px;
+  font-size: 7px;
+  letter-spacing: .16em;
+  vertical-align: 1px;
+}
+body.dedsec-theme .screen {
+  background-image: radial-gradient(ellipse at center, rgba(114,20,28,.10), transparent 72%);
+  box-shadow: inset 0 0 24px rgba(239,48,59,.045);
+}
+body.dedsec-theme .screen::before {
+  content: '';
+  position: absolute;
+  z-index: 19;
+  inset: 5px;
+  pointer-events: none;
+  opacity: .54;
+  background:
+    linear-gradient(var(--accent),var(--accent)) left top / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left top / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right top / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right top / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left bottom / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) left bottom / 1px 12px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right bottom / 12px 1px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) right bottom / 1px 12px no-repeat;
+}
+body.dedsec-theme .menu-cell.selected .glyph {
+  animation: dedsec-lock 1.7s ease-in-out infinite;
+}
+body.dedsec-theme .feature-title {
+  text-shadow: 1px 0 rgba(239,48,59,.6), -1px 0 rgba(255,255,255,.2);
+}
+body.dedsec-theme .karma-live:not(:empty),
+body.dedsec-theme .fox-live:not(:empty) {
+  color: #ffd9dc;
+  border-color: #a72e38;
+  background: rgba(116,35,42,.18);
+}
+body.dedsec-theme .controls h2 {
+  color: #f0444d;
+  text-transform: uppercase;
+  letter-spacing: .18em;
+}
+body.dedsec-theme .hint { border-left-color: #a72e38; }
+@keyframes dedsec-lock {
+  0%, 100% { box-shadow: 0 0 5px rgba(239,48,59,.24); }
+  50% { box-shadow: 0 0 13px rgba(239,48,59,.58); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.dedsec-theme .menu-cell.selected .glyph { animation: none; }
+}

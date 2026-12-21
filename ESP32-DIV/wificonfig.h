@@ -19,7 +19,9 @@
 #include <stdio.h>
 #include <string>
 #include "WiFi.h"
-#include "arduinoFFT.h"
+#include "FftCompat.h"
+#include "Eapol.h"
+#include "StationTracker.h"
 #include "esp_event.h"
 #include "esp_event_loop.h"
 #include "esp_system.h"
@@ -37,6 +39,11 @@ using namespace std;
 namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
+  void ptmTeardown();
+  size_t getPmkidCount();
+  const eapol::Pmkid* getPmkidAt(size_t index);
+  size_t getStationCount();
+  const station_tracker::Table::Entry* getStationAt(size_t index);
 }
 
 namespace BeaconSpammer {
@@ -52,6 +59,7 @@ namespace DeauthDetect {
 namespace WifiScan {
   void wifiscanSetup();
   void wifiscanLoop();
+  void wifiscanTeardown();
   int  getLastCount();
 }
 
@@ -63,6 +71,7 @@ namespace CaptivePortal {
 namespace Deauther {
   void deautherSetup();
   void deautherLoop();
+  void deautherTeardown();
 }
 namespace ProbeRequestFlood {
   void probeRequestFloodSetup();

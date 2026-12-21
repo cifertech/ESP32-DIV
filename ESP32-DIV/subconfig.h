@@ -11,7 +11,7 @@
 #include <cstddef>
 #include <stdio.h>
 #include <string>
-#include "arduinoFFT.h"
+#include "FftCompat.h"
 #include "shared.h"
 #include "utils.h"
 

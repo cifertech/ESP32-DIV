@@ -2,10 +2,15 @@
 
 // Select the hardware target.
 // Leave all lines commented to use the ESP32-DIV V2 wiring.
+//
+// Each define is guarded so the board can also be chosen from the build
+// command (-DBOARD_CYD, -DBOARD_ESP32_DIV_V1) without editing this file. An
+// unguarded default silently overrode the flag and made every non-V2 build
+// fail the "select only one board" check in shared.h.
 
-// #define BOARD_CYD
-// #define BOARD_ESP32_DIV_V1
+#if !defined(BOARD_CYD) && !defined(BOARD_ESP32_DIV_V1)
 #define BOARD_ESP32_DIV_V2
+#endif
 
 // Set to 0 to hide the on-screen touch nav bar (5 footer buttons).
 // Touch button input will still work when this is disabled.

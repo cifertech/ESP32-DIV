@@ -142,7 +142,7 @@ static String kbInputVisibleText(const String& value, bool cursorOn, int maxPixe
   return tail;
 }
 
-void drawInputField(const String& value, bool cursorOn) {
+void drawInputField(const String& value, bool cursorOn, bool maskInput) {
   constexpr int padX = 5;
   constexpr int padY = 5;
   const int innerW = INPUT_W - padX * 2;
@@ -154,7 +154,12 @@ void drawInputField(const String& value, bool cursorOn) {
   tft.setTextSize(2);
   tft.setTextWrap(false);
   tft.setCursor(INPUT_X + padX, INPUT_Y + padY);
-  tft.print(kbInputVisibleText(value, cursorOn, innerW));
+  String displayed = value;
+  if (maskInput) {
+    displayed = "";
+    for (size_t i = 0; i < value.length(); ++i) displayed += '*';
+  }
+  tft.print(kbInputVisibleText(displayed, cursorOn, innerW));
 }
 
 void drawTitles(const OnScreenKeyboardConfig& cfg) {
@@ -284,7 +289,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
   unsigned long lastBlink = millis();
 
   drawTitles(cfg);
-  drawInputField(res.text, cursorOn);
+  drawInputField(res.text, cursorOn, cfg.maskInput);
   drawKeyboardKeys(activeRows, activeRowCount, upperCase, symbolMode);
   drawButtons(cfg);
 
@@ -295,7 +300,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
     unsigned long now = millis();
     if (now - lastBlink >= CURSOR_BLINK_MS) {
       cursorOn = !cursorOn;
-      drawInputField(res.text, cursorOn);
+      drawInputField(res.text, cursorOn, cfg.maskInput);
       lastBlink = now;
     }
 
@@ -346,7 +351,7 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
           }
 
           drawKeyboardKeys(activeRows, activeRowCount, upperCase, symbolMode);
-          drawInputField(res.text, cursorOn);
+          drawInputField(res.text, cursorOn, cfg.maskInput);
           hitSomething = true;
           break;
         }
@@ -372,11 +377,11 @@ OnScreenKeyboardResult showOnScreenKeyboard(const OnScreenKeyboardConfig& cfg,
       if (cfg.enableShuffle && cfg.shuffleNames && cfg.shuffleCount > 0) {
         res.text = cfg.shuffleNames[shuffleIndex];
         shuffleIndex = (shuffleIndex + 1) % cfg.shuffleCount;
-        drawInputField(res.text, cursorOn);
+        drawInputField(res.text, cursorOn, cfg.maskInput);
       } else {
         if (res.text.length() > 0) {
           res.text.remove(res.text.length() - 1);
-          drawInputField(res.text, cursorOn);
+          drawInputField(res.text, cursorOn, cfg.maskInput);
         }
       }
       continue;

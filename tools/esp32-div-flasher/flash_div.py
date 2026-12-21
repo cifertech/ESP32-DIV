@@ -30,11 +30,34 @@ from typing import Any, Callable, Optional
 APP_NAME = "ESP32-DIV"
 APP_TAGLINE = "Firmware installer"
 __version__ = "1.2.0"
-GITHUB_REPO_URL = "https://github.com/cifertech/ESP32-DIV"
-GITHUB_API_LATEST_RELEASE = "https://api.github.com/repos/cifertech/ESP32-DIV/releases/latest"
-GITHUB_API_RELEASES = "https://api.github.com/repos/cifertech/ESP32-DIV/releases"
-# Browser flasher UI reference: https://github.com/cifertech/FirmwareHub
-FH_BROWSER_APP_URL = "https://cifertech.github.io/FirmwareHub/"
+def _fork_identity() -> tuple[str, str]:
+    """The repository this flasher downloads from.
+
+    Read from fork.json at the repository root, so a fork repoints the desktop
+    flasher by editing one file rather than by patching constants. Falls back
+    to the sibling file when the script is run from a copy that lacks it.
+    """
+    candidates = [
+        Path(__file__).resolve().parent.parent.parent / "fork.json",
+        Path(__file__).resolve().parent / "fork.json",
+    ]
+    for path in candidates:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        owner, repo = data.get("owner"), data.get("repo")
+        if isinstance(owner, str) and isinstance(repo, str) and owner and repo:
+            return owner, repo
+    return "deoviron3d", "ESP32-DIV"
+
+
+GITHUB_OWNER, GITHUB_REPO = _fork_identity()
+GITHUB_REPO_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}"
+GITHUB_API_LATEST_RELEASE = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
+GITHUB_API_RELEASES = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases"
+# The browser flasher for the same repository; kept for the link button only.
+FH_BROWSER_APP_URL = f"https://{GITHUB_OWNER}.github.io/{GITHUB_REPO}/"
 
 _FH_PALETTE: dict[str, dict[str, str]] = {
     "dark": {

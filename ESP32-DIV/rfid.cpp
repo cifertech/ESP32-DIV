@@ -41,19 +41,25 @@ enum CardType { UNKNOWN, MIFARE_CLASSIC, MIFARE_ULTRALIGHT, NTAG, MIFARE_DESFIRE
 enum class RfidUiEvt { None, Back, Primary };
 
 static void rfidAttachBus() {
-  // Adafruit_PN532 is constructed for software SPI (bitbang). Do NOT call
-  // SPI.begin(PN532_*) here: on DIV V2 the PN532 MOSI/MISO pins are swapped
-  // vs the SD/CC1101 bus, and remapping hardware SPI that way leaves the SD
-  // card dead until something else (e.g. SubGHz) re-inits the bus correctly.
+  // Adapted for the MK Signal / DIV V2.1 shared-pin handoff from
+  // K-Spade/ESP32-DIV (MIT; 725701c916555f63a41e838736cb9d62d7e6f420).
+  // PN532 uses software SPI; don't remap hardware SPI to its pin order.
+  pauseBackgroundRadioTasks();
+  reclaimSharedSpiBus();
+  pinMode(PN532_SS, OUTPUT);
+  digitalWrite(PN532_SS, HIGH);
   if (s_hwOk) {
     s_nfc.begin();
     s_nfc.SAMConfig();
-    s_nfc.setPassiveActivationRetries(0xFF);
+    // One short poll per command avoids leaving the PN532 busy at bus handoff.
+    s_nfc.setPassiveActivationRetries(0x00);
   }
 }
 
-/** Release PN532 bitbang pins and remount SD on the shared SPI bus. */
+/** Release PN532 chip-select before remounting the SD/shared SPI bus. */
 static void rfidRestoreBus() {
+  pinMode(PN532_SS, OUTPUT);
+  digitalWrite(PN532_SS, HIGH);
   restoreSdAfterSharedSpi();
 }
 
@@ -1575,7 +1581,7 @@ bool begin() {
   }
   rfidPn532VerStr(ver);
   s_nfc.SAMConfig();
-  s_nfc.setPassiveActivationRetries(0xFF);
+  s_nfc.setPassiveActivationRetries(0x00);
   s_hwOk = true;
   restoreSdAfterSharedSpi();
   return true;
@@ -2023,7 +2029,7 @@ void sessionJamReader() {
   }
 
   s_nfc.SAMConfig();
-  s_nfc.setPassiveActivationRetries(0xFF);
+  s_nfc.setPassiveActivationRetries(0x00);
   rfidRestoreBus();
   if (rfidSessionExitRequested()) {
     return;
@@ -2113,7 +2119,7 @@ void sessionDisruptEmulate() {
   }
 
   s_nfc.SAMConfig();
-  s_nfc.setPassiveActivationRetries(0xFF);
+  s_nfc.setPassiveActivationRetries(0x00);
   rfidRestoreBus();
   if (rfidSessionExitRequested()) {
     return;

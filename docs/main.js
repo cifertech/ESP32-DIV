@@ -1,16 +1,97 @@
 (function () {
-  const REPO_API = "https://api.github.com/repos/cifertech/ESP32-DIV";
+  /* Which repository this page describes comes from docs/fork-config.js, so
+   * a fork repoints itself in one place. The firmware itself is resolved by
+   * firmware-source.js, which prefers the images this repository built
+   * (declared by firmware/build.json).
+   *
+   * The hostname is still consulted, but only to refuse a claim the page
+   * cannot back: if the site is served from a *different* clone's Pages host
+   * than the configured one, the page must not present itself as that clone.
+   */
+  const CONFIG = window.ForkConfig;
+  if (!CONFIG) throw new Error("docs/fork-config.js must load before main.js");
 
-  const BOARD_CONFIG = {
-    v2: { prefix: "ESP32-DIV-v2", manifestName: "ESP32-DIV v2", chipFamily: "ESP32-S3" },
-    v1: { prefix: "ESP32-DIV-v1", manifestName: "ESP32-DIV v1", chipFamily: "ESP32" },
-    cyd: { prefix: "ESP32-DIV-cyd", manifestName: "ESP32-DIV CYD", chipFamily: "ESP32" },
+  const RESERVED_HOSTS = ["localhost", "127.0.0.1", "[::1]", ""];
+  const host = window.location.hostname.toLowerCase();
+  const isServedSite = window.location.protocol === "https:" || window.location.protocol === "http:";
+  const isGithubPages = /\.github\.io$/i.test(host);
+  const SELF_SLUG = isGithubPages
+    ? `${host.replace(/\.github\.io$/i, "")}/${window.location.pathname.split("/")[1] || ""}`
+    : null;
+
+  /* The owner/repo this copy of the site belongs to. Serving from disk, or
+   * from a host without a repository in it, keeps the configured one. */
+  function detectRepoSlug() {
+    if (!isServedSite || RESERVED_HOSTS.includes(host) || !SELF_SLUG) return CONFIG.slug;
+    return SELF_SLUG;
+  }
+
+  /* A clone's page must say so, or its flashing page reads as the official
+   * one while serving unreviewed firmware. */
+  function isForkPage(slug) {
+    return slug.toLowerCase() !== CONFIG.upstreamSlug.toLowerCase();
+  }
+
+  /* Every href the page points at its own repository goes through here. A
+   * literal URL would survive a fork's rename and quietly send readers to the
+   * old repository, which is exactly the bug this replaces. */
+  const REPO_LINK_PATHS = {
+    repo: "",
+    releases: "/releases",
+    wiki: "/wiki",
+    discussions: "/discussions",
+    upstream: "",
+    issues: "/issues",
+    flasher: "/tree/" + CONFIG.branch + "/tools/esp32-div-flasher",
+    flashfile: "/tree/" + CONFIG.branch + "/Flash%20File",
+    libraries: "/tree/" + CONFIG.branch + "/Libraries",
+    precompiled: "/tree/" + CONFIG.branch + "/Pre-compiled%20Bin",
   };
 
+  function applyRepoLinks() {
+    document.querySelectorAll("[data-repo-link]").forEach((a) => {
+      /* #dl-btn is owned by selectBoard, which points it at the actual image
+       * (or at releases when there is none). Rewriting it here would send a
+       * reader to the releases page even when the image is present. */
+      if (a.id === "dl-btn") return;
+      const kind = a.getAttribute("data-repo-link") || "repo";
+      const path = REPO_LINK_PATHS[kind];
+      if (path === undefined) return;
+      const base = kind === "upstream" ? CONFIG.upstreamUrl : CONFIG.repoUrl;
+      a.href = base + path;
+    });
+    document.querySelectorAll("[data-wiki-page]").forEach((a) => {
+      const page = a.getAttribute("data-wiki-page");
+      a.href = CONFIG.wikiUrl + (page ? "/" + page : "");
+    });
+    /* Site-absolute links in the copy (e.g. "open the web flasher") must point
+     * at wherever this page is actually served from, not at a baked-in host. */
+    document.querySelectorAll("[data-site-link]").forEach((a) => {
+      const frag = a.getAttribute("data-site-link") || "";
+      a.href = window.location.pathname + (frag ? "#" + frag : "");
+    });
+  }
+
+  /* Images built by .github/workflows/pages-deploy.yml carry the commit they
+   * came from. Anything else (upstream, or a stale copy of docs/) falls back
+   * to the release-tag scheme the bundled files are named with. */
+  const BUILD_URL = "firmware/build.json";
+  const BUILD_TIMEOUT_MS = 2500;
+
+  let repoSlug = detectRepoSlug();
+  let REPO_API = CONFIG.apiUrl;
+  let localBuild = null;
   let repoVersion = "1.7.2";
   let releaseAssets = {};
   let manifestBlobUrl = null;
   let firmwareReady = true;
+
+  function sourceFor(board) {
+    return FirmwareSource.resolveBoard(board, {
+      localBuild,
+      upstreamVersion: repoVersion,
+    });
+  }
 
   function formatCount(n) {
     if (n >= 10000) return `${Math.round(n / 1000)}k`;
@@ -18,18 +99,56 @@
     return String(n);
   }
 
-  function mergedFileName(prefix, version) {
-    return `${prefix}-v${version}-merged.bin`;
+  /* Which repository this page belongs to, said plainly, plus the commit the
+   * firmware was built from when that is known. A page that cannot say where
+   * its .bin came from is asking to be flashed blind. */
+  function applyOrigin() {
+    const badge = document.getElementById("page-origin");
+    if (badge) {
+      if (!isForkPage(repoSlug)) {
+        badge.hidden = true;
+      } else {
+        badge.hidden = false;
+        badge.textContent =
+          localBuild && localBuild.commit
+            ? `this clone · ${localBuild.version} · ${localBuild.short}`
+            : `this clone · ${repoSlug}`;
+      }
+    }
+
+    /* The release-derived version must not overwrite a build label: a build
+     * that is not tagged has no release, and "v1.7.2" would then name
+     * firmware that is not the one being served. */
+    if (localBuild) {
+      applyVersionLabel(localBuild.version);
+    } else {
+      applyVersionLabels();
+    }
   }
 
-  function releaseFileName(prefix, version) {
-    return `${prefix}-v${version}.bin`;
+  /* build.json is the only signal that these images were built here. Its
+   * absence is normal on upstream, so a failure is silent, not an error. */
+  async function detectLocalBuild() {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), BUILD_TIMEOUT_MS);
+      const res = await fetch(BUILD_URL, { signal: controller.signal, cache: "no-cache" });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      return FirmwareSource.parseBuild(await res.json(), repoVersion);
+    } catch {
+      return null;
+    }
+  }
+
+  function applyVersionLabel(label) {
+    document.querySelectorAll("[data-repo-version]").forEach((el) => {
+      el.textContent = label;
+    });
   }
 
   function applyVersionLabels() {
-    document.querySelectorAll("[data-repo-version]").forEach((el) => {
-      el.textContent = `v${repoVersion}`;
-    });
+    applyVersionLabel(`v${repoVersion}`);
   }
 
   function applyRepoStats(stars, forks) {
@@ -39,23 +158,15 @@
     if (forksEl) forksEl.textContent = formatCount(forks);
   }
 
-  function setInstallManifest(boardKey, binPath) {
-    const cfg = BOARD_CONFIG[boardKey];
-    if (!cfg || !installBtn) return;
+  function setInstallManifest(boardKey, source) {
+    if (!installBtn) return;
     if (manifestBlobUrl) URL.revokeObjectURL(manifestBlobUrl);
-    const firmwareUrl = new URL(binPath, window.location.href);
-    firmwareUrl.searchParams.set("cb", repoVersion);
-    const manifest = {
-      name: cfg.manifestName,
-      version: repoVersion,
-      new_install_prompt_erase: true,
-      builds: [
-        {
-          chipFamily: cfg.chipFamily,
-          parts: [{ path: firmwareUrl.href, offset: 0 }],
-        },
-      ],
-    };
+    const manifest = FirmwareSource.manifestFor(
+      boardKey,
+      source,
+      FirmwareSource.prefixName(boardKey),
+      window.location.href
+    );
     manifestBlobUrl = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: "application/json" }));
     installBtn.setAttribute("manifest", manifestBlobUrl);
   }
@@ -66,21 +177,42 @@
     installBtn.style.display = serialOk && firmwareReady ? "" : "none";
   }
 
-  async function checkFirmware(binPath, boardKey) {
+  /* Incremented on every firmware check. A result that arrives after a newer
+   * selection has started is stale and must be discarded, not written: two
+   * checks run concurrently at load (initial selection, then the one after
+   * the repository sync), and whichever resolves last used to win. */
+  let firmwareCheckSeq = 0;
+
+  async function checkFirmware(source) {
     const warn = document.getElementById("fw-stale-warn");
     const releaseLink = document.getElementById("release-dl-link");
-    const prefix = BOARD_CONFIG[boardKey]?.prefix;
-    const releaseName = prefix ? releaseFileName(prefix, repoVersion) : "";
-    const releaseUrl = releaseAssets[releaseName];
 
+    /* A locally built image is served from this site only; there is no
+     * release to fall back to, and the link must not point at upstream's. */
+    const releaseUrl = source.releaseName ? releaseAssets[source.releaseName] : null;
+
+    const seq = ++firmwareCheckSeq;
+    let ready;
     try {
-      firmwareReady = (await fetch(binPath, { method: "HEAD" })).ok;
+      ready = (await fetch(source.binPath, { method: "HEAD" })).ok;
     } catch {
-      firmwareReady = false;
+      ready = false;
     }
+    if (seq !== firmwareCheckSeq) return ready;   // superseded; do not paint
 
-    if (warn) warn.hidden = firmwareReady;
-    if (releaseLink && releaseUrl) releaseLink.href = releaseUrl;
+    firmwareReady = ready;
+
+    /* The warning says the image is not on this site and offers a release
+     * instead. It must only appear when that is true: a locally built image
+     * IS on this site, and hiding the install button behind a false "isn't
+     * on this site yet" is the worst possible failure for a flasher. */
+    if (warn) warn.hidden = firmwareReady || source.mode === "local";
+    if (releaseUrl) {
+      releaseLink.href = releaseUrl;
+    } else {
+      releaseLink.href = `https://github.com/${repoSlug}`;
+      releaseLink.textContent = `build firmware from ${repoSlug}`;
+    }
     updateInstallVisibility();
     return firmwareReady;
   }
@@ -138,26 +270,21 @@
 
   function selectBoard(board) {
     const boardKey = board.dataset.board;
-    const cfg = BOARD_CONFIG[boardKey];
-    if (!cfg) return;
+    const source = sourceFor(boardKey);
+    const releaseUrl = source.releaseName ? releaseAssets[source.releaseName] : null;
 
     picker.querySelectorAll(".board").forEach((b) => b.classList.remove("is-active"));
     board.classList.add("is-active");
 
-    const fileName = mergedFileName(cfg.prefix, repoVersion);
-    const binPath = `firmware/${fileName}`;
-    const releaseName = releaseFileName(cfg.prefix, repoVersion);
-    const releaseUrl = releaseAssets[releaseName];
-
-    setInstallManifest(boardKey, binPath);
+    setInstallManifest(boardKey, source);
 
     if (dlBtn) {
-      dlBtn.href = binPath;
+      dlBtn.href = source.binPath;
       dlBtn.removeAttribute("target");
       dlBtn.removeAttribute("rel");
     }
 
-    checkFirmware(binPath, boardKey).then((ok) => {
+    checkFirmware(source).then((ok) => {
       if (!ok && releaseUrl && dlBtn) {
         dlBtn.href = releaseUrl;
         dlBtn.target = "_blank";
@@ -165,12 +292,13 @@
       }
     });
 
-    if (fwName) fwName.textContent = fileName;
+    if (fwName) fwName.textContent = source.fileName;
     if (fwMeta) {
+      const origin = source.mode === "local" ? ` · built ${source.version}` : "";
       fwMeta.textContent =
-        `${board.dataset.chip} · ${board.dataset.size} · complete image (bootloader + partitions + app)`;
+        `${board.dataset.chip} · ${board.dataset.size} · complete image (bootloader + partitions + app)${origin}`;
     }
-    updateEsptoolCommands(board, fileName);
+    updateEsptoolCommands(board, source.fileName);
   }
 
   picker?.addEventListener("click", (e) => {
@@ -249,18 +377,24 @@
 
   /* —— GitHub repo sync —— */
   async function syncRepo() {
+    localBuild = await detectLocalBuild();
+    applyRepoLinks();
+    applyOrigin();
+
     try {
-      const [repoRes, releaseRes] = await Promise.all([
-        fetch(REPO_API),
-        fetch(`${REPO_API}/releases/latest`),
-      ]);
+      const calls = [fetch(REPO_API)];
+      /* A build of this clone may have no release at all. Asking for the
+       * "latest release" then 404s, which is not an error worth reporting;
+       * skipping the request keeps the console clean and the page fast. */
+      if (!localBuild) calls.push(fetch(`${REPO_API}/releases/latest`));
+      const [repoRes, releaseRes] = await Promise.all(calls);
 
       if (repoRes.ok) {
         const repo = await repoRes.json();
         applyRepoStats(repo.stargazers_count, repo.forks_count);
       }
 
-      if (releaseRes.ok) {
+      if (releaseRes?.ok) {
         const release = await releaseRes.json();
         repoVersion = release.tag_name.replace(/^v/i, "");
         releaseAssets = {};
@@ -270,6 +404,11 @@
         applyVersionLabels();
         const releasesLink = document.getElementById("releases-link");
         if (releasesLink && release.html_url) releasesLink.href = release.html_url;
+      } else if (!releaseRes && localBuild) {
+        document.getElementById("releases-link")?.setAttribute(
+          "href",
+          `https://github.com/${repoSlug}/releases`
+        );
       }
     } catch {
       /* keep static fallbacks */

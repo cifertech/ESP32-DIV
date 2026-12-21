@@ -62,7 +62,7 @@ function createViewer(root, canvas, url) {
   key.position.set(5, 8, 6);
   const fill = new THREE.DirectionalLight(0xaabbff, 0.55);
   fill.position.set(-6, 3, -4);
-  const rim = new THREE.DirectionalLight(0xee3a17, 0.45);
+  const rim = new THREE.DirectionalLight(0x3975ee, 0.45);
   rim.position.set(0, 2, -6);
   scene.add(new THREE.AmbientLight(0xffffff, 0.65), key, fill, rim);
 

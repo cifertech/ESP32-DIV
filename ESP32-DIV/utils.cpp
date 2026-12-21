@@ -5,8 +5,14 @@
 #include <vector>
 #include "driver/gpio.h"
 #include "Touchscreen.h"
+#include "TouchMap.h"
+#include "Battery.h"
+#include "FuelGauge.h"
+#include "I2cBus.h"
+#include "OuiLookup.h"
 #include "config.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "icon.h"
 #include "gps.h"
@@ -465,6 +471,23 @@ bool lastSdCardState = false;
 static TaskHandle_t statusBarTaskHandle = nullptr;
 static volatile bool statusBarDirty = true;
 static constexpr uint32_t kStatusBarWardBlinkHalfMs = 900;
+static SemaphoreHandle_t s_i2cMutex = nullptr;
+
+static void ensureI2cMutex() {
+  if (!s_i2cMutex) {
+    s_i2cMutex = xSemaphoreCreateMutex();
+  }
+}
+
+bool i2cBusLock(uint32_t timeoutMs) {
+  ensureI2cMutex();
+  if (!s_i2cMutex) return true;
+  return xSemaphoreTake(s_i2cMutex, pdMS_TO_TICKS(timeoutMs)) == pdTRUE;
+}
+
+void i2cBusUnlock() {
+  if (s_i2cMutex) xSemaphoreGive(s_i2cMutex);
+}
 
 void requestStatusBarRedraw() {
   statusBarDirty = true;
@@ -473,8 +496,97 @@ void requestStatusBarRedraw() {
 const float R1 = 100000.0;
 const float R2 = 100000.0;
 
+#if ESP32DIV_HAS_FUEL_GAUGE
+// IP5306-I2C battery level, cached because the status bar polls this function
+// on every refresh and a failed I2C transaction costs ~50 ms of bus timeout.
+// Issues #215/#147/#69/#58/#197/#248: V2 has no battery ADC divider; the
+// gauge is the only source of truth.
+static int  s_ip5306CachedPercent = -1;
+static uint32_t s_ip5306LastPollMs = 0;
+static bool s_ip5306Probed = false;
+static bool s_ip5306Present = false;
+static constexpr uint32_t kIp5306PollIntervalMs = 1500;
+
+static bool ip5306ReadLevelRaw(uint8_t& rawLevel) {
+  if (!s_ip5306Present) return false;
+  if (!i2cBusLock(100)) return false;
+  bool ok = false;
+  Wire.beginTransmission(kIp5306I2cAddr);
+  Wire.write(kIp5306RegBatteryLevel);
+  if (Wire.endTransmission(false) == 0) {
+    // requestFrom() returns uint8_t on core 2.x and size_t on some 3.x builds;
+    // compare as unsigned so neither warns.
+    const auto received = Wire.requestFrom((uint8_t)kIp5306I2cAddr, (uint8_t)1);
+    if ((unsigned)received == 1u && Wire.available() >= 1) {
+      rawLevel = (uint8_t)Wire.read();
+      ok = true;
+    }
+  }
+  i2cBusUnlock();
+  return ok;
+}
+
+static float readFuelGaugeVoltage() {
+  const uint32_t now = millis();
+
+  // Probe once; a missing gauge must not stall every status-bar refresh.
+  if (!s_ip5306Probed) {
+    if (!i2cBusLock(100)) {
+      return kBatteryVoltageUnknown;
+    }
+    s_ip5306Probed = true;
+    // The gauge may be read before initPcf8574Buttons() has started the I2C
+    // bus (and on boards that have no PCF8574 at all). If the expander was
+    // already found, use the bus it answered on: opening the core default
+    // instead would put the gauge on a different pair and silently read
+    // nothing on boards that moved the expander.
+    int8_t sda = 0, scl = 0;
+    if (getPcf8574Pins(sda, scl)) {
+      Wire.begin(sda, scl);
+    } else {
+      Wire.begin();
+    }
+    Wire.setTimeOut(50);
+    Wire.beginTransmission(kIp5306I2cAddr);
+    s_ip5306Present = (Wire.endTransmission() == 0);
+    i2cBusUnlock();
+    if (s_ip5306Present) {
+      Serial.printf("[FUEL] IP5306 found at 0x%02X\n", kIp5306I2cAddr);
+    } else {
+      Serial.println("[FUEL] IP5306 not found; battery state unknown");
+    }
+  }
+  if (!s_ip5306Present) {
+    return kBatteryVoltageUnknown;
+  }
+
+  if (s_ip5306CachedPercent < 0 || (now - s_ip5306LastPollMs) >= kIp5306PollIntervalMs) {
+    s_ip5306LastPollMs = now;
+    uint8_t raw = 0;
+    if (ip5306ReadLevelRaw(raw)) {
+      const int pct = ip5306LevelPercent(raw);
+      if (pct >= 0) {
+        s_ip5306CachedPercent = pct;
+      }
+    }
+  }
+
+  return fuelGaugePercentToVoltage(s_ip5306CachedPercent);
+}
+#endif  // ESP32DIV_HAS_FUEL_GAUGE
+
 float readBatteryVoltage()
 {
+#if ESP32DIV_HAS_FUEL_GAUGE
+  return readFuelGaugeVoltage();
+#else
+  // BATTERY_ADC_PIN is -1 on boards without a battery divider (including
+  // the default V2 profile). Reading an unconfigured pin yields garbage
+  // ADC values, so report "unknown" instead of a fake percentage.
+  if (BATTERY_ADC_PIN < 0) {
+    return kBatteryVoltageUnknown;
+  }
+
   static bool adcInitialized = false;
 
   if (!adcInitialized)
@@ -494,7 +606,12 @@ float readBatteryVoltage()
 
   float avgMv = sum / (float)sampleCount;
 
+  // Matches the original 1:1 divider assumption (R1 == R2 == 100k). The
+  // BATTERY_VDIV_R1/R2 macros in shared.h are NOT used here: their values
+  // (200k/100k) are unvalidated on V2 hardware, so changing the scaling
+  // is deferred until a bench measurement exists (docs/V2-VALIDATION.md).
   return (avgMv / 1000.0f) * 2.0f;
+#endif  // ESP32DIV_HAS_FUEL_GAUGE
 }
 
 float readInternalTemperature() {
@@ -520,8 +637,13 @@ void updateSdCardStatus() {
 }
 
 static bool statusBarBatteryMeaningfulChange(int newPct, int oldPct, bool force) {
-  if (force || oldPct == -1) {
-    return true;
+  if (force || oldPct == -2) {
+    return true;  // first draw
+  }
+  // -1 means "N/A" (no battery ADC pin); any switch involving the sentinel
+  // must repaint, otherwise a stale percentage or "N/A" stays on screen.
+  if (newPct < 0 || oldPct < 0) {
+    return newPct != oldPct;
   }
   if (newPct <= 25 || oldPct <= 25) {
     return newPct != oldPct;
@@ -541,7 +663,9 @@ static int statusBarTempBand(float t) {
 }
 
 void drawStatusBar(float batteryVoltage, bool forceUpdate, bool bottomSeparator) {
-  static int lastBatteryPercentage = -1;
+  // -2 = nothing drawn yet, -1 = "N/A" (no battery ADC pin configured),
+  // 0..100 = a real percentage. -1 is a distinct state, not "first draw".
+  static int lastBatteryPercentage = -2;
   static int lastWifiHalf          = -100000;
   static int lastBleHalf           = -100000;
   static int lastTempBand          = -100;
@@ -549,8 +673,11 @@ void drawStatusBar(float batteryVoltage, bool forceUpdate, bool bottomSeparator)
   static bool lastWardGpsIcon      = false;
   static uint32_t lastWardBlinkPhase = 0;
 
-  int batteryPercentage = ::map(batteryVoltage * 100, 300, 420, 0, 100);
-  batteryPercentage = constrain(batteryPercentage, 0, 100);
+  // batteryPercent() returns -1 when no battery ADC pin is configured
+  // (e.g. the default V2 profile); the status bar then shows "N/A".
+  int batteryPercentage = batteryVoltageValid(batteryVoltage)
+                              ? constrain(::map(batteryVoltage * 100, 300, 420, 0, 100), 0, 100)
+                              : -1;
 
   int wifiDevices = 0;
   int bleDevices  = 0;
@@ -611,15 +738,20 @@ void drawStatusBar(float batteryVoltage, bool forceUpdate, bool bottomSeparator)
     tft.drawRoundRect(x, y, 22, 10, 2, TFT_WHITE);
     tft.fillRect(x + 22, y + 3, 2, 4, TFT_WHITE);
 
-    int batteryLevelWidth = ::map(batteryPercentage, 0, 100, 0, 20);
+    const bool battKnown = batteryPercentage >= 0;
+    int batteryLevelWidth = battKnown ? ::map(batteryPercentage, 0, 100, 0, 20) : 0;
     uint16_t batteryColor = (batteryPercentage > 20) ? GREEN : TFT_RED;
-    tft.fillRoundRect(x + 2, y + 2, batteryLevelWidth, 6, 1, batteryColor);
+    if (battKnown) {
+      tft.fillRoundRect(x + 2, y + 2, batteryLevelWidth, 6, 1, batteryColor);
+    }
 
     tft.setCursor(x + 30, y + 2);
-    tft.setTextColor(GREEN, UI_LABLE);
+    // UI_TEXT is a theme colour defined in shared.h; TFT_LIGHTGREY is not
+    // guaranteed to exist in every bundled TFT_eSPI version.
+    tft.setTextColor(battKnown ? GREEN : UI_TEXT, UI_LABLE);
     tft.setTextFont(1);
     tft.setTextSize(1);
-    tft.print(String(batteryPercentage) + "%");
+    tft.print(battKnown ? String(batteryPercentage) + "%" : "N/A");
 
     const int iconW         = 16;
     const int gap           = 3;
@@ -754,10 +886,11 @@ static void statusBarTask(void* ) {
 
 void startStatusBarTask() {
   if (statusBarTaskHandle != nullptr) return;
+  ensureI2cMutex();
   xTaskCreatePinnedToCore(
     statusBarTask,
     "statusBar",
-    2048,
+    4096,
     nullptr,
     1,
     &statusBarTaskHandle,
@@ -802,48 +935,211 @@ void updateStatusBar() {
   }
 }
 
+
+/*──────────────────── OUI vendor lookup ────────────────────*/
+/* The IEEE registry is ~39,000 rows and changes quarterly. Embedded it would
+ * cost a large slice of the app partition for data that cannot be updated
+ * without reflashing, so it stays on the SD card and is streamed.
+ *
+ * Streaming matters: reading 3.6 MB into RAM to answer one lookup would fail
+ * on a classic ESP32 and is pointless for a single answer. The file is walked
+ * line by line and stops at the first match.
+ *
+ * Cost is one pass over the file per lookup. A scan showing 50 networks would
+ * read it 50 times, so callers should cache per prefix (see ouiCachedVendor).
+ */
+#define OUI_CSV_PATH "/oui.csv"
+
+static File s_ouiFile;
+static bool s_ouiOpen = false;
+
+/* Small cache: scan lists show the same few prefixes repeatedly (one vendor's
+ * mesh nodes), so a handful of entries removes most of the re-reads without
+ * the memory cost of a real table. */
+namespace {
+constexpr uint8_t kOuiCacheSlots = 8;
+struct OuiCacheEntry {
+  uint32_t prefix;
+  char name[oui::kNameMax];
+  bool valid;
+};
+OuiCacheEntry s_ouiCache[kOuiCacheSlots];
+uint8_t s_ouiCacheNext = 0;
+}  // namespace
+
+bool ouiVendorForPrefix(uint32_t prefix, char* out, size_t outSize) {
+  if (!out || outSize == 0) return false;
+  out[0] = '\0';
+
+  for (uint8_t i = 0; i < kOuiCacheSlots; i++) {
+    if (s_ouiCache[i].valid && s_ouiCache[i].prefix == prefix) {
+      strncpy(out, s_ouiCache[i].name, outSize - 1);
+      out[outSize - 1] = '\0';
+      return out[0] != '\0';
+    }
+  }
+
+  if (!isSDCardAvailable()) return false;
+
+  if (!s_ouiOpen) {
+    s_ouiFile = SD.open(OUI_CSV_PATH, FILE_READ);
+    if (!s_ouiFile) {
+      Serial.println("[OUI] /oui.csv not on SD; vendor names unavailable");
+      return false;
+    }
+    s_ouiOpen = true;
+  }
+
+  s_ouiFile.seek(0);
+
+  char line[512];
+  uint32_t found = 0;
+  char name[oui::kNameMax];
+  bool hit = false;
+
+  while (s_ouiFile.available()) {
+    const size_t n = s_ouiFile.readBytesUntil('\n', line, sizeof(line) - 1);
+    if (n == 0) continue;
+    line[n] = '\0';
+
+    if (oui::parseCsvLine(line, found, name, sizeof(name), true) && found == prefix) {
+      hit = true;
+      break;
+    }
+    yield();
+  }
+
+  if (!hit) {
+    /* Cache the miss too: without this, every unknown address re-reads the
+     * whole file, which is the worst case for a scan full of random MACs. */
+    name[0] = '\0';
+  }
+
+  OuiCacheEntry& e = s_ouiCache[s_ouiCacheNext];
+  s_ouiCacheNext = static_cast<uint8_t>((s_ouiCacheNext + 1) % kOuiCacheSlots);
+  e.prefix = prefix;
+  e.valid = true;
+  strncpy(e.name, name, sizeof(e.name) - 1);
+  e.name[sizeof(e.name) - 1] = '\0';
+
+  if (hit) {
+    strncpy(out, name, outSize - 1);
+    out[outSize - 1] = '\0';
+  }
+  return hit;
+}
+
+void ouiResetCache() {
+  if (s_ouiOpen) {
+    s_ouiFile.close();
+    s_ouiOpen = false;
+  }
+  for (uint8_t i = 0; i < kOuiCacheSlots; i++) {
+    s_ouiCache[i].valid = false;
+    s_ouiCache[i].name[0] = '\0';
+  }
+  s_ouiCacheNext = 0;
+}
+
+bool ouiVendorForMac(const char* macText, char* out, size_t outSize) {
+  uint32_t prefix = 0;
+  if (!oui::parseMacPrefix(macText, prefix)) return false;
+  return ouiVendorForPrefix(prefix, out, outSize);
+}
+
 #if HAS_PCF8574_BUTTONS
 static uint8_t s_pcf8574Addr = 0;
+/* Pins the expander was actually found on, so other I2C devices on the same
+ * bus (the IP5306 fuel gauge) open the bus the same way instead of guessing. */
+static int8_t s_pcf8574Sda = i2cbus::kUnsetPin;
+static int8_t s_pcf8574Scl = i2cbus::kUnsetPin;
 
 uint8_t getPcf8574Address() {
   return s_pcf8574Addr;
 }
 
-bool initPcf8574Buttons() {
-  // Prevent I2C bus hangs (no ACK / missing pull-ups) from tripping the task WDT
-  // and rebooting right after the intro on classic ESP32.
-  Wire.begin();
-  Wire.setTimeOut(50);
+bool getPcf8574Pins(int8_t& sda, int8_t& scl) {
+  if (s_pcf8574Sda == i2cbus::kUnsetPin) return false;
+  sda = s_pcf8574Sda;
+  scl = s_pcf8574Scl;
+  return true;
+}
 
+/* Button pins are inputs with pull-ups on the expander. This writes over I2C,
+ * so it must run only after begin() has succeeded on the working bus -- doing
+ * it first would address a device that has not answered yet. */
+static void configurePcfPins() {
   pcf.pinMode(BTN_UP, INPUT_PULLUP);
   pcf.pinMode(BTN_DOWN, INPUT_PULLUP);
   pcf.pinMode(BTN_LEFT, INPUT_PULLUP);
   pcf.pinMode(BTN_RIGHT, INPUT_PULLUP);
   pcf.pinMode(BTN_SELECT, INPUT_PULLUP);
+}
+
+bool initPcf8574Buttons() {
+  ensureI2cMutex();
+  if (!i2cBusLock(200)) return false;
+  /* Try each candidate pin pair in turn. Board revisions move the expander
+   * between pin pairs (V2.1 uses 8/9), and an address scan cannot help: it
+   * runs on whatever bus Wire already opened, so an expander on other pins is
+   * invisible however long the scan is.
+   *
+   * A pair with sda == -1 means "the core default", passed as Wire.begin() with
+   * no arguments so the core picks its own pins.
+   */
+  /* Reset first: a retry (sdRetryMount-style recovery) must not inherit the
+   * pins or address of a previous attempt that has since stopped answering. */
+  s_pcf8574Addr = 0;
+  s_pcf8574Sda = i2cbus::kUnsetPin;
+  s_pcf8574Scl = i2cbus::kUnsetPin;
+
+  i2cbus::PinPair pairs[PCF8574_MAX_CANDIDATES];
+  const uint8_t pairCount = i2cbus::candidatePins(pairs);
+
+  for (uint8_t i = 0; i < pairCount; i++) {
+    yield();
+    const i2cbus::PinPair& pins = pairs[i];
+
+    // Prevent I2C bus hangs (no ACK / missing pull-ups) from tripping the task
+    // WDT and rebooting right after the intro on classic ESP32.
+    if (pins.sda == i2cbus::kUnsetPin) {
+      Wire.begin();
+      Serial.println("[PCF8574] probing core default I2C pins");
+    } else {
+      Wire.begin(pins.sda, pins.scl);
+      Serial.printf("[PCF8574] probing SDA=%d SCL=%d\n", pins.sda, pins.scl);
+    }
+    Wire.setTimeOut(50);
 
 #if PCF8574_AUTO_DETECT
-  for (uint8_t addr = PCF8574_ADDR_MIN; addr <= PCF8574_ADDR_MAX; addr++) {
-    yield();
-    if (pcf.begin(addr)) {
-      s_pcf8574Addr = addr;
-      Serial.printf("[PCF8574] auto-detected at 0x%02X\n", addr);
-      break;
+    for (uint8_t addr = PCF8574_ADDR_MIN; addr <= PCF8574_ADDR_MAX; addr++) {
+      yield();
+      if (pcf.begin(addr)) {
+        s_pcf8574Addr = addr;
+        s_pcf8574Sda = pins.sda;
+        s_pcf8574Scl = pins.scl;
+        Serial.printf("[PCF8574] found at 0x%02X\n", addr);
+        configurePcfPins();
+        i2cBusUnlock();
+        return true;
+      }
     }
-  }
-  if (s_pcf8574Addr == 0) {
-    Serial.println("[PCF8574] not found (scanned 0x20-0x27)");
-    return false;
-  }
 #else
-  if (!pcf.begin(PCF8574_I2C_ADDR)) {
-    Serial.printf("[PCF8574] not found at fixed address 0x%02X\n", PCF8574_I2C_ADDR);
-    return false;
-  }
-  s_pcf8574Addr = PCF8574_I2C_ADDR;
-  Serial.printf("[PCF8574] using fixed address 0x%02X\n", s_pcf8574Addr);
+    if (pcf.begin(PCF8574_I2C_ADDR)) {
+      s_pcf8574Addr = PCF8574_I2C_ADDR;
+      s_pcf8574Sda = pins.sda;
+      s_pcf8574Scl = pins.scl;
+      Serial.printf("[PCF8574] using fixed address 0x%02X\n", s_pcf8574Addr);
+      configurePcfPins();
+      i2cBusUnlock();
+      return true;
+    }
 #endif
+  }
 
-  return true;
+  i2cBusUnlock();
+  Serial.println("[PCF8574] not found on any candidate pin pair; touch-only mode");
+  return false;
 }
 #else
 uint8_t getPcf8574Address() {
@@ -3098,6 +3394,11 @@ namespace TouchCalib {
 static int stepIdx = 0;
 static uint16_t xs[4], ys[4];
 static const int pts[4][2] = { {20,20}, {TFT_WIDTH-20,20}, {TFT_WIDTH-20,TFT_HEIGHT-20}, {20,TFT_HEIGHT-20} };
+// Fresh-press tracking: a point is only accepted on a new press edge, so
+// holding the finger down cannot fill every target with one touch.
+static bool s_wasDown = false;
+static unsigned long s_lastAcceptMs = 0;
+static constexpr unsigned long kMinPressIntervalMs = 300;
 
 static void drawTarget(int x,int y){
   tft.fillScreen(UI_BG);
@@ -3111,33 +3412,46 @@ static void drawTarget(int x,int y){
 
 void setup(){
   stepIdx=0;
+  s_wasDown=false;
+  s_lastAcceptMs=0;
   drawTarget(pts[0][0], pts[0][1]);
 }
 
 void loop(){
   if (stepIdx>=4){
-    uint16_t xMin = min(xs[0], xs[3]);
-    uint16_t xMax = max(xs[1], xs[2]);
-    uint16_t yMin = min(ys[0], ys[1]);
-    uint16_t yMax = max(ys[2], ys[3]);
-    auto& s = settings();
-    s.touchXMin = xMin; s.touchXMax = xMax;
+    // Targets are hit top-left, top-right, bottom-right, bottom-left.
+    // touchCalibrateFromSamples() derives the axis direction from the pairs
+    // that share a row/column, so a reversed panel keeps its orientation
+    // instead of being normalised into a wrong mapping (issue #198).
 #if defined(BOARD_CYD)
-    s.touchYMin = yMin; s.touchYMax = yMax;
+    constexpr bool kYInvertedOut = false;
 #else
-    s.touchYMin = yMax; s.touchYMax = yMin;
+    constexpr bool kYInvertedOut = true;
 #endif
+    const TouchCalibration cal = touchCalibrateFromSamples(xs, ys, kYInvertedOut);
 
-    bool ok = settingsSave();
+    auto& s = settings();
+    bool ok = false;
+    if (cal.valid) {
+      s.touchXMin = (uint16_t)cal.xMin; s.touchXMax = (uint16_t)cal.xMax;
+      s.touchYMin = (uint16_t)cal.yMin; s.touchYMax = (uint16_t)cal.yMax;
+      ok = settingsSave();
+    }
 
     tft.fillScreen(UI_BG);
     tft.setTextColor(ok ? UI.ok : UI.warn, UI_BG);
     tft.setCursor(70, 8);
-    tft.print(ok ? "Calibration Saved" : "Save FAILED");
+    tft.print(ok ? "Calibration Saved" : "Calibration FAILED");
 
     tft.setTextColor(UI_TEXT, UI_BG);
     tft.setCursor(70,28);
-    tft.printf("X:[%u..%u] Y:[%u..%u]", xMin,xMax,yMin,yMax);
+    if (cal.valid) {
+      tft.printf("X:[%d..%d] Y:[%d..%d]", cal.xMin, cal.xMax, cal.yMin, cal.yMax);
+    } else {
+      // Most often the two targets read the same value: the touch panel is not
+      // reporting position. Say so instead of claiming a save.
+      tft.print("Touch not detected");
+    }
 
     delay(1200);
     feature_exit_requested = true;
@@ -3145,12 +3459,22 @@ void loop(){
   }
 
   int16_t rx = 0, ry = 0;
-  if (readTouchRawXY(rx, ry)) {
-    xs[stepIdx] = (uint16_t)rx;
-    ys[stepIdx] = (uint16_t)ry;
-    stepIdx++;
-    if (stepIdx<4) drawTarget(pts[stepIdx][0], pts[stepIdx][1]);
+  const bool down = readTouchRawXY(rx, ry);
+  if (down) {
+    const unsigned long now = millis();
+    const bool freshPress = !s_wasDown && (now - s_lastAcceptMs >= kMinPressIntervalMs);
+    // Reject readings outside the 12-bit XPT2046 range.
+    const bool inRange = (rx >= TOUCH_RAW_MIN && rx <= TOUCH_RAW_MAX &&
+                          ry >= TOUCH_RAW_MIN && ry <= TOUCH_RAW_MAX);
+    if (freshPress && inRange) {
+      xs[stepIdx] = (uint16_t)rx;
+      ys[stepIdx] = (uint16_t)ry;
+      stepIdx++;
+      s_lastAcceptMs = now;
+      if (stepIdx<4) drawTarget(pts[stepIdx][0], pts[stepIdx][1]);
+    }
   }
+  s_wasDown = down;
   delay(100);
 }
 }

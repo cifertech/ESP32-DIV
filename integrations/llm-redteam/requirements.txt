@@ -1,0 +1,7 @@
+# Runtime requirements for LIVE (non-dry-run) sessions only.
+# Dry runs, the self-test, the unittest suite and the dashboard's
+# simulation endpoint need no third-party packages (Python 3.9+).
+#
+# Upstream also pinned python-dotenv, pydantic, pandas and jinja2; the
+# SPECTRA adaptation only needs litellm for real provider calls.
+litellm>=1.40,<2

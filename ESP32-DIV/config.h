@@ -34,7 +34,9 @@
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
 
-#include "arduinoFFT.h"
+#include "FftCompat.h"
+#include "Eapol.h"
+#include "StationTracker.h"
 #include "ELECHOUSE_CC1101_SRC_DRV.h"
 #include "utils.h"
 #include "shared.h"
@@ -139,6 +141,11 @@ namespace SavedProfile {
 namespace subjammer {
   void subjammerSetup();
   void subjammerLoop();
+  /* Stops the CC1101 transmit task and returns the radio to idle. Called from
+   * the exit paths in ESP32-DIV.ino; defined in subghz.cpp. Without this
+   * declaration the sketch does not compile ("'subjammerTeardown' is not a
+   * member of 'subjammer'"). */
+  void subjammerTeardown();
 }
 namespace SubBrute {
   void subBruteSetup();
@@ -147,12 +154,19 @@ namespace SubBrute {
 namespace jammingdetector {
   void Setup();
   void Loop();
+  /* Stops the detector and returns the radio to idle. See subjammerTeardown. */
+  void Teardown();
 }
 
 /* ───────────── WiFi namespaces ───────────── */
 namespace PacketMonitor {
   void ptmSetup();
   void ptmLoop();
+  void ptmTeardown();
+  size_t getPmkidCount();
+  const eapol::Pmkid* getPmkidAt(size_t index);
+  size_t getStationCount();
+  const station_tracker::Table::Entry* getStationAt(size_t index);
 }
 namespace BeaconSpammer {
   void beaconSpamSetup();
@@ -165,6 +179,7 @@ namespace DeauthDetect {
 namespace WifiScan {
   void wifiscanSetup();
   void wifiscanLoop();
+  void wifiscanTeardown();
   // Background WiFi scanner: runs when no feature is active, caching results.
   void startBackgroundScanner();
   // Last known WiFi network count from background/foreground scans.
@@ -181,6 +196,7 @@ namespace CaptivePortal {
 namespace Deauther {
   void deautherSetup();
   void deautherLoop();
+  void deautherTeardown();
 }
 namespace ProbeRequestFlood {
   void probeRequestFloodSetup();
@@ -206,3 +222,29 @@ namespace FirmwareUpdate {
   void updateSetup();
   void updateLoop();
 }
+
+namespace WifiSetup {
+  void setup();
+  void loop();
+}
+
+namespace BeaconCloner { void setup(); void loop(); void exit(); }
+
+namespace TcpPortScan { void setup(); void loop(); }
+
+namespace FlipperTools { void setup(bool detect); void loop(); void exit(); }
+
+namespace WifiSurvey { void setup(bool twins); void loop(); void exit(); }
+namespace RogueApScanner { void setup(); void loop(); void exit(); }
+void showFeatureUnavailable(const char* featureName, const char* requirement);
+
+/* ───────────── Additional feature packs ───────────── */
+#include "OffensiveMode.h"
+#include "SubSweep.h"
+#include "SubDecoders.h"
+#include "SubExtra.h"
+#include "TwoFourGhz.h"
+#include "BleExtra.h"
+#include "WifiExtra.h"
+#include "IrExtra.h"
+#include "SettingsExtra.h"
