@@ -154,6 +154,103 @@ static void bleSetSpooferNavLabels() {
   setTouchNavLabels("Prev", "Type", "Exit", "Power", "Next");
 }
 
+/* BLE address rotation for the spoofer.
+ *
+ * The spoofer used to build a random address and never apply it, so every
+ * advertisement went out from the ESP32's one fixed address. A phone that has
+ * shown and dismissed a popup for an address tends not to show it again.
+ *
+ * Non-resolvable private, not static random: ble_hs_id_gen_rnd(1, ...) asks
+ * the stack for an NRPA, the address type meant to be thrown away. A static
+ * random address is meant to hold still for a power cycle. Letting the stack
+ * generate it also gets the top-two-bits rule right, which the old code did
+ * not (0xF0, on the first byte, where NimBLE takes the address little-endian).
+ *
+ * Once a second rather than per advertisement. The controller refuses
+ * HCI_LE_Set_Random_Address while advertising is enabled, so a rotation is
+ * stop, set, start, and that churn is worth keeping low. */
+static constexpr uint32_t kBleAddrRotateMs = 1000;
+static constexpr uint8_t kBleAddrRotateMaxFails = 3;
+
+static uint32_t s_addrRotateMs = 0;
+static uint8_t s_addrRotateFails = 0;
+static bool s_addrRotateOff = false;
+static bool s_addrRotateReported = false;
+static const char* s_addrRotateWhy = "";
+
+/* Install a fresh non-resolvable private address. Caller must not be
+ * advertising. False means the stack refused and the old address stands. */
+static bool bleSetFreshRandomAddress() {
+  ble_addr_t addr;
+  if (ble_hs_id_gen_rnd(1, &addr) != 0) {  // 1 = non-resolvable private
+    return false;
+  }
+  if (ble_hs_id_set_rnd(addr.val) != 0) {
+    return false;
+  }
+  NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RANDOM);
+  return true;
+}
+
+/* Stop, rotate, start. Advertising is restarted whatever happened in the
+ * middle: a spoofer that goes dark is worse than one on a stale address.
+ * Three failures in a row turn rotation off for the session, so a board that
+ * dislikes the stop/start does not fail silently once a second. */
+static bool bleRotateAddressNow(BLEAdvertising* adv) {
+  if (s_addrRotateOff) {
+    return false;
+  }
+
+  const char* why = nullptr;
+  if (adv != nullptr && !adv->stop()) {
+    why = "stop refused";
+  }
+  if (why == nullptr && !bleSetFreshRandomAddress()) {
+    why = "set addr refused";
+  }
+  if (adv != nullptr && !adv->start() && why == nullptr) {
+    why = "restart refused";
+  }
+
+  if (why == nullptr) {
+    s_addrRotateFails = 0;
+    return true;
+  }
+  if (++s_addrRotateFails >= kBleAddrRotateMaxFails) {
+    s_addrRotateOff = true;
+    s_addrRotateWhy = why;
+  }
+  return false;
+}
+
+/* Give rotation another go each time the feature is entered. */
+static void bleAddrRotateReset() {
+  s_addrRotateMs = 0;
+  s_addrRotateFails = 0;
+  s_addrRotateOff = false;
+  s_addrRotateReported = false;
+  s_addrRotateWhy = "";
+}
+
+/* True exactly once, the first time rotation gives up. */
+static bool bleAddrRotateJustDisabled() {
+  if (s_addrRotateOff && !s_addrRotateReported) {
+    s_addrRotateReported = true;
+    return true;
+  }
+  return false;
+}
+
+/* True once per kBleAddrRotateMs. */
+static bool bleAddrRotateDue() {
+  const uint32_t now = millis();
+  if ((uint32_t)(now - s_addrRotateMs) < kBleAddrRotateMs) {
+    return false;
+  }
+  s_addrRotateMs = now;
+  return true;
+}
+
 namespace BleSpoofer {
 
 #define SCREEN_HEIGHT 250
@@ -759,13 +856,10 @@ void toggleAdvertising() {
     updateSpoofer();
   } else {
     if (attack_state == 1) {
-      esp_bd_addr_t dummy_addr = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-      for (int i = 0; i < 6; i++) {
-        dummy_addr[i] = random(256);
-        if (i == 0) {
-          dummy_addr[i] |= 0xF0;
-        }
-      }
+      /* Fresh address before the first advertisement. Not advertising yet,
+       * so this does not need the stop/start. */
+      bleSetFreshRandomAddress();
+      s_addrRotateMs = millis();
 
       BLEAdvertisementData oAdvertisementData = getAdvertismentData();
       pAdvertising->addServiceUUID(devices_uuid);
@@ -774,6 +868,11 @@ void toggleAdvertising() {
       pAdvertising->setMaxInterval(0x20);
       pAdvertising->setMinPreferred(0x20);
       pAdvertising->setMaxPreferred(0x20);
+      /* Broadcast only. NimBLE defaults to undirected connectable when the
+       * peripheral role is compiled in (the BLE ducky needs it), so a phone
+       * could connect to the board behind another device's payload. There
+       * is nothing here to connect to. */
+      pAdvertising->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
       pAdvertising->start();
 
       Printspoofer("[+] Device Type: " + String(deviceType), TFT_WHITE, false);
@@ -906,6 +1005,7 @@ void spooferSetup() {
   esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P9);
   BLEServer *pServer = BLEDevice::createServer();
   pAdvertising = pServer->getAdvertising();
+  bleAddrRotateReset();
 
 #if HAS_PCF8574_BUTTONS
   pcf.pinMode(BTN_UP, INPUT_PULLUP);
@@ -941,6 +1041,14 @@ void spooferLoop() {
 
     handleButtonPress(BTN_DOWN, changeAdvTypeNext);
     handleButtonPress(BTN_UP, toggleAdvertising);
+  }
+
+  /* Outside the 50 ms UI gate, so the address rotates on its own clock. */
+  if (isAdvertising && pAdvertising && bleAddrRotateDue()) {
+    bleRotateAddressNow(pAdvertising);
+  }
+  if (bleAddrRotateJustDisabled()) {
+    Printspoofer("[!] addr rotation off: " + String(s_addrRotateWhy), ORANGE, false);
   }
 }
 
